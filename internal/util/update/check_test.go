@@ -38,3 +38,16 @@ func TestSkipCheckEnv(t *testing.T) {
 	info := update.Check(t.Context(), update.CheckOptions{Current: "v0.1.0"})
 	require.False(t, info.Available, "expected skip, got %+v", info)
 }
+
+func TestCheckAsyncRespectsTimeout(t *testing.T) {
+	// CheckAsync must return even when the underlying check would take
+	// longer than updateCheckTimeout. We verify the channel delivers
+	// a result within a generous bound so the test is not flaky.
+	ch := update.CheckAsync(update.CheckOptions{Current: "v0.1.0"})
+	select {
+	case info := <-ch:
+		require.NotNil(t, info, "expected a result from CheckAsync")
+	case <-time.After(5 * time.Second):
+		t.Fatal("CheckAsync did not return within the expected timeout")
+	}
+}

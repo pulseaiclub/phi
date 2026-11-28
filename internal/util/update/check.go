@@ -14,8 +14,9 @@ import (
 const Repo = "pulseaiclub/phi"
 
 const (
-	updateCheckTTL  = 12 * time.Hour
-	updateCheckFile = "update-check.json"
+	updateCheckTTL     = 12 * time.Hour
+	updateCheckFile    = "update-check.json"
+	updateCheckTimeout = 4 * time.Second
 )
 
 // Info describes the result of an update check.
@@ -94,7 +95,7 @@ func CheckAsync(opts CheckOptions) <-chan Info {
 	ch := make(chan Info, 1)
 	go func() {
 		defer close(ch)
-		ctx, cancel := context.WithTimeout(context.Background(), 4*time.Second)
+		ctx, cancel := context.WithTimeout(context.Background(), updateCheckTimeout)
 		defer cancel()
 		ch <- Check(ctx, opts)
 	}()

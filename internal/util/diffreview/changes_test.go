@@ -4,6 +4,7 @@ import (
 	"os"
 	"path/filepath"
 	"testing"
+	"time"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -101,4 +102,12 @@ func TestLoadChangeRenameAndMode(t *testing.T) {
 	text, err = LoadChange(t.Context(), root, gitx.Change{Path: "new"})
 	require.NoError(t, err)
 	assert.Contains(t, text, "new mode 100755")
+}
+
+func TestDiffChangeTimeout(t *testing.T) {
+	assert.Equal(t, 5*time.Second, diffChangeTimeout, "diff change timeout should be 5s")
+}
+
+func TestDiffTrackTimeout(t *testing.T) {
+	assert.Equal(t, 2*time.Second, diffTrackTimeout, "diff track timeout should be 2s")
 }
