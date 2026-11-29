@@ -121,7 +121,7 @@ func TestRenderMarkdown_Basics(t *testing.T) {
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			spans := RenderMarkdown(tt.src, th)
+			spans := RenderMarkdown(tt.src, th, 0)
 			got := spansText(spans)
 			for _, w := range tt.wantContains {
 				assert.Contains(t, got, w)
@@ -137,5 +137,5 @@ func TestRenderMarkdown_Basics(t *testing.T) {
 }
 
 func TestRenderMarkdown_Empty(t *testing.T) {
-	assert.Nil(t, RenderMarkdown("", components.DefaultTheme()))
+	assert.Nil(t, RenderMarkdown("", components.DefaultTheme(), 0))
 }

@@ -23,6 +23,7 @@ type assistantRenderKey struct {
 	text  string
 	theme components.Theme
 	state session.State
+	width int // table layout depends on it, so it must invalidate the cache
 }
 
 func (assistantBlock *AssistantBlock) theme() components.Theme {
@@ -45,9 +46,9 @@ func (assistantBlock *AssistantBlock) Draw(ctx components.DrawContext) component
 	if w <= 0 {
 		w = 40
 	}
-	key := assistantRenderKey{text: assistantBlock.Text, theme: th, state: assistantBlock.State}
+	key := assistantRenderKey{text: assistantBlock.Text, theme: th, state: assistantBlock.State, width: w}
 	lines := assistantBlock.cache.Lines(key, w, ctx.Method, func() []components.Span {
-		spans := text.RenderMarkdown(key.text, th)
+		spans := text.RenderMarkdown(key.text, th, w)
 		if key.state == session.StateError && key.text != "" {
 			// Error turns read like tool failures: red body under an "Error:" label.
 			spans = append([]components.Span{{Text: "Error: ", Style: th.Destructive}}, spans...)

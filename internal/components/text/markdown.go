@@ -28,13 +28,17 @@ var mdParser = goldmark.New(
 // RenderMarkdown turns CommonMark/GFM into theme-colored spans for the TUI.
 // Structural markers (#, `, *) are stripped; emphasis and block chrome are
 // expressed via xui.Style and Theme semantic colors.
-func RenderMarkdown(src string, th components.Theme) []components.Span {
+//
+// width is the container width in terminal columns; tables are laid out to fit
+// inside it (cells wrap instead of overrunning the border). width <= 0 means
+// unbounded: tables keep their natural column widths.
+func RenderMarkdown(src string, th components.Theme, width int) []components.Span {
 	if src == "" {
 		return nil
 	}
 	source := []byte(src)
 	doc := mdParser.Parse(goldtext.NewReader(source))
-	r := &mdRenderer{source: source, th: th}
+	r := &mdRenderer{source: source, th: th, width: width}
 	r.blockChildren(doc)
 	if len(r.out) == 0 {
 		return []components.Span{{Text: src, Style: th.Foreground}}
@@ -45,6 +49,7 @@ func RenderMarkdown(src string, th components.Theme) []components.Span {
 type mdRenderer struct {
 	source []byte
 	th     components.Theme
+	width  int
 	out    []components.Span
 
 	// inline stack
@@ -172,7 +177,7 @@ func (r *mdRenderer) renderHeading(h *ast.Heading) {
 
 func (r *mdRenderer) renderBlockquote(n ast.Node) {
 	// Collect quote body, then prefix each visual line with a rule.
-	sub := &mdRenderer{source: r.source, th: r.th}
+	sub := &mdRenderer{source: r.source, th: r.th, width: quoteBodyWidth(r.width)}
 	sub.blockChildren(n)
 	body := spansText(sub.out)
 	lines := strings.Split(body, "\n")
@@ -415,26 +420,44 @@ func (r *mdRenderer) renderTable(t *east.Table) {
 			}
 		}
 	}
+	// Fit the table inside the container: narrow the widest columns and wrap
+	// their cell text, so no row ever exceeds r.width.
+	widths = fitTableWidths(widths, r.width)
 	for ri, row := range rows {
 		if ri > 0 {
 			r.nl()
 		}
+		wrapped := make([][]string, cols)
+		height := 1
 		for i := 0; i < cols; i++ {
 			cell := ""
 			if i < len(row) {
 				cell = row[i]
 			}
-			pad := widths[i] - xui.StringWidth(cell, xui.WidthUnicode)
-			pad = max(pad, 0)
-			st := r.th.Foreground
-			if ri == 0 {
-				st.Bold = true
-				st.Fg = r.th.ToolName.Fg
+			wrapped[i] = wrapCellText(cell, widths[i])
+			height = max(height, len(wrapped[i]))
+		}
+		for ln := 0; ln < height; ln++ {
+			if ln > 0 {
+				r.nl()
 			}
-			if i > 0 {
-				r.write(" │ ", r.th.Border)
+			for i := 0; i < cols; i++ {
+				cell := ""
+				if ln < len(wrapped[i]) {
+					cell = wrapped[i][ln]
+				}
+				pad := widths[i] - xui.StringWidth(cell, xui.WidthUnicode)
+				pad = max(pad, 0)
+				st := r.th.Foreground
+				if ri == 0 {
+					st.Bold = true
+					st.Fg = r.th.ToolName.Fg
+				}
+				if i > 0 {
+					r.write(" │ ", r.th.Border)
+				}
+				r.write(cell+strings.Repeat(" ", pad), st)
 			}
-			r.write(cell+strings.Repeat(" ", pad), st)
 		}
 		if ri == 0 {
 			r.nl()
@@ -561,6 +584,14 @@ func looksHighlightable(s string) bool {
 		return true
 	}
 	return false
+}
+
+// quoteBodyWidth leaves room for the "▎ " blockquote rule prefix.
+func quoteBodyWidth(width int) int {
+	if width <= 0 {
+		return 0
+	}
+	return max(width-2, 1)
 }
 
 func spansText(spans []components.Span) string {
