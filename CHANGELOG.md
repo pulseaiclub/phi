@@ -18,6 +18,7 @@ This project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.htm
 
 ### Added
 
+- TUI: sub-agent spawn rows display Pico, Phi's curious little mascot, before the role and task label.
 - docs: add Turkish README translation (`README.tr.md`) and link it in `README.md` and `README.zh-CN.md`.
 
 ### Fixed

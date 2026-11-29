@@ -38,8 +38,7 @@ func TestAgentBlockRendersTreeAndMarkdown(t *testing.T) {
 	require.NotContains(t, txt, `"summary"`)
 }
 
-// With HideName the label stands alone: "explore: find auth", not
-// "agent_spawn explore: find auth".
+// Spawn rows use Pico's identity in place of the internal tool name.
 func TestAgentBlockHideName(t *testing.T) {
 	a := &AgentBlock{
 		Name:     "agent_spawn",
@@ -49,9 +48,29 @@ func TestAgentBlockHideName(t *testing.T) {
 		Theme:    components.DefaultTheme(),
 	}
 	txt := components.SurfaceText(a.Draw(components.DrawContext{Max: components.Size{Width: 80, Height: 5}}))
-	require.Contains(t, txt, "explore: find auth")
+	require.Contains(t, txt, "✦ Pico explore: find auth")
 	require.NotContains(t, txt, "agent_spawn")
+	require.Contains(t, a.CopyText(), "✦ Pico explore: find auth")
 	require.NotContains(t, a.CopyText(), "agent_spawn")
+}
+
+func TestAgentBlockRoleIdentities(t *testing.T) {
+	for _, tc := range []struct {
+		role, detail, want string
+	}{
+		{role: "worker", detail: "implement change", want: "✓ ✧ Bolt worker: implement change"},
+		{role: "review", detail: "inspect diff", want: "✓ ✳ Sage review: inspect diff"},
+	} {
+		t.Run(tc.role, func(t *testing.T) {
+			a := &AgentBlock{
+				Name: "agent_spawn", Detail: tc.role + ": " + tc.detail,
+				HideName: true, Status: status.ToolDone, Theme: components.DefaultTheme(),
+			}
+			got := components.SurfaceText(a.Draw(components.DrawContext{Max: components.Size{Width: 80, Height: 2}}))
+			assert.Contains(t, got, tc.want)
+			assert.Contains(t, a.CopyText(), tc.detail)
+		})
+	}
 }
 
 func TestAgentBlockSummaryCacheTransitions(t *testing.T) {

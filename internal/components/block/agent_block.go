@@ -88,11 +88,18 @@ func (a *AgentBlock) toggle() {
 func (a *AgentBlock) CopyText() string {
 	var b strings.Builder
 	var head []string
-	if !a.HideName {
+	pet, isAgent := agentIdentity(a.Name, a.Detail, a.HideName)
+	if isAgent {
+		head = append(head, pet)
+	} else if !a.HideName {
 		head = append(head, a.Name)
 	}
 	if a.Detail != "" {
-		head = append(head, a.Detail)
+		if isAgent {
+			head = append(head, strings.TrimSpace(a.Detail))
+		} else {
+			head = append(head, a.Detail)
+		}
 	}
 	b.WriteString(strings.Join(head, " "))
 	st := tree.DefaultStyle()
@@ -119,6 +126,22 @@ func (a *AgentBlock) CopyText() string {
 	return b.String()
 }
 
+// agentIdentity maps a spawn row's role to its small visual identity.
+func agentIdentity(name, detail string, hideName bool) (string, bool) {
+	if !hideName || !strings.EqualFold(name, "agent_spawn") {
+		return "", false
+	}
+	role := strings.ToLower(strings.TrimSpace(strings.SplitN(detail, ":", 2)[0]))
+	switch role {
+	case "worker":
+		return "✧ Bolt", true
+	case "review":
+		return "✳ Sage", true
+	default:
+		return "✦ Pico", true
+	}
+}
+
 // Draw renders the agent title (icon + name + detail), the nested tool tree,
 // and the markdown summary / error body when expanded.
 func (a *AgentBlock) Draw(ctx components.DrawContext) components.Surface {
@@ -130,12 +153,17 @@ func (a *AgentBlock) Draw(ctx components.DrawContext) components.Surface {
 
 	icon, iconSt := chrome.ToolIcon(a.Status, th, a.Spinner)
 	spans := []components.Span{{Text: icon + " ", Style: iconSt}}
-	if !a.HideName {
+	pet, isAgent := agentIdentity(a.Name, a.Detail, a.HideName)
+	if isAgent {
+		spans = append(spans, components.Span{Text: pet, Style: th.IdentityOrSuccess()})
+	} else if !a.HideName {
 		spans = append(spans, components.Span{Text: a.Name, Style: th.ToolName})
 	}
 	if a.Detail != "" {
 		text := a.Detail
-		if !a.HideName {
+		if isAgent {
+			text = " " + strings.TrimSpace(a.Detail)
+		} else if !a.HideName {
 			text = " " + text
 		}
 		spans = append(spans, components.Span{Text: text, Style: th.Muted})
