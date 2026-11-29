@@ -10,6 +10,8 @@ import (
 	"time"
 )
 
+const powershellTimeout = 5 * time.Second
+
 func isWaylandSession() bool {
 	return os.Getenv("WAYLAND_DISPLAY") != "" || os.Getenv("XDG_SESSION_TYPE") == "wayland"
 }
@@ -131,7 +133,7 @@ func readClipboardImageViaPowerShell() (Image, error) {
 			"if ($img) { $img.Save($path, [System.Drawing.Imaging.ImageFormat]::Png); Write-Output 'ok' } else { Write-Output 'empty' }",
 		psQuoted,
 	)
-	out, err := runCommandTimeout(5*time.Second, "powershell.exe", "-NoProfile", "-Command", psScript)
+	out, err := runCommandTimeout(powershellTimeout, "powershell.exe", "-NoProfile", "-Command", psScript)
 	if err != nil {
 		return Image{}, ErrUnavailable
 	}

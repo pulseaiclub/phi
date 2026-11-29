@@ -9,7 +9,6 @@ import (
 	"path/filepath"
 	"strconv"
 	"strings"
-	"time"
 
 	"github.com/pulseaiclub/phi/internal/util/gitx"
 )
@@ -17,7 +16,7 @@ import (
 // LoadChange bypasses command-line spec normalization: status paths may name
 // deleted files, revisions, or glob characters and must stay literal paths.
 func LoadChange(ctx context.Context, root string, change gitx.Change) (string, error) {
-	ctx, cancel := context.WithTimeout(ctx, 5*time.Second)
+	ctx, cancel := context.WithTimeout(ctx, diffChangeTimeout)
 	defer cancel()
 	argv := []string{
 		"--literal-pathspecs",

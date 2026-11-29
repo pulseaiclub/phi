@@ -22,6 +22,8 @@ import (
 	"time"
 )
 
+const shellProbeTimeout = 5 * time.Second
+
 // shellConfig describes how to launch the resolved shell.
 type shellConfig struct {
 	shell     string
@@ -140,7 +142,7 @@ func configForShell(path string) shellConfig {
 // findBashOnPath locates bash via `where bash.exe` (Windows) / `which bash`
 // (Unix). `where` can list paths that don't exist, so results are verified.
 func findBashOnPath() string {
-	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	ctx, cancel := context.WithTimeout(context.Background(), shellProbeTimeout)
 	defer cancel()
 	prog, arg := "which", "bash"
 	if runtime.GOOS == "windows" {

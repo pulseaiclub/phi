@@ -7,7 +7,6 @@ import (
 	"os/exec"
 	"path/filepath"
 	"strings"
-	"time"
 
 	"github.com/pulseaiclub/phi/internal/util/gitx"
 )
@@ -147,7 +146,7 @@ func requestedPaths(cwd string, spec []string) []string {
 func tracked(cwd, path string) bool {
 	// Bounded: this runs while the overlay opens, and a stuck git must not take
 	// the UI with it.
-	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
+	ctx, cancel := context.WithTimeout(context.Background(), diffTrackTimeout)
 	defer cancel()
 	cmd := exec.CommandContext(ctx, "git", "ls-files", "--error-unmatch", "--", path) //nolint:gosec // G204: fixed argv
 	if cwd != "" {
