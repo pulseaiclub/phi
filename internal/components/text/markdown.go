@@ -177,7 +177,7 @@ func (r *mdRenderer) renderHeading(h *ast.Heading) {
 
 func (r *mdRenderer) renderBlockquote(n ast.Node) {
 	// Collect quote body, then prefix each visual line with a rule.
-	sub := &mdRenderer{source: r.source, th: r.th, width: quoteBodyWidth(r.width)}
+	sub := &mdRenderer{source: r.source, th: r.th, width: indentBodyWidth(r.width)}
 	sub.blockChildren(n)
 	body := spansText(sub.out)
 	lines := strings.Split(body, "\n")
@@ -243,6 +243,8 @@ func (r *mdRenderer) renderListItem(item *ast.ListItem, marker string) {
 			r.renderList(c.(*ast.List))
 		case ast.KindParagraph, ast.KindTextBlock:
 			r.renderInlineChildren(c)
+		case east.KindTable:
+			r.renderNestedTable(c.(*east.Table))
 		default:
 			r.renderBlock(c)
 		}
@@ -586,8 +588,23 @@ func looksHighlightable(s string) bool {
 	return false
 }
 
-// quoteBodyWidth leaves room for the "▎ " blockquote rule prefix.
-func quoteBodyWidth(width int) int {
+// renderNestedTable renders a table that sits inside a list item. Its rows
+// start after the "• " marker and the 2-column continuation indent, so the
+// table gets that much less room.
+func (r *mdRenderer) renderNestedTable(n *east.Table) {
+	if r.width <= 0 {
+		r.renderTable(n)
+		return
+	}
+	sub := &mdRenderer{source: r.source, th: r.th, width: indentBodyWidth(r.width)}
+	sub.renderTable(n)
+	r.out = append(r.out, sub.out...)
+}
+
+// indentBodyWidth shrinks width by a 2-column block prefix — the "▎ " blockquote
+// rule or the list marker plus its continuation indent — keeping at least one
+// usable column. width <= 0 stays unbounded.
+func indentBodyWidth(width int) int {
 	if width <= 0 {
 		return 0
 	}

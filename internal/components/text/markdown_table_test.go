@@ -56,6 +56,31 @@ func TestRenderMarkdown_TableFitsWidth(t *testing.T) {
 	}
 }
 
+// nestedTable is cyrillicTable indented so it belongs to a list item.
+var nestedTable = "- " + strings.ReplaceAll(strings.TrimRight(cyrillicTable, "\n"), "\n", "\n  ") + "\n"
+
+func TestRenderMarkdown_TableInListItemFitsWidth(t *testing.T) {
+	th := components.DefaultTheme()
+
+	for _, width := range []int{80, 90, 105} {
+		t.Run("width="+strconv.Itoa(width), func(t *testing.T) {
+			lines := strings.Split(spansText(RenderMarkdown(nestedTable, th, width)), "\n")
+
+			// Rows start after the "• " marker, so the whole line — marker
+			// included — must still fit.
+			tableLines := 0
+			for i, line := range lines {
+				got := xui.StringWidth(line, xui.WidthUnicode)
+				require.LessOrEqualf(t, got, width, "line %d wider than container: %q (%d > %d)", i, line, got, width)
+				if strings.ContainsAny(line, "│─") {
+					tableLines++
+				}
+			}
+			require.Greater(t, tableLines, 3, "expected a rendered table")
+		})
+	}
+}
+
 func TestRenderMarkdown_TableUnboundedWidth(t *testing.T) {
 	th := components.DefaultTheme()
 	// width <= 0 keeps the natural layout, even if it overflows a terminal.
@@ -90,4 +115,12 @@ func TestWrapCellText(t *testing.T) {
 	for _, line := range wrapCellText("оченьдлинноеслово", 6) {
 		assert.LessOrEqual(t, xui.StringWidth(line, xui.WidthUnicode), 6)
 	}
+}
+
+func TestWrapCellText_KeepsSpacing(t *testing.T) {
+	// A cell that already fits is kept verbatim, so runs of spaces (inline code
+	// such as `a  b`) are not collapsed.
+	assert.Equal(t, []string{"a  b"}, wrapCellText("a  b", 10))
+	assert.Equal(t, []string{"a  b"}, wrapCellText("a  b", 4))
+	assert.Equal(t, []string{"a  b"}, wrapCellText("a  b", 0), "width <= 0 stays unbounded")
 }

@@ -61,6 +61,10 @@ func fitTableWidths(widths []int, width int) []int {
 // columns. Explicit line breaks are preserved and words longer than width are
 // split between grapheme clusters.
 func wrapCellText(text string, width int) []string {
+	// Unbounded: keep every line verbatim, spacing and all.
+	if width <= 0 {
+		return strings.Split(text, "\n")
+	}
 	width = max(width, 1)
 	var out []string
 	for para := range strings.SplitSeq(text, "\n") {
@@ -73,6 +77,11 @@ func wrapCellText(text string, width int) []string {
 }
 
 func wrapCellPara(para string, width int) []string {
+	// Nothing to wrap: keep the paragraph verbatim so runs of spaces inside a
+	// cell survive, and so width <= 0 stays unbounded.
+	if width <= 0 || xui.StringWidth(para, xui.WidthUnicode) <= width {
+		return []string{para}
+	}
 	var lines []string
 	var cur strings.Builder
 	curW := 0
