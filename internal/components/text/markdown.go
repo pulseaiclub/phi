@@ -177,18 +177,24 @@ func (r *mdRenderer) renderHeading(h *ast.Heading) {
 
 func (r *mdRenderer) renderBlockquote(n ast.Node) {
 	// Collect quote body, then prefix each visual line with a rule.
-	sub := &mdRenderer{source: r.source, th: r.th, width: indentBodyWidth(r.width)}
+	sub := &mdRenderer{source: r.source, th: r.th, width: quoteBodyWidth(r.width)}
 	sub.blockChildren(n)
 	body := spansText(sub.out)
 	lines := strings.Split(body, "\n")
 	quote := r.th.Muted
 	quote.Italic = true
 	rule := r.th.Border
+	prefix := "▎ "
+	if r.width > 0 && r.width < 3 {
+		// Not enough room for the two-column rule — not even for a bare bar
+		// plus a wide glyph. Drop the prefix entirely below 3 columns.
+		prefix = ""
+	}
 	for i, line := range lines {
 		if i > 0 {
 			r.nl()
 		}
-		r.write("▎ ", rule)
+		r.write(prefix, rule)
 		if line != "" {
 			r.write(line, quote)
 		}
@@ -620,6 +626,18 @@ func (r *mdRenderer) renderNestedTable(n *east.Table) {
 func (r *mdRenderer) renderStackedTable(rows [][]string, cols int) {
 	header := rows[0]
 	var lines []string
+	if len(rows) == 1 {
+		// Header-only table: no body rows to pair the headers with, so emit
+		// them on their own instead of dropping the whole table.
+		for i := range cols {
+			if i >= len(header) {
+				break
+			}
+			if h := strings.TrimSpace(header[i]); h != "" {
+				lines = append(lines, wrapCellText(h, r.width)...)
+			}
+		}
+	}
 	for ri, row := range rows[1:] {
 		if ri > 0 {
 			lines = append(lines, "") // blank line between stacked rows
@@ -661,6 +679,15 @@ func indentBodyWidth(width int) int {
 		return 0
 	}
 	return max(width-2, 1)
+}
+
+// quoteBodyWidth is indentBodyWidth for blockquotes: below 3 columns the
+// two-column "▎ " rule would overflow, so the prefix shrinks with the width.
+func quoteBodyWidth(width int) int {
+	if width > 0 && width < 3 {
+		return max(width-1, 1)
+	}
+	return indentBodyWidth(width)
 }
 
 // sumFloors adds the elements of xs, treating each as at least one column —

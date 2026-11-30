@@ -75,7 +75,8 @@ func fitTableWidths(widths []int, width int, mins []int) []int {
 
 // wrapCellText breaks a table cell into physical lines no wider than width
 // columns. Explicit line breaks are preserved and words longer than width are
-// split between grapheme clusters.
+// split between grapheme clusters. A single grapheme wider than width cannot
+// be split; it is kept as-is (the one case that may exceed the width).
 func wrapCellText(text string, width int) []string {
 	// Unbounded: keep every line verbatim, spacing and all.
 	if width <= 0 {
@@ -102,38 +103,59 @@ func wrapCellPara(para string, width int) []string {
 	var cur strings.Builder
 	curW := 0
 	flush := func() {
-		lines = append(lines, cur.String())
+		// Trailing spaces are insignificant in a table cell and would only
+		// pad the line; drop them when a line is closed.
+		lines = append(lines, strings.TrimRight(cur.String(), " "))
 		cur.Reset()
 		curW = 0
 	}
-	for word := range strings.FieldsSeq(para) {
-		wordW := xui.StringWidth(word, xui.WidthUnicode)
+	// Walk the paragraph keeping every run of spaces: wrapping must not
+	// collapse internal whitespace (inline code such as `a  b` depends on it).
+	for rest := para; rest != ""; {
+		token, tw, next, isSpace := nextCellToken(rest)
 		gap := 0
 		if curW > 0 {
 			gap = 1
 		}
-		if curW+gap+wordW <= width {
-			if gap > 0 {
+		if isSpace {
+			// A space run only fits if at least one space + context fits;
+			// otherwise start the next line with the following word.
+			if curW+tw <= width {
+				cur.WriteString(token)
+				curW += tw
+			} else {
+				flush()
+			}
+			rest = next
+			continue
+		}
+		if curW+gap+tw <= width {
+			if gap > 0 && !strings.HasSuffix(cur.String(), " ") {
 				cur.WriteString(" ")
 				curW++
 			}
-			cur.WriteString(word)
-			curW += wordW
+			cur.WriteString(token)
+			curW += tw
+			rest = next
 			continue
 		}
 		if curW > 0 {
 			flush()
 		}
-		if wordW <= width {
-			cur.WriteString(word)
-			curW = wordW
+		if tw <= width {
+			cur.WriteString(token)
+			curW = tw
+			rest = next
 			continue
 		}
-		chunks := splitByWidth(word, width)
+		// Word wider than the column: split it. A single grapheme wider than
+		// width cannot be cut and stays oversized — nothing else fits.
+		chunks := splitByWidth(token, width)
 		lines = append(lines, chunks[:len(chunks)-1]...)
 		last := chunks[len(chunks)-1]
 		cur.WriteString(last)
 		curW = xui.StringWidth(last, xui.WidthUnicode)
+		rest = next
 	}
 	if curW > 0 || len(lines) == 0 {
 		flush()
@@ -141,7 +163,25 @@ func wrapCellPara(para string, width int) []string {
 	return lines
 }
 
+// nextCellToken splits off the next run of spaces or the next non-space word
+// from the start of s. It reports whether the token is a space run.
+func nextCellToken(s string) (token string, w int, rest string, isSpace bool) {
+	if s[0] == ' ' {
+		i := 0
+		for i < len(s) && s[i] == ' ' {
+			i++
+		}
+		return s[:i], i, s[i:], true
+	}
+	i := 0
+	for i < len(s) && s[i] != ' ' {
+		i++
+	}
+	return s[:i], xui.StringWidth(s[:i], xui.WidthUnicode), s[i:], false
+}
+
 // splitByWidth cuts one over-long word into chunks of at most width columns.
+// A single grapheme wider than width is emitted on its own chunk.
 func splitByWidth(word string, width int) []string {
 	var chunks []string
 	var cur strings.Builder

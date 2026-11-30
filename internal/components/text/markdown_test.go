@@ -345,6 +345,40 @@ func TestWrapCellText(t *testing.T) {
 	for _, line := range wrapCellText("unbreakablesingletoken", 6) {
 		assert.LessOrEqual(t, xui.StringWidth(line, xui.WidthUnicode), 6)
 	}
+	// No trailing space is left on a wrapped line.
+	for _, line := range wrapCellText("alpha beta", 9) {
+		assert.NotEqual(t, ' ', line[len(line)-1], "line ends with a space: %q", line)
+	}
+}
+
+func TestWrapCellText_OversizedGlyph(t *testing.T) {
+	// A single grapheme wider than the column cannot be split; it is kept
+	// verbatim — the one case that may exceed the width.
+	assert.Equal(t, []string{"名"}, wrapCellText("名", 1))
+	assert.Equal(t, []string{"名"}, wrapCellText("名", 2))
+}
+
+func TestRenderMarkdown_TableStackedHeaderOnly(t *testing.T) {
+	th := components.DefaultTheme()
+	// Header-only tables used to vanish in the stacked path; the headers must
+	// be emitted on their own.
+	got := spansText(RenderMarkdown("Intro\n\n| A | B |\n| --- | --- |\n", th, 4))
+	assert.Contains(t, got, "A")
+	assert.Contains(t, got, "B")
+}
+
+func TestRenderMarkdown_TableQuoteNarrowWidth(t *testing.T) {
+	th := components.DefaultTheme()
+	// Below 3 columns not even a bare bar plus a wide glyph fits, so the
+	// quote drops its prefix entirely to stay inside the container.
+	got := spansText(RenderMarkdown("> | 名 | 值 |\n> | --- | --- |\n> | 表 | 表 |\n", th, 2))
+	for i, line := range strings.Split(got, "\n") {
+		assert.LessOrEqualf(t, xui.StringWidth(line, xui.WidthUnicode), 2,
+			"line %d wider than container: %q", i, line)
+	}
+	// At 3+ the normal two-column prefix is kept.
+	wide := spansText(RenderMarkdown("> plain quote", th, 20))
+	assert.Contains(t, wide, "▎ ")
 }
 
 func TestWrapCellText_KeepsSpacing(t *testing.T) {
