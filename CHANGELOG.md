@@ -39,6 +39,8 @@ This project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.htm
 - read: an `offset` past the last line now reports how many lines the file has
   instead of returning a bare `@file` header, and a trailing newline no longer
   counts as an extra empty line.
+- Markdown: tables in the transcript and agent blocks now wrap their cells and
+  shrink their columns to the container width instead of overflowing it.
 
 ### Security
 

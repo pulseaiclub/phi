@@ -45,6 +45,7 @@ type AgentBlock struct {
 type agentSummaryRenderKey struct {
 	text  string
 	theme components.Theme
+	width int // table layout depends on it, so it must invalidate the cache
 }
 
 func (a *AgentBlock) theme() components.Theme {
@@ -173,9 +174,9 @@ func (a *AgentBlock) Draw(ctx components.DrawContext) components.Surface {
 			}, bodyW, ctx.Method)...)
 		}
 		if sum := strings.TrimSpace(a.Summary); sum != "" {
-			key := agentSummaryRenderKey{text: sum, theme: th}
+			key := agentSummaryRenderKey{text: sum, theme: th, width: bodyW}
 			lines := a.summaryCache.Lines(key, bodyW, ctx.Method, func() []components.Span {
-				return text.RenderMarkdown(sum, th)
+				return text.RenderMarkdown(sum, th, bodyW)
 			})
 			footLines = append(footLines, lines...)
 		}

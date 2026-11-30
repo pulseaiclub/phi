@@ -28,13 +28,17 @@ var mdParser = goldmark.New(
 // RenderMarkdown turns CommonMark/GFM into theme-colored spans for the TUI.
 // Structural markers (#, `, *) are stripped; emphasis and block chrome are
 // expressed via xui.Style and Theme semantic colors.
-func RenderMarkdown(src string, th components.Theme) []components.Span {
+//
+// width is the container width in terminal columns; tables are laid out to fit
+// inside it (cells wrap instead of overrunning the border). width <= 0 means
+// unbounded: tables keep their natural column widths.
+func RenderMarkdown(src string, th components.Theme, width int) []components.Span {
 	if src == "" {
 		return nil
 	}
 	source := []byte(src)
 	doc := mdParser.Parse(goldtext.NewReader(source))
-	r := &mdRenderer{source: source, th: th}
+	r := &mdRenderer{source: source, th: th, width: width}
 	r.blockChildren(doc)
 	if len(r.out) == 0 {
 		return []components.Span{{Text: src, Style: th.Foreground}}
@@ -45,6 +49,7 @@ func RenderMarkdown(src string, th components.Theme) []components.Span {
 type mdRenderer struct {
 	source []byte
 	th     components.Theme
+	width  int
 	out    []components.Span
 
 	// inline stack
@@ -172,18 +177,24 @@ func (r *mdRenderer) renderHeading(h *ast.Heading) {
 
 func (r *mdRenderer) renderBlockquote(n ast.Node) {
 	// Collect quote body, then prefix each visual line with a rule.
-	sub := &mdRenderer{source: r.source, th: r.th}
+	sub := &mdRenderer{source: r.source, th: r.th, width: quoteBodyWidth(r.width)}
 	sub.blockChildren(n)
 	body := spansText(sub.out)
 	lines := strings.Split(body, "\n")
 	quote := r.th.Muted
 	quote.Italic = true
 	rule := r.th.Border
+	prefix := "▎ "
+	if r.width > 0 && r.width < 3 {
+		// Not enough room for the two-column rule — not even for a bare bar
+		// plus a wide glyph. Drop the prefix entirely below 3 columns.
+		prefix = ""
+	}
 	for i, line := range lines {
 		if i > 0 {
 			r.nl()
 		}
-		r.write("▎ ", rule)
+		r.write(prefix, rule)
 		if line != "" {
 			r.write(line, quote)
 		}
@@ -238,6 +249,8 @@ func (r *mdRenderer) renderListItem(item *ast.ListItem, marker string) {
 			r.renderList(c.(*ast.List))
 		case ast.KindParagraph, ast.KindTextBlock:
 			r.renderInlineChildren(c)
+		case east.KindTable:
+			r.renderNestedTable(c.(*east.Table))
 		default:
 			r.renderBlock(c)
 		}
@@ -403,33 +416,64 @@ func (r *mdRenderer) renderTable(t *east.Table) {
 		}
 	}
 	widths := make([]int, cols)
+	mins := make([]int, cols)
 	for _, row := range rows {
 		for i, c := range row {
 			if w := xui.StringWidth(c, xui.WidthUnicode); w > widths[i] {
 				widths[i] = w
 			}
+			// A column cannot go below its widest grapheme: wrapping cannot
+			// split inside a glyph, so a narrower floor would clip it.
+			if w := maxGraphemeWidth(c); w > mins[i] {
+				mins[i] = w
+			}
 		}
 	}
+	// The horizontal grid needs every column at its grapheme floor plus the
+	// separators; below that the columns would overflow no matter how the
+	// widths are assigned, so stack the rows instead.
+	if r.width > 0 && sumFloors(mins)+tableSepW*(cols-1) > r.width {
+		r.renderStackedTable(rows, cols)
+		return
+	}
+	// Fit the table inside the container: narrow the widest columns and wrap
+	// their cell text, so no row ever exceeds r.width.
+	widths = fitTableWidths(widths, r.width, mins)
 	for ri, row := range rows {
 		if ri > 0 {
 			r.nl()
 		}
+		wrapped := make([][]string, cols)
+		height := 1
 		for i := 0; i < cols; i++ {
 			cell := ""
 			if i < len(row) {
 				cell = row[i]
 			}
-			pad := widths[i] - xui.StringWidth(cell, xui.WidthUnicode)
-			pad = max(pad, 0)
-			st := r.th.Foreground
-			if ri == 0 {
-				st.Bold = true
-				st.Fg = r.th.ToolName.Fg
+			wrapped[i] = wrapCellText(cell, widths[i])
+			height = max(height, len(wrapped[i]))
+		}
+		for ln := 0; ln < height; ln++ {
+			if ln > 0 {
+				r.nl()
 			}
-			if i > 0 {
-				r.write(" │ ", r.th.Border)
+			for i := 0; i < cols; i++ {
+				cell := ""
+				if ln < len(wrapped[i]) {
+					cell = wrapped[i][ln]
+				}
+				pad := widths[i] - xui.StringWidth(cell, xui.WidthUnicode)
+				pad = max(pad, 0)
+				st := r.th.Foreground
+				if ri == 0 {
+					st.Bold = true
+					st.Fg = r.th.ToolName.Fg
+				}
+				if i > 0 {
+					r.write(" │ ", r.th.Border)
+				}
+				r.write(cell+strings.Repeat(" ", pad), st)
 			}
-			r.write(cell+strings.Repeat(" ", pad), st)
 		}
 		if ri == 0 {
 			r.nl()
@@ -556,6 +600,99 @@ func looksHighlightable(s string) bool {
 		return true
 	}
 	return false
+}
+
+// renderNestedTable renders a table that sits inside a list item. Its rows
+// start after the "• " marker and the 2-column continuation indent, so the
+// table gets that much less room.
+func (r *mdRenderer) renderNestedTable(n *east.Table) {
+	if r.width <= 0 {
+		r.renderTable(n)
+		return
+	}
+	sub := &mdRenderer{source: r.source, th: r.th, width: indentBodyWidth(r.width)}
+	sub.renderTable(n)
+	r.out = append(r.out, sub.out...)
+}
+
+// renderStackedTable renders a table one row at a time, as "header: value"
+// pairs wrapped to r.width. It is the fallback for containers too narrow for
+// the horizontal grid, where cells and separators alone would not fit.
+func (r *mdRenderer) renderStackedTable(rows [][]string, cols int) {
+	header := rows[0]
+	var lines []string
+	if len(rows) == 1 {
+		// Header-only table: no body rows to pair the headers with, so emit
+		// them on their own instead of dropping the whole table.
+		for i := range cols {
+			if i >= len(header) {
+				break
+			}
+			if h := strings.TrimSpace(header[i]); h != "" {
+				lines = append(lines, wrapCellText(h, r.width)...)
+			}
+		}
+	}
+	for ri, row := range rows[1:] {
+		if ri > 0 {
+			lines = append(lines, "") // blank line between stacked rows
+		}
+		for i := range cols {
+			value := ""
+			if i < len(row) {
+				value = strings.TrimSpace(row[i])
+			}
+			label := ""
+			if i < len(header) {
+				label = strings.TrimSpace(header[i])
+			}
+			switch {
+			case label != "" && value != "":
+				value = label + ": " + value
+			case value == "":
+				if label == "" {
+					continue
+				}
+				value = label + ":"
+			}
+			lines = append(lines, wrapCellText(value, r.width)...)
+		}
+	}
+	for i, line := range lines {
+		if i > 0 {
+			r.nl()
+		}
+		r.write(line, r.th.Foreground)
+	}
+}
+
+// indentBodyWidth shrinks width by a 2-column block prefix — the "▎ " blockquote
+// rule or the list marker plus its continuation indent — keeping at least one
+// usable column. width <= 0 stays unbounded.
+func indentBodyWidth(width int) int {
+	if width <= 0 {
+		return 0
+	}
+	return max(width-2, 1)
+}
+
+// quoteBodyWidth is indentBodyWidth for blockquotes: below 3 columns the
+// two-column "▎ " rule would overflow, so the prefix shrinks with the width.
+func quoteBodyWidth(width int) int {
+	if width > 0 && width < 3 {
+		return max(width-1, 1)
+	}
+	return indentBodyWidth(width)
+}
+
+// sumFloors adds the elements of xs, treating each as at least one column —
+// the narrowest a column can be without clipping a glyph.
+func sumFloors(xs []int) int {
+	total := 0
+	for _, x := range xs {
+		total += max(x, 1)
+	}
+	return total
 }
 
 func spansText(spans []components.Span) string {
