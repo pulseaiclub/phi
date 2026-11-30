@@ -271,11 +271,6 @@ func (r *mdRenderer) renderIndentedCode(n *ast.CodeBlock) {
 
 func (r *mdRenderer) renderCodeBlock(code, lang string) {
 	code = strings.TrimRight(code, "\n")
-	// Language caption only — no box or rule chrome (those get copied with the code).
-	if lang != "" {
-		r.write(lang, r.th.Muted)
-		r.nl()
-	}
 	lines := highlightCodeLines(code, lang, r.th)
 	if len(lines) == 0 {
 		lines = [][]components.Span{{}}
