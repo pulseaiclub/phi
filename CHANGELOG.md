@@ -12,6 +12,21 @@ This project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.htm
 
 ### Changed
 
+### Added
+
+### Fixed
+
+### Security
+
+<!-- Released section -->
+<!-- Don't change this section unless doing release -->
+
+## [0.30.3] - 2026-11-30
+
+### Removed
+
+### Changed
+
 - docs: `doc/project-layout.md` now lists every package under `internal/` and all
   three author SDKs (`ext/go`, `ext/rust`, `ext/ts`), and no longer claims the job
   manager lives in `internal/agent/`.
@@ -43,9 +58,6 @@ This project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.htm
   shrink their columns to the container width instead of overflowing it.
 
 ### Security
-
-<!-- Released section -->
-<!-- Don't change this section unless doing release -->
 
 ## [0.30.2] - 2026-11-27
 
@@ -1724,7 +1736,8 @@ Earlier releases are available from GitHub tags only.
 
 <!-- Released section ended -->
 
-[Unreleased]: https://github.com/pulseaiclub/phi/compare/v0.30.2...HEAD
+[Unreleased]: https://github.com/pulseaiclub/phi/compare/v0.30.3...HEAD
+[0.30.3]: https://github.com/pulseaiclub/phi/releases/tag/v0.30.3
 [0.30.2]: https://github.com/pulseaiclub/phi/releases/tag/v0.30.2
 [0.30.1]: https://github.com/pulseaiclub/phi/releases/tag/v0.30.1
 [0.30.0]: https://github.com/pulseaiclub/phi/releases/tag/v0.30.0
