@@ -10,6 +10,15 @@ import (
 // tableSepW is the display width of a table cell separator (" │ ", "─┼─").
 const tableSepW = 3
 
+// minTableWidth is the narrowest a horizontal grid can get: one column per
+// cell plus a separator between them. Below it the caller stacks the rows.
+func minTableWidth(cols int) int {
+	if cols <= 0 {
+		return 0
+	}
+	return cols + tableSepW*(cols-1)
+}
+
 // fitTableWidths narrows column widths so the whole table fits in width
 // terminal columns, taking the widest columns down first (water-filling).
 // width <= 0 means unbounded: the natural widths are returned unchanged.
@@ -18,6 +27,8 @@ func fitTableWidths(widths []int, width int) []int {
 	if width <= 0 || cols == 0 {
 		return widths
 	}
+	// The caller stacks rows when even this does not fit, so the clamp only
+	// keeps a positive share per column here.
 	avail := max(width-tableSepW*(cols-1), cols)
 	out := make([]int, cols)
 	copy(out, widths)

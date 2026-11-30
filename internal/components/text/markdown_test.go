@@ -1,9 +1,11 @@
 package text
 
 import (
+	"strconv"
 	"strings"
 	"testing"
 
+	"github.com/pulseaiclub/xui"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
@@ -138,4 +140,177 @@ func TestRenderMarkdown_Basics(t *testing.T) {
 
 func TestRenderMarkdown_Empty(t *testing.T) {
 	assert.Nil(t, RenderMarkdown("", components.DefaultTheme(), 0))
+}
+
+// markdownTable has long cells on purpose: at narrow widths they must wrap
+// inside the columns instead of pushing the table past the container edge.
+const markdownTable = `| Component | Owner | Description |
+| --- | --- | --- |
+| markdown rendering to ANSI | platform team | tables must fit the container width |
+| transcript layout cache | interface guild | wrapping happens on word boundaries inside cells |
+| verylongunbreakablewordthatneedssplitting | testing | verify splitting words between grapheme clusters |
+`
+
+// nestedTable is markdownTable indented so it belongs to a list item.
+var nestedTable = "- " + strings.ReplaceAll(strings.TrimRight(markdownTable, "\n"), "\n", "\n  ") + "\n"
+
+func TestRenderMarkdown_TableFitsWidth(t *testing.T) {
+	th := components.DefaultTheme()
+
+	for _, width := range []int{80, 90, 105} {
+		t.Run("width="+strconv.Itoa(width), func(t *testing.T) {
+			lines := strings.Split(spansText(RenderMarkdown(markdownTable, th, width)), "\n")
+
+			for i, line := range lines {
+				got := xui.StringWidth(line, xui.WidthUnicode)
+				require.LessOrEqualf(t, got, width, "line %d wider than container: %q (%d > %d)", i, line, got, width)
+			}
+
+			// Every table line must be exactly as wide as its neighbors, so the
+			// column borders line up across wrapped rows and the header rule.
+			var tableLines []string
+			for _, line := range lines {
+				if strings.ContainsAny(line, "│─") {
+					tableLines = append(tableLines, line)
+				}
+			}
+			require.Greater(t, len(tableLines), 3, "expected a rendered table")
+			want := xui.StringWidth(tableLines[0], xui.WidthUnicode)
+			for _, line := range tableLines {
+				assert.Equalf(t, want, xui.StringWidth(line, xui.WidthUnicode), "ragged table row: %q", line)
+			}
+
+			// Wrapping must not drop content: every word of the source is present.
+			flat := strings.Join(lines, " ")
+			for _, word := range []string{"markdown", "container", "boundaries", "grapheme"} {
+				assert.Contains(t, flat, word)
+			}
+		})
+	}
+}
+
+func TestRenderMarkdown_TableInListItemFitsWidth(t *testing.T) {
+	th := components.DefaultTheme()
+
+	for _, width := range []int{80, 90, 105} {
+		t.Run("width="+strconv.Itoa(width), func(t *testing.T) {
+			lines := strings.Split(spansText(RenderMarkdown(nestedTable, th, width)), "\n")
+
+			// Rows start after the "• " marker, so the whole line — marker
+			// included — must still fit.
+			tableLines := 0
+			for i, line := range lines {
+				got := xui.StringWidth(line, xui.WidthUnicode)
+				require.LessOrEqualf(t, got, width, "line %d wider than container: %q (%d > %d)", i, line, got, width)
+				if strings.ContainsAny(line, "│─") {
+					tableLines++
+				}
+			}
+			require.Greater(t, tableLines, 3, "expected a rendered table")
+		})
+	}
+}
+
+func TestRenderMarkdown_TableUnboundedWidth(t *testing.T) {
+	th := components.DefaultTheme()
+	// width <= 0 keeps the natural layout, even if it overflows a terminal.
+	lines := strings.Split(spansText(RenderMarkdown(markdownTable, th, 0)), "\n")
+	wide := 0
+	for _, line := range lines {
+		wide = max(wide, xui.StringWidth(line, xui.WidthUnicode))
+	}
+	assert.Greater(t, wide, 105)
+}
+
+func TestRenderMarkdown_TableStackedFallback(t *testing.T) {
+	th := components.DefaultTheme()
+	src := "| A | B | C |\n| --- | --- | --- |\n| one | two | three |\n"
+
+	// Three one-column cells need 3 + 2*3 = 9 columns: below that the rows are
+	// stacked as "header: value" pairs, and nothing may exceed the width.
+	for _, width := range []int{1, 2, 4, 8} {
+		t.Run("width="+strconv.Itoa(width), func(t *testing.T) {
+			got := spansText(RenderMarkdown(src, th, width))
+			for i, line := range strings.Split(got, "\n") {
+				assert.LessOrEqualf(t, xui.StringWidth(line, xui.WidthUnicode), width,
+					"line %d wider than container: %q", i, line)
+			}
+			assert.NotContains(t, got, "│", "stacked layout has no column separators")
+			// Values may be broken across lines, but nothing is dropped.
+			flat := strings.NewReplacer("\n", "", " ", "").Replace(got)
+			for _, want := range []string{"A:one", "B:two", "C:three"} {
+				assert.Contains(t, flat, want)
+			}
+		})
+	}
+
+	// The minimum width still gets the horizontal grid.
+	grid := spansText(RenderMarkdown(src, th, minTableWidth(3)))
+	assert.Contains(t, grid, "│")
+	for i, line := range strings.Split(grid, "\n") {
+		assert.LessOrEqualf(t, xui.StringWidth(line, xui.WidthUnicode), minTableWidth(3),
+			"line %d wider than container: %q", i, line)
+	}
+}
+
+func TestRenderMarkdown_TableUnicodeWidth(t *testing.T) {
+	th := components.DefaultTheme()
+	// Cyrillic runes are one column wide, CJK ones two: fitting must use
+	// display width, not byte or rune count.
+	src := `| Компонент | 説明 |
+| --- | --- |
+| оченьдлинноесловобезпробелов | 表のセルは折り返します |
+`
+	for _, width := range []int{24, 40} {
+		t.Run("width="+strconv.Itoa(width), func(t *testing.T) {
+			for i, line := range strings.Split(spansText(RenderMarkdown(src, th, width)), "\n") {
+				assert.LessOrEqualf(t, xui.StringWidth(line, xui.WidthUnicode), width,
+					"line %d wider than container: %q", i, line)
+			}
+		})
+	}
+
+	// A word with no spaces is cut between grapheme clusters, never mid-cluster.
+	for _, line := range wrapCellText("оченьдлинноеслово", 6) {
+		assert.LessOrEqual(t, xui.StringWidth(line, xui.WidthUnicode), 6)
+	}
+}
+
+func TestFitTableWidths(t *testing.T) {
+	assert.Equal(t, []int{10, 20}, fitTableWidths([]int{10, 20}, 0), "unbounded keeps natural widths")
+	assert.Equal(t, []int{10, 20}, fitTableWidths([]int{10, 20}, 100), "fits: untouched")
+
+	got := fitTableWidths([]int{60, 30, 10}, 80)
+	total := 0
+	for _, w := range got {
+		total += w
+		assert.Positive(t, w)
+	}
+	assert.LessOrEqual(t, total+tableSepW*(len(got)-1), 80)
+	assert.Equal(t, 10, got[2], "narrow column keeps its width")
+	assert.Greater(t, got[0], got[1], "widest column keeps the surplus")
+}
+
+func TestMinTableWidth(t *testing.T) {
+	assert.Equal(t, 0, minTableWidth(0))
+	assert.Equal(t, 1, minTableWidth(1))
+	assert.Equal(t, 3+2*tableSepW, minTableWidth(3))
+}
+
+func TestWrapCellText(t *testing.T) {
+	assert.Equal(t, []string{"alpha beta"}, wrapCellText("alpha beta", 20))
+	assert.Equal(t, []string{"alpha", "beta"}, wrapCellText("alpha beta", 9))
+	assert.Equal(t, []string{"a", "b"}, wrapCellText("a\nb", 10))
+	// A word longer than the column is never left wider than it.
+	for _, line := range wrapCellText("unbreakablesingletoken", 6) {
+		assert.LessOrEqual(t, xui.StringWidth(line, xui.WidthUnicode), 6)
+	}
+}
+
+func TestWrapCellText_KeepsSpacing(t *testing.T) {
+	// A cell that already fits is kept verbatim, so runs of spaces (inline code
+	// such as `a  b`) are not collapsed.
+	assert.Equal(t, []string{"a  b"}, wrapCellText("a  b", 10))
+	assert.Equal(t, []string{"a  b"}, wrapCellText("a  b", 4))
+	assert.Equal(t, []string{"a  b"}, wrapCellText("a  b", 0), "width <= 0 stays unbounded")
 }

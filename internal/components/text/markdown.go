@@ -422,6 +422,12 @@ func (r *mdRenderer) renderTable(t *east.Table) {
 			}
 		}
 	}
+	// Too narrow for a one-column-per-cell grid: stack the rows instead, so no
+	// line can exceed r.width.
+	if r.width > 0 && minTableWidth(cols) > r.width {
+		r.renderStackedTable(rows, cols)
+		return
+	}
 	// Fit the table inside the container: narrow the widest columns and wrap
 	// their cell text, so no row ever exceeds r.width.
 	widths = fitTableWidths(widths, r.width)
@@ -599,6 +605,45 @@ func (r *mdRenderer) renderNestedTable(n *east.Table) {
 	sub := &mdRenderer{source: r.source, th: r.th, width: indentBodyWidth(r.width)}
 	sub.renderTable(n)
 	r.out = append(r.out, sub.out...)
+}
+
+// renderStackedTable renders a table one row at a time, as "header: value"
+// pairs wrapped to r.width. It is the fallback for containers too narrow for
+// the horizontal grid, where cells and separators alone would not fit.
+func (r *mdRenderer) renderStackedTable(rows [][]string, cols int) {
+	header := rows[0]
+	var lines []string
+	for ri, row := range rows[1:] {
+		if ri > 0 {
+			lines = append(lines, "") // blank line between stacked rows
+		}
+		for i := range cols {
+			value := ""
+			if i < len(row) {
+				value = strings.TrimSpace(row[i])
+			}
+			label := ""
+			if i < len(header) {
+				label = strings.TrimSpace(header[i])
+			}
+			switch {
+			case label != "" && value != "":
+				value = label + ": " + value
+			case value == "":
+				if label == "" {
+					continue
+				}
+				value = label + ":"
+			}
+			lines = append(lines, wrapCellText(value, r.width)...)
+		}
+	}
+	for i, line := range lines {
+		if i > 0 {
+			r.nl()
+		}
+		r.write(line, r.th.Foreground)
+	}
 }
 
 // indentBodyWidth shrinks width by a 2-column block prefix — the "▎ " blockquote
