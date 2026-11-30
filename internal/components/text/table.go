@@ -1,7 +1,6 @@
 package text
 
 import (
-	"sort"
 	"strings"
 
 	"github.com/pulseaiclub/xui"
@@ -10,60 +9,66 @@ import (
 // tableSepW is the display width of a table cell separator (" │ ", "─┼─").
 const tableSepW = 3
 
-// minTableWidth is the narrowest a horizontal grid can get: one column per
-// cell plus a separator between them. Below it the caller stacks the rows.
-func minTableWidth(cols int) int {
-	if cols <= 0 {
-		return 0
+// maxGraphemeWidth returns the display width of the widest grapheme cluster in
+// s. A wrapped column can never go below this without clipping a glyph.
+func maxGraphemeWidth(s string) int {
+	w := 0
+	for rest := s; rest != ""; {
+		_, cw, next := xui.FirstGrapheme(rest, xui.WidthUnicode)
+		w = max(w, max(cw, 1))
+		rest = next
 	}
-	return cols + tableSepW*(cols-1)
+	return w
 }
 
 // fitTableWidths narrows column widths so the whole table fits in width
-// terminal columns, taking the widest columns down first (water-filling).
-// width <= 0 means unbounded: the natural widths are returned unchanged.
-func fitTableWidths(widths []int, width int) []int {
+// terminal columns, taking the widest columns down first. mins holds each
+// column's floor — the widest grapheme in its cells — and no column is shrunk
+// below it. width <= 0 means unbounded: the natural widths are unchanged.
+func fitTableWidths(widths []int, width int, mins []int) []int {
 	cols := len(widths)
 	if width <= 0 || cols == 0 {
 		return widths
 	}
+	floor := func(i int) int {
+		if i < len(mins) {
+			return max(mins[i], 1)
+		}
+		return 1
+	}
+	minTotal := 0
+	for i := range cols {
+		minTotal += floor(i)
+	}
 	// The caller stacks rows when even this does not fit, so the clamp only
-	// keeps a positive share per column here.
-	avail := max(width-tableSepW*(cols-1), cols)
+	// keeps the floors plus a positive share per column here.
+	avail := max(width-tableSepW*(cols-1), minTotal)
 	out := make([]int, cols)
 	copy(out, widths)
+	for i := range out {
+		out[i] = max(out[i], floor(i))
+	}
 	total := 0
-	for _, w := range widths {
+	for _, w := range out {
 		total += w
 	}
 	if total <= avail {
 		return out
 	}
-	// Shrink short columns last: walk columns shortest-first, capping the rest
-	// at a common share of the remaining space.
-	order := make([]int, cols)
-	for i := range order {
-		order[i] = i
-	}
-	sort.SliceStable(order, func(a, b int) bool { return out[order[a]] < out[order[b]] })
-	remaining := avail
-	for k := range cols {
-		i := order[k]
-		share := max(remaining/(cols-k), 1)
-		if out[i] <= share {
-			remaining -= out[i]
-			continue
+	// Shrink the widest columns first; narrow columns keep their size and no
+	// column goes below its floor. avail >= minTotal, so this terminates.
+	for total > avail {
+		widest := -1
+		for i := range out {
+			if out[i] > floor(i) && (widest == -1 || out[i] > out[widest]) {
+				widest = i
+			}
 		}
-		left := remaining - share*(cols-k)
-		for _, j := range order[k:] {
-			out[j] = share
+		if widest == -1 {
+			break
 		}
-		// Hand leftover columns to the widest columns so the table stays full.
-		for n := cols - 1; n >= k && left > 0; n-- {
-			out[order[n]]++
-			left--
-		}
-		break
+		out[widest]--
+		total--
 	}
 	return out
 }

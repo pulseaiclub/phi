@@ -244,11 +244,13 @@ func TestRenderMarkdown_TableStackedFallback(t *testing.T) {
 		})
 	}
 
-	// The minimum width still gets the horizontal grid.
-	grid := spansText(RenderMarkdown(src, th, minTableWidth(3)))
+	// The minimum width still gets the horizontal grid: one column per cell
+	// plus a separator between them.
+	min := 3 + 2*tableSepW
+	grid := spansText(RenderMarkdown(src, th, min))
 	assert.Contains(t, grid, "│")
 	for i, line := range strings.Split(grid, "\n") {
-		assert.LessOrEqualf(t, xui.StringWidth(line, xui.WidthUnicode), minTableWidth(3),
+		assert.LessOrEqualf(t, xui.StringWidth(line, xui.WidthUnicode), min,
 			"line %d wider than container: %q", i, line)
 	}
 }
@@ -277,10 +279,10 @@ func TestRenderMarkdown_TableUnicodeWidth(t *testing.T) {
 }
 
 func TestFitTableWidths(t *testing.T) {
-	assert.Equal(t, []int{10, 20}, fitTableWidths([]int{10, 20}, 0), "unbounded keeps natural widths")
-	assert.Equal(t, []int{10, 20}, fitTableWidths([]int{10, 20}, 100), "fits: untouched")
+	assert.Equal(t, []int{10, 20}, fitTableWidths([]int{10, 20}, 0, nil), "unbounded keeps natural widths")
+	assert.Equal(t, []int{10, 20}, fitTableWidths([]int{10, 20}, 100, nil), "fits: untouched")
 
-	got := fitTableWidths([]int{60, 30, 10}, 80)
+	got := fitTableWidths([]int{60, 30, 10}, 80, []int{1, 1, 1})
 	total := 0
 	for _, w := range got {
 		total += w
@@ -291,10 +293,48 @@ func TestFitTableWidths(t *testing.T) {
 	assert.Greater(t, got[0], got[1], "widest column keeps the surplus")
 }
 
-func TestMinTableWidth(t *testing.T) {
-	assert.Equal(t, 0, minTableWidth(0))
-	assert.Equal(t, 1, minTableWidth(1))
-	assert.Equal(t, 3+2*tableSepW, minTableWidth(3))
+func TestFitTableWidths_RespectsGraphemeFloor(t *testing.T) {
+	// CJK glyphs are two columns wide; a column holding one must never shrink
+	// below 2, even when the grid is at its minimum.
+	got := fitTableWidths([]int{2, 2, 2}, 9, []int{2, 2, 2})
+	assert.Equal(t, []int{2, 2, 2}, got)
+	// When the container cannot fit the floors plus separators, the caller
+	// stacks instead — but fitTableWidths still never returns a width below
+	// the floor for any column.
+	got = fitTableWidths([]int{4, 8}, 8, []int{2, 3})
+	for i, w := range got {
+		assert.GreaterOrEqualf(t, w, []int{2, 3}[i], "column %d below grapheme floor", i)
+	}
+}
+
+func TestMaxGraphemeWidth(t *testing.T) {
+	assert.Equal(t, 0, maxGraphemeWidth(""))
+	assert.Equal(t, 1, maxGraphemeWidth("abc"))
+	assert.Equal(t, 2, maxGraphemeWidth("名"))
+	assert.Equal(t, 2, maxGraphemeWidth("a名b"))
+}
+
+func TestRenderMarkdown_TableCJKMinWidth(t *testing.T) {
+	th := components.DefaultTheme()
+	// Three two-column glyphs need 3*2 + 2*3 = 12 columns; at 9 the old logic
+	// clamped each column to 1 and overflowed to 12. Stacking avoids it.
+	src := "| 名 | 值 | 备 |\n| --- | --- | --- |\n| 表 | 表 | 表 |\n"
+	for _, width := range []int{9, 11} {
+		t.Run("width="+strconv.Itoa(width), func(t *testing.T) {
+			got := spansText(RenderMarkdown(src, th, width))
+			for i, line := range strings.Split(got, "\n") {
+				assert.LessOrEqualf(t, xui.StringWidth(line, xui.WidthUnicode), width,
+					"line %d wider than container: %q", i, line)
+			}
+		})
+	}
+	// At 12 the horizontal grid fits and is used.
+	grid := spansText(RenderMarkdown(src, th, 12))
+	assert.Contains(t, grid, "│")
+	for i, line := range strings.Split(grid, "\n") {
+		assert.LessOrEqualf(t, xui.StringWidth(line, xui.WidthUnicode), 12,
+			"line %d wider than container: %q", i, line)
+	}
 }
 
 func TestWrapCellText(t *testing.T) {

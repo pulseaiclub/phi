@@ -415,22 +415,29 @@ func (r *mdRenderer) renderTable(t *east.Table) {
 		}
 	}
 	widths := make([]int, cols)
+	mins := make([]int, cols)
 	for _, row := range rows {
 		for i, c := range row {
 			if w := xui.StringWidth(c, xui.WidthUnicode); w > widths[i] {
 				widths[i] = w
 			}
+			// A column cannot go below its widest grapheme: wrapping cannot
+			// split inside a glyph, so a narrower floor would clip it.
+			if w := maxGraphemeWidth(c); w > mins[i] {
+				mins[i] = w
+			}
 		}
 	}
-	// Too narrow for a one-column-per-cell grid: stack the rows instead, so no
-	// line can exceed r.width.
-	if r.width > 0 && minTableWidth(cols) > r.width {
+	// The horizontal grid needs every column at its grapheme floor plus the
+	// separators; below that the columns would overflow no matter how the
+	// widths are assigned, so stack the rows instead.
+	if r.width > 0 && sumFloors(mins)+tableSepW*(cols-1) > r.width {
 		r.renderStackedTable(rows, cols)
 		return
 	}
 	// Fit the table inside the container: narrow the widest columns and wrap
 	// their cell text, so no row ever exceeds r.width.
-	widths = fitTableWidths(widths, r.width)
+	widths = fitTableWidths(widths, r.width, mins)
 	for ri, row := range rows {
 		if ri > 0 {
 			r.nl()
@@ -654,6 +661,16 @@ func indentBodyWidth(width int) int {
 		return 0
 	}
 	return max(width-2, 1)
+}
+
+// sumFloors adds the elements of xs, treating each as at least one column —
+// the narrowest a column can be without clipping a glyph.
+func sumFloors(xs []int) int {
+	total := 0
+	for _, x := range xs {
+		total += max(x, 1)
+	}
+	return total
 }
 
 func spansText(spans []components.Span) string {
