@@ -72,10 +72,10 @@ func TestRenderMarkdown_Basics(t *testing.T) {
 			wantAbsent:   []string{"- alpha"},
 		},
 		{
-			name:         "fenced code caption",
+			name:         "fenced code omits language caption",
 			src:          "```go\nfmt.Println(1)\n```",
-			wantContains: []string{"go", "fmt.Println"},
-			wantAbsent:   []string{"```", "│ ", "╭", "╰", "-----"},
+			wantContains: []string{"fmt.Println"},
+			wantAbsent:   []string{"go", "```", "│ ", "╭", "╰", "-----"},
 		},
 		{
 			name:         "preserves soft newlines",

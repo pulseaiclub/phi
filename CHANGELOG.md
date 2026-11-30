@@ -22,6 +22,8 @@ This project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.htm
 
 ### Fixed
 
+- Markdown: fenced code blocks no longer render language labels such as `go` or
+  `text`, so selecting a block does not copy the label as extra content.
 - Compaction: fail with a clear error when an OpenAI-compatible gateway answers
   with content parts instead of a string, instead of reporting an empty summary.
 - Gemini: compaction summaries no longer include `thought` parts; a summary
