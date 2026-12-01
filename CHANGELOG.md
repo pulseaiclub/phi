@@ -12,6 +12,7 @@ This project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.htm
 
 ### Changed
 
+- Sub-agent labels now use the theme's bold identity color for better readability.
 - The skill catalog and `/skill` selections now give the agent `skills://` URLs
   instead of filesystem paths. Skill reads keep the URL in the TUI tool row
   and show the backing path in the `@file` header for shell commands.
