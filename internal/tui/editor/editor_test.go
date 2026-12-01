@@ -254,19 +254,25 @@ func TestDiffPickerEmptyAndGitError(t *testing.T) {
 	for _, tc := range []struct {
 		name string
 		dir  string
+		args []string
 		want string
 		kind toast.ToastKind
 	}{
-		{"clean", gitFixtureRepo(t), "No changes", toast.ToastSuccess},
-		{"not repository", t.TempDir(), "not a git repository", toast.ToastError},
+		{name: "clean", dir: gitFixtureRepo(t), want: "No changes", kind: toast.ToastSuccess},
+		{name: "not repository", dir: t.TempDir(), want: "Diff is only available inside a Git repository", kind: toast.ToastError},
+		{name: "not repository with args", dir: t.TempDir(), args: []string{"staged"}, want: "Diff is only available inside a Git repository", kind: toast.ToastError},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			e := diffEditor(t, tc.dir)
-			e.OpenDiff(nil)
+			e.OpenDiff(tc.args)
 			assert.False(t, e.diff.Active())
 			_, open := e.composer.ListOverlay(components.DrawContext{})
 			assert.False(t, open)
-			assert.Contains(t, e.toast.Message, tc.want)
+			if tc.args != nil {
+				assert.Equal(t, tc.want, e.toast.Message)
+			} else {
+				assert.Contains(t, e.toast.Message, tc.want)
+			}
 			assert.Equal(t, tc.kind, e.toast.Kind)
 		})
 	}

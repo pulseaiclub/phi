@@ -20,6 +20,9 @@ This project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.htm
 
 ### Fixed
 
+- `/diff` now shows a short, user-friendly toast outside a Git repository
+  instead of exposing Git's raw error output.
+
 ### Security
 
 <!-- Released section -->

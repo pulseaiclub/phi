@@ -387,6 +387,12 @@ func (e *Editor) blocksComposer() bool {
 // both own the frame, and the one underneath would come back on the next Esc.
 func (e *Editor) OpenDiff(args []string) {
 	e.code.Close()
+	if _, err := gitx.Root(context.Background(), e.cwd); err != nil {
+		e.diff.Close()
+		e.toast.Show("Diff is only available inside a Git repository", toast.ToastError, 4*time.Second)
+		e.composer.FocusChat()
+		return
+	}
 	if len(args) == 0 {
 		e.diff.Close()
 		e.diffList = listpicker.State{}

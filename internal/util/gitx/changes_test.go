@@ -50,6 +50,13 @@ func TestParseChangesKeepsOneFileAcrossIndexAndWorktree(t *testing.T) {
 	}
 }
 
+func TestRootOutsideRepository(t *testing.T) {
+	requireGit(t)
+	_, err := Root(t.Context(), t.TempDir())
+	require.Error(t, err)
+	assert.Contains(t, err.Error(), "not a git repository")
+}
+
 func TestChangesFromSubdirectory(t *testing.T) {
 	dir := newRepo(t)
 	path := filepath.Join(dir, "both")
