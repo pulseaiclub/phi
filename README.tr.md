@@ -281,15 +281,9 @@ Eğik çizgi seçicide Enter, isteme `/diff` ve ardından bir boşluk ekler; aç
 
 ## Dal değiştirme
 
-`/branch` çalışma dizini için dal seçicisini açar. İki sütun: dal adı ve en son commit'i. `●` işaretçisi HEAD'in bulunduğu dalı gösterir. Satırlar bulunduğunuz yer, geldiğiniz yer (git reflog), diğer yerel dallar ve ardından uzak izleme dalları şeklinde sıralanır.
+`/branch` iki sütunlu bir dal seçici açar: dal adı ve son commit'i. `●` HEAD'in bulunduğu dalı gösterir; satırlar sırasıyla geçerli dal, son kullanılanlar (reflog), diğer yerel dallar ve uzak izleme dallarıdır. `Enter` arayüzü dondurmadan dala geçer; uzak bir satır, onu izleyen yerel dalı açar. `Ctrl+X` onaydan sonra seçili yerel dalı, birleştirilmiş olsun olmasın siler ve listeyi yeniler; geçerli dal ve başka bir worktree'nin kullandığı dallar silinmez. `/branch <name>` doğrudan o dala geçer, bu adda dal yoksa HEAD'den oluşturur.
 
-Enter seçili satırda `git switch` çalıştırır — UI goroutine'i dışında, böylece yavaş bir checkout istem girişini dondurmaz. Uzak bir satır seçmek onu izleyen yerel dalı açar; `origin/feat` için `git switch feat` ile aynı şeydir.
-
-`Ctrl+X` seçili yerel dalı silmek isteyip istemediğinizi sorar. Onaylamak birleştirilmiş olup olmadığına bakmaksızın siler, ardından listeyi yeniler. Geçerli dallar ve başka bir worktree tarafından kullanılan dallar silinemez.
-
-`/branch <name>` seçiciyi atlar: o dala geçer veya henüz bu adı taşıyan bir dal yoksa HEAD'den oluşturur. Adlandırmak tüm "yeni dal" akışıdır — yazılan üç karakter bir formu yener.
-
-İşlenmemiş çalışmalara asla dokunulmaz: git kaybetmek yerine reddeder ve nedeni olduğu gibi bildirimde gösterilir. Bir yanıt veya komut çalışırken ve bir merge, rebase, cherry-pick, revert veya bisect tamamlanmamışken geçiş engellenir.
+Commit edilmemiş değişiklikler asla kaybolmaz: git reddeder ve nedenini gösterir. Bir yanıt ya da komut çalışırken, ya da yarım kalmış bir merge, rebase, cherry-pick, revert veya bisect varken dal değiştirilemez.
 
 ## Komutlar
 
