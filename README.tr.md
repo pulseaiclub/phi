@@ -357,6 +357,8 @@ Beceriler (Skills), YAML frontmatter ve Markdown gövdesi içeren bir `SKILL.md`
 
 Agent Skills konumları `~/.agents/skills/` ve `.agents/skills/` de okunur; böylece başka bir ajan için kurulan bir beceri paketi burada yapılandırma gerektirmeden çalışır. Proje `.agents/skills/` dizinleri çalışma dizininden yukarı doğru keşfedilir ve varsa depo kökünde durur. Kökler sırayla aranır — önce `skill_path`, sonra `~/.agents/skills`, sonra proje dizinleri — ve ikisi aynı beceri adını tanımladığında ilk kök kazanır. `skill_path` veya `PHI_SKILL_PATH` başındaki `~` ev dizininize genişletilir.
 
+Katalog ve `/skill` seçimleri, ajana `skills://My%20Skill` gibi bir URL verir. `read` bu URL ile `SKILL.md` dosyasını, `skills://My%20Skill/scripts/check.sh` gibi bir URL ile de beceri dizinindeki bir dosyayı açar. Kabuk komutlarında URL yerine `read` çıktısında gösterilen dosya yolunu kullanın.
+
 > **Güvenlik:** beceri dosyaları güvenilir girdi değil, çalışma alanı içeriğidir — bir proje `.agents/skills/` dizini onay olmadan alınır. Bir depoya güvenmeden önce becerileri `AGENTS.md` dosyasını incelediğiniz gibi inceleyin.
 
 ```markdown

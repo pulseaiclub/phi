@@ -382,6 +382,10 @@ phi run -p "fix the failing test in internal/tools"
 `~/.agents/skills` → 各级项目目录，同名技能由靠前的目录胜出。`skill_path` 或
 `PHI_SKILL_PATH` 里的前导 `~` 会展开为 home 目录。
 
+技能目录和 `/skill` 选择项会向模型提供 `skills://My%20Skill` 这样的 URL。
+用 `read` 读取该 URL 可打开 `SKILL.md`，在 URL 后附加相对路径则可读取技能目录中的文件，
+例如 `skills://My%20Skill/scripts/check.sh`。运行 shell 命令时，请使用 `read` 显示的文件系统路径，而非 URL。
+
 > **安全：**技能文件属于工作区内容，不是可信输入——项目里的 `.agents/skills/`
 > 会被直接加载、无需确认。像审查 `AGENTS.md` 一样先审查技能文件再信任一个
 > checkout。

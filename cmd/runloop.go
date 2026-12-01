@@ -102,7 +102,7 @@ func runHeadless(opts runOptions) error {
 	}
 	cfg := agent.EngineConfig{MCP: mcpPool}
 	if opts.builtinTools != "" {
-		selected, err := selectBuiltinTools(opts.builtinTools, mcpPool)
+		selected, err := selectBuiltinTools(opts.builtinTools, mcpPool, bs.Config.SkillPaths...)
 		if err != nil {
 			fmt.Fprintln(os.Stderr, "phi run:", err)
 			return exitCode(ExitUsage)
@@ -159,7 +159,7 @@ func runHeadless(opts runOptions) error {
 
 	extRunner = loadRunExtensions(bs, core.HostConfig{
 		Host:      ext.HostOpts{Cwd: sess.Cwd(), SessionID: sess.ID()},
-		BaseTools: cfg.CoreTools(sess),
+		BaseTools: cfg.CoreTools(sess, primary.SkillPaths...),
 	})
 	cfg.Extensions = extRunner
 	engine, err := cfg.NewEngine(primary, sess)
@@ -254,7 +254,7 @@ func runLoop(ctx context.Context, sess *agent.Session, engine *agent.Engine, opt
 	return exit
 }
 
-func selectBuiltinTools(raw string, mcpPool *mcp.Pool) ([]tooldef.Tool, error) {
+func selectBuiltinTools(raw string, mcpPool *mcp.Pool, skillPaths ...string) ([]tooldef.Tool, error) {
 	if strings.TrimSpace(raw) == "" {
 		return nil, errors.New("--tools requires at least one built-in tool name")
 	}
@@ -268,7 +268,7 @@ func selectBuiltinTools(raw string, mcpPool *mcp.Pool) ([]tooldef.Tool, error) {
 		requested[name] = struct{}{}
 	}
 
-	defaults := tools.DefaultTools(mcpPool)
+	defaults := tools.DefaultTools(mcpPool, skillPaths...)
 	available := make([]string, 0, len(defaults))
 	selected := make([]tooldef.Tool, 0, len(requested))
 	// Keep the default schema order stable regardless of flag order; the map

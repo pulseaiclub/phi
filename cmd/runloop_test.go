@@ -6,6 +6,8 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 	"time"
@@ -148,6 +150,20 @@ func TestResolveRunModelConfiguredModelWinsOverPHIModel(t *testing.T) {
 	require.NoError(t, err)
 	assert.Equal(t, "local-default", m.Name)
 	assert.Equal(t, "https://local.example/v1", m.BaseURL)
+}
+
+func TestSelectBuiltinReadUsesSessionSkillPaths(t *testing.T) {
+	root := t.TempDir()
+	require.NoError(
+		t,
+		os.WriteFile(filepath.Join(root, "SKILL.md"), []byte("---\nname: demo\n---\nselected skill"), 0o600),
+	)
+	selected, err := selectBuiltinTools("read", nil, t.TempDir(), root)
+	require.NoError(t, err)
+	require.Len(t, selected, 1)
+	res, err := selected[0].Run(t.Context(), json.RawMessage(`{"path":"skills://demo"}`))
+	require.NoError(t, err)
+	assert.Contains(t, res.Content, "selected skill")
 }
 
 func TestSelectBuiltinToolsErrorListsAvailableNames(t *testing.T) {

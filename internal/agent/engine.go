@@ -480,8 +480,8 @@ func pendingSkillsInstruction(skillPaths, names []string) string {
 	list := skills.LoadAll(skillPaths)
 	targets := make([]string, 0, len(names))
 	for _, name := range names {
-		if s := skills.Find(list, name); s != nil && s.SkillFilePath != "" {
-			targets = append(targets, s.SkillFilePath)
+		if s := skills.Find(list, name); s != nil {
+			targets = append(targets, s.URL())
 			continue
 		}
 		targets = append(targets, name)
