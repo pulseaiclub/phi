@@ -14,6 +14,8 @@ This project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.htm
 
 ### Added
 
+- tui: offer a "Switch model & retry" action in the error-recovery dialog when multiple models are configured.
+
 ### Fixed
 
 ### Security

@@ -5,6 +5,7 @@
 package ask
 
 import (
+	"fmt"
 	"strings"
 	"unicode"
 
@@ -24,11 +25,12 @@ type Option struct {
 // Dialog is a dumb ask panel: set the fields and it is ready to draw, with
 // the first option selected. HandleKey and Draw are its whole behavior.
 type Dialog struct {
-	Title    string
-	Message  string
-	Hint     string
-	Options  []Option
-	selected int
+	Title     string
+	Message   string
+	Hint      string
+	Options   []Option
+	ShowCount bool // when true, prefix the hint with "(selected/total)"
+	selected  int
 }
 
 // HandleKey applies one key press. It reports chosen=true when the user
@@ -123,6 +125,47 @@ func innerWidth(width int) int {
 	return max(width-3, 0)
 }
 
+func lineWidth(line components.RichLine, method xui.WidthMethod) int {
+	w := 0
+	for _, sp := range line {
+		w += xui.StringWidth(sp.Text, method)
+	}
+	return w
+}
+
+// keyHintLayout computes the muted hotkey column past the longest option label
+// and each option's formatted key hint ("r", "c/y"). It returns col=0 when no
+// option defines hotkeys or the panel is too narrow to fit them on one line.
+func (d *Dialog) keyHintLayout(innerW int, method xui.WidthMethod) (col int, hints []string) {
+	maxKeyW, maxLabelW := 0, 0
+	for i, opt := range d.Options {
+		if w := xui.StringWidth(opt.Label, method); w > maxLabelW {
+			maxLabelW = w
+		}
+		if opt.Keys == "" {
+			continue
+		}
+		if hints == nil {
+			hints = make([]string, len(d.Options))
+		}
+		hint := strings.Join(strings.Split(strings.ToLower(opt.Keys), ""), "/")
+		hints[i] = hint
+		if w := xui.StringWidth(hint, method); w > maxKeyW {
+			maxKeyW = w
+		}
+	}
+	if maxKeyW == 0 {
+		return 0, nil
+	}
+	prefixW := xui.StringWidth(chrome.SelectArrow+chrome.DotOn+" ", method)
+	for _, gap := range []int{4, 2} {
+		if c := prefixW + maxLabelW + gap; c+maxKeyW < innerW {
+			return c, hints
+		}
+	}
+	return 0, nil
+}
+
 // lines wraps the panel content to innerW: bold-accent title, plain message,
 // one decision row per option, muted hint.
 func (d *Dialog) lines(
@@ -140,13 +183,30 @@ func (d *Dialog) lines(
 			message = append(message, wrap(components.Span{Text: line, Style: th.Foreground})...)
 		}
 	}
+	keyCol, keyHints := d.keyHintLayout(innerW, method)
 	for i, opt := range d.Options {
-		options = append(
-			options,
-			chrome.OptionLine(th, accent, opt.Label, i == d.selected, max(innerW, 1), method),
-		)
+		row := chrome.OptionLine(th, accent, opt.Label, i == d.selected, max(innerW, 1), method)
+		if keyCol > 0 && keyHints[i] != "" && len(row) == 1 {
+			rowW := lineWidth(row[0], method)
+			if pad := keyCol - rowW; pad >= 2 && rowW+pad+xui.StringWidth(keyHints[i], method) < innerW {
+				row[0] = append(row[0], components.Span{
+					Text:  strings.Repeat(" ", pad) + keyHints[i],
+					Style: th.Muted,
+				})
+			}
+		}
+		options = append(options, row)
 	}
-	hint = wrap(components.Span{Text: d.Hint, Style: th.Muted})
+	if d.ShowCount && len(d.Options) > 0 {
+		sel := min(max(d.selected, 0), len(d.Options)-1)
+		text := fmt.Sprintf("(%d/%d)", sel+1, len(d.Options))
+		if d.Hint != "" {
+			text += " " + d.Hint
+		}
+		hint = wrap(components.Span{Text: text, Style: th.Muted})
+	} else {
+		hint = wrap(components.Span{Text: d.Hint, Style: th.Muted})
+	}
 	return title, message, options, hint
 }
 
@@ -191,7 +251,30 @@ func (d *Dialog) visibleLines(
 		return lines
 	}
 
-	return optionViewport(actions, options, d.selected, available)
+	if len(options) == 0 {
+		return truncateLines(title, available, th.Muted)
+	}
+	// Keep the title (and hint, which carries the "(n/total)" position counter)
+	// pinned while scrolling long option lists whenever the selected row still
+	// fits between them.
+	sel := min(max(d.selected, 0), len(options)-1)
+	selectedH := len(options[sel])
+	if len(title)+selectedH <= available {
+		optionH := available - len(title)
+		showHint := len(hint) > 0 && len(title)+len(hint)+selectedH <= available
+		if showHint {
+			optionH -= len(hint)
+		}
+		lines := make([]components.RichLine, 0, available)
+		lines = append(lines, title...)
+		lines = append(lines, optionViewport(actions, options, sel, optionH)...)
+		if showHint {
+			lines = append(lines, hint...)
+		}
+		return lines
+	}
+
+	return optionViewport(actions, options, sel, available)
 }
 
 func flattenOptions(options [][]components.RichLine) []components.RichLine {

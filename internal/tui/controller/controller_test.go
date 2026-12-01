@@ -437,6 +437,104 @@ func TestRetryLastPromptResumesWithoutDuplicateUserMessage(t *testing.T) {
 	assert.False(t, ctrl.RetryLastPrompt(), "a cancelled retry must not be retriable")
 }
 
+// failedRetryController arms a controller whose first prompt failed on "primary",
+// returning the channel of models seen by the mock provider.
+func failedRetryController(t *testing.T) (*EngineController, <-chan string) {
+	t.Helper()
+	models := make(chan string, 4)
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		var body struct {
+			Model string `json:"model"`
+		}
+		if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+			t.Error(err)
+			http.Error(w, err.Error(), http.StatusBadRequest)
+			return
+		}
+		models <- body.Model
+		http.Error(w, "provider unavailable", http.StatusUnauthorized)
+	}))
+	t.Cleanup(server.Close)
+
+	ctrl := newThinkingTestController(t, setupThinkingTest(t, core.OpenAI, server.URL))
+	_ = ctrl.bus.Drain()
+	ctrl.StartPrompt("retry me", nil, nil)
+	first := waitLoopFinished(t, ctrl.bus, 1)
+	require.NotEmpty(t, first.ErrorText)
+	require.Equal(t, "primary", <-models)
+	return ctrl, models
+}
+
+func TestRetryLastPromptWithModelUsesNewEngineWithoutDuplicateUserMessage(t *testing.T) {
+	ctrl, models := failedRetryController(t)
+
+	ok, err := ctrl.RetryLastPromptWithModel("secondary")
+	require.NoError(t, err)
+	require.True(t, ok)
+	assert.Equal(t, "secondary", ctrl.ModelName())
+
+	started := waitLoopStarted(t, ctrl.bus, 1)
+	second := waitLoopFinished(t, ctrl.bus, started.Gen)
+	require.NotEmpty(t, second.ErrorText)
+	require.Equal(t, "secondary", <-models)
+	assert.Len(t, userMessages(ctrl), 1, "a resumed retry must not append the prompt again")
+}
+
+func TestRetryLastPromptWithModelWithoutFailureDoesNotSwitch(t *testing.T) {
+	ctrl := newTestController(t, "http://127.0.0.1:9")
+	ok, err := ctrl.RetryLastPromptWithModel("secondary")
+	require.NoError(t, err)
+	require.False(t, ok)
+	assert.Equal(t, "primary", ctrl.ModelName())
+}
+
+func TestRetryLastPromptWithModelSameModelSkipsSwitch(t *testing.T) {
+	ctrl, models := failedRetryController(t)
+	// Break config on disk so any accidental SetModel call fails loudly.
+	require.NoError(t, os.WriteFile(ctrl.proj.Global().ConfigFile(), []byte("models: [oops\n"), 0o600))
+
+	ok, err := ctrl.RetryLastPromptWithModel("primary")
+	require.NoError(t, err)
+	require.True(t, ok)
+
+	started := waitLoopStarted(t, ctrl.bus, 1)
+	second := waitLoopFinished(t, ctrl.bus, started.Gen)
+	require.NotEmpty(t, second.ErrorText)
+	require.Equal(t, "primary", <-models)
+	assert.Len(t, userMessages(ctrl), 1)
+}
+
+func TestRetryLastPromptWithModelFailedSwitchKeepsEngineAndRetriable(t *testing.T) {
+	ctrl, _ := failedRetryController(t)
+
+	// The session writes nothing until it holds an assistant reply. Give it one,
+	// then remove the file so the model-change append fails after SetModel has
+	// already cancelled the failed loop.
+	require.NoError(t, ctrl.sess.Append(core.Message{Role: core.RoleAssistant, Content: "partial"}))
+	require.NoError(t, os.Remove(ctrl.SessionFile()))
+
+	ok, err := ctrl.RetryLastPromptWithModel("secondary")
+	require.ErrorContains(
+		t,
+		err,
+		"append model change",
+		"the failure must come after the cancel, not from config loading",
+	)
+	require.False(t, ok)
+	assert.Equal(t, "primary", ctrl.ModelName(), "a failed switch must keep the previous engine")
+	for _, msg := range ctrl.bus.Drain() {
+		_, started := msg.(LoopStartedMsg)
+		assert.False(t, started, "a failed switch must not start a retry")
+	}
+	assert.True(t, retryReady(ctrl), "a failed switch must leave the turn retriable")
+
+	require.True(t, ctrl.RetryLastPrompt(), "Retry resumes on the previous engine")
+	started := waitLoopStarted(t, ctrl.bus, 2)
+	retried := waitLoopFinished(t, ctrl.bus, started.Gen)
+	require.NotEmpty(t, retried.ErrorText)
+	assert.Equal(t, "primary", ctrl.ModelName())
+}
+
 func TestCancelInFlightPromptPublishesSilentCompletion(t *testing.T) {
 	requestStarted := make(chan struct{})
 	requestCancelled := make(chan struct{})
@@ -487,7 +585,7 @@ func cancelledContext(t *testing.T) context.Context {
 	return ctx
 }
 
-func waitLoopFinished(t *testing.T, bus *Bus, gen int) LoopFinishedMsg {
+func waitLoopMsg(t *testing.T, bus *Bus, match func(Msg) bool, timeout string) Msg {
 	t.Helper()
 	timer := time.NewTimer(5 * time.Second)
 	defer timer.Stop()
@@ -495,15 +593,32 @@ func waitLoopFinished(t *testing.T, bus *Bus, gen int) LoopFinishedMsg {
 		select {
 		case <-bus.Chan():
 			for _, msg := range bus.Drain() {
-				finished, ok := msg.(LoopFinishedMsg)
-				if ok && finished.Gen == gen {
-					return finished
+				if match(msg) {
+					return msg
 				}
 			}
 		case <-timer.C:
-			require.FailNowf(t, "loop completion timeout", "timed out waiting for loop %d completion", gen)
+			require.FailNow(t, "loop message timeout", timeout)
 		}
 	}
+}
+
+func waitLoopStarted(t *testing.T, bus *Bus, afterGen int) LoopStartedMsg {
+	t.Helper()
+	msg := waitLoopMsg(t, bus, func(m Msg) bool {
+		started, ok := m.(LoopStartedMsg)
+		return ok && started.Gen > afterGen
+	}, fmt.Sprintf("timed out waiting for loop after %d", afterGen))
+	return msg.(LoopStartedMsg)
+}
+
+func waitLoopFinished(t *testing.T, bus *Bus, gen int) LoopFinishedMsg {
+	t.Helper()
+	msg := waitLoopMsg(t, bus, func(m Msg) bool {
+		finished, ok := m.(LoopFinishedMsg)
+		return ok && finished.Gen == gen
+	}, fmt.Sprintf("timed out waiting for loop %d completion", gen))
+	return msg.(LoopFinishedMsg)
 }
 
 func retryReady(ctrl *EngineController) bool {
