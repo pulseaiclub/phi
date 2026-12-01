@@ -139,7 +139,7 @@ func (a *AgentBlock) Draw(ctx components.DrawContext) components.Surface {
 		if !a.HideName {
 			text = " " + text
 		}
-		spans = append(spans, components.Span{Text: text, Style: th.Muted})
+		spans = append(spans, components.Span{Text: text, Style: th.IdentityOrSuccess()})
 	}
 	if suf := chrome.StatusSuffix(a.Status); suf != "" {
 		spans = append(spans, components.Span{Text: suf, Style: th.Muted})
