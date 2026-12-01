@@ -14,13 +14,21 @@ type Change struct {
 	Status  byte
 }
 
+// Root returns the working tree containing cwd.
+func Root(ctx context.Context, cwd string) (string, error) {
+	root, err := run(ctx, cwd, "rev-parse", "--show-toplevel")
+	if err != nil {
+		return "", err
+	}
+	return strings.TrimSuffix(root, "\n"), nil
+}
+
 // ChangedFiles reads one entry per path, including partially staged files.
 func ChangedFiles(ctx context.Context, cwd string) (string, []Change, error) {
-	root, err := run(ctx, cwd, "rev-parse", "--show-toplevel")
+	root, err := Root(ctx, cwd)
 	if err != nil {
 		return "", nil, err
 	}
-	root = strings.TrimSuffix(root, "\n")
 	text, err := run(ctx, root, "status", "--porcelain=v1", "-z", "--untracked-files=all", "--ignore-submodules=none")
 	if err != nil {
 		return "", nil, err
