@@ -41,6 +41,40 @@ func TestBranchShowOpensOverlayWithRows(t *testing.T) {
 	assert.NotNil(t, comp.branchDelete, "the picker owns the branch delete path")
 }
 
+func TestBranchRefusesOutsideGitWorktree(t *testing.T) {
+	bus := controller.NewBus(nil)
+	b := stubBranchCommands([]gitx.Branch{{Name: "main", Current: true}})
+	b.Bus = bus
+	b.Dir = t.TempDir()
+	called := false
+	b.Branches = func(context.Context, string) ([]gitx.Branch, error) {
+		called = true
+		return nil, nil
+	}
+
+	b.Run(nil)
+
+	assert.False(t, called, "branch listing must not run outside a Git worktree")
+	assert.Equal(t, "Branch is only available inside a Git repository", drainToast(t, bus))
+}
+
+func TestBranchMutationRefusesOutsideGitWorktree(t *testing.T) {
+	bus := controller.NewBus(nil)
+	b := stubBranchCommands([]gitx.Branch{{Name: "main", Current: true}})
+	b.Bus = bus
+	b.Dir = t.TempDir()
+	called := false
+	b.Create = func(context.Context, string, string) error {
+		called = true
+		return nil
+	}
+
+	b.Run([]string{"new-work"})
+
+	assert.False(t, called, "branch creation must not run outside a Git worktree")
+	assert.Equal(t, "Branch is only available inside a Git repository", drainToast(t, bus))
+}
+
 func TestRunWithNameCreatesMissingBranch(t *testing.T) {
 	bus := controller.NewBus(nil)
 	b := stubBranchCommands([]gitx.Branch{{Name: "main", Current: true}})
@@ -300,7 +334,6 @@ func TestSwitchToReportsFailureAndSuccess(t *testing.T) {
 	bus := controller.NewBus(nil)
 	b := stubBranchCommands(nil)
 	b.Bus = bus
-	b.Dir = "/repo"
 
 	var switched []string
 	b.Switch = func(_ context.Context, _, ref string) error {
@@ -446,7 +479,7 @@ func TestDeleteRefusedWhileStreaming(t *testing.T) {
 }
 
 func stubBranchCommands(branches []gitx.Branch) *BranchCommands {
-	b := NewBranchCommands(nil, "/repo", nil, nil)
+	b := NewBranchCommands(nil, ".", nil, nil)
 	b.CurrentBranch = func(context.Context, string) string { return "" }
 	b.Branches = func(context.Context, string) ([]gitx.Branch, error) { return branches, nil }
 	b.Recent = func(context.Context, string) ([]string, error) { return []string{"fix/x"}, nil }

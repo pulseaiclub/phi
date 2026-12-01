@@ -22,6 +22,8 @@ This project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.htm
 
 - `/diff` now shows a short, user-friendly toast outside a Git repository
   instead of exposing Git's raw error output.
+- `/branch` now requires a Git worktree and shows a short, actionable message
+  instead of exposing Git's raw error output outside a repository.
 
 ### Security
 

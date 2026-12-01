@@ -75,6 +75,9 @@ func (b *BranchCommands) Register(r *CommandRegistry) {
 // call, so it runs inline like /sessions does; the checkout it leads to does
 // not.
 func (b *BranchCommands) Show() {
+	if !b.requireWorktree() {
+		return
+	}
 	dir := b.dir()
 	ctx := context.Background()
 	branches, err := b.Branches(ctx, dir)
@@ -115,7 +118,7 @@ func (b *BranchCommands) Run(args []string) {
 // SwitchOrCreate switches to name, creating it from HEAD when no branch carries
 // it. A remote-tracking name means the local branch that tracks it.
 func (b *BranchCommands) SwitchOrCreate(name string) {
-	if b.invalidName(name) {
+	if !b.requireWorktree() || b.invalidName(name) {
 		return
 	}
 	dir := b.dir()
@@ -136,7 +139,7 @@ func (b *BranchCommands) SwitchOrCreate(name string) {
 // the listed branches — the exact local or remote name, or origin/<base> when
 // only the remote side has it — so the ref git sees is always one that exists.
 func (b *BranchCommands) CreateFrom(name, base string) {
-	if b.invalidName(name) || b.invalidName(base) {
+	if !b.requireWorktree() || b.invalidName(name) || b.invalidName(base) {
 		return
 	}
 	dir := b.dir()
@@ -248,6 +251,9 @@ func (b *BranchCommands) CreateBranch(name string) {
 // rewrites a ref — no worktree checkout — so it runs inline like the session
 // delete it mirrors.
 func (b *BranchCommands) Delete(name string) {
+	if !b.requireWorktree() {
+		return
+	}
 	if b.streamActive() {
 		b.toast("Cannot delete a branch while a reply or command is running", toast.ToastWarning)
 		return
@@ -317,6 +323,9 @@ func (b *BranchCommands) refreshOverlay() {
 // repointed at another branch, and an unfinished merge or rebase has an index
 // git will not let us leave.
 func (b *BranchCommands) refuse() bool {
+	if !b.requireWorktree() {
+		return true
+	}
 	if b.streamActive() {
 		b.toast("Cannot switch branches while a reply or command is running", toast.ToastWarning)
 		return true
@@ -333,6 +342,14 @@ func (b *BranchCommands) refuse() bool {
 // guard (partial test stubs) means nothing is in flight.
 func (b *BranchCommands) streamActive() bool {
 	return b.ui != nil && b.ui.StreamActive()
+}
+
+func (b *BranchCommands) requireWorktree() bool {
+	if _, err := gitx.Root(context.Background(), b.dir()); err == nil {
+		return true
+	}
+	b.toast("Branch is only available inside a Git repository", toast.ToastError)
+	return false
 }
 
 func (b *BranchCommands) done(msg, dir string) {
