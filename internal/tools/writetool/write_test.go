@@ -40,6 +40,14 @@ func TestRunWriteRelativePathInResult(t *testing.T) {
 	require.Equal(t, "nested/out.txt", created.Detail)
 }
 
+func TestRunWriteRejectsSkillURL(t *testing.T) {
+	dir := t.TempDir()
+	t.Chdir(dir)
+	_, err := WriteTool(nil).Run(t.Context(), mustWriteArgs(t, "skills://demo/note.txt", "new"))
+	require.ErrorContains(t, err, "read-only")
+	require.NoDirExists(t, filepath.Join(dir, "skills:"))
+}
+
 func TestRunWriteRequiresPath(t *testing.T) {
 	tool := WriteTool(nil)
 	_, err := tool.Run(t.Context(), []byte(`{"path":"","content":"x"}`))

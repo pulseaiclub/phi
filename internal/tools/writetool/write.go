@@ -10,6 +10,7 @@ import (
 
 	"github.com/pulseaiclub/phi/internal/core"
 	"github.com/pulseaiclub/phi/internal/mcp"
+	"github.com/pulseaiclub/phi/internal/skills"
 	"github.com/pulseaiclub/phi/internal/tools/tooldef"
 )
 
@@ -68,6 +69,9 @@ func runWrite(ctx context.Context, pool *mcp.Pool, in writeInput) (tooldef.Resul
 			return tooldef.Result{}, err
 		}
 		return tooldef.Result{Content: body, Detail: target.Server + "/" + target.Tool, Output: body}, nil
+	}
+	if skills.IsURL(path) {
+		return tooldef.Result{}, errors.New("skills:// URLs are read-only")
 	}
 
 	path, err := tooldef.ResolveToCwd(ctx, path)

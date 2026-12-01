@@ -1,6 +1,9 @@
 package agent_test
 
 import (
+	"encoding/json"
+	"os"
+	"path/filepath"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -45,6 +48,22 @@ func TestSpecForRoleReview(t *testing.T) {
 	assert.True(t, names["bash"])
 	assert.True(t, names["grep"])
 	assert.False(t, names["write"])
+}
+
+func TestSpecForRoleReadUsesSessionSkillPaths(t *testing.T) {
+	root := t.TempDir()
+	require.NoError(
+		t,
+		os.WriteFile(filepath.Join(root, "SKILL.md"), []byte("---\nname: demo\n---\nchild skill"), 0o600),
+	)
+	for _, role := range []job.Role{job.RoleExplore, job.RoleReview, job.RoleWorker} {
+		t.Run(string(role), func(t *testing.T) {
+			tools := tooldef.NewRegistry(agent.SpecForRole(role, root).Tools)
+			res, err := tools["read"].Run(t.Context(), json.RawMessage(`{"path":"skills://demo"}`))
+			require.NoError(t, err)
+			assert.Contains(t, res.Content, "child skill")
+		})
+	}
 }
 
 func TestSpecForRoleEmptyDefaultsExplore(t *testing.T) {

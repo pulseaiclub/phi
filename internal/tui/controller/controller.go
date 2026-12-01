@@ -229,7 +229,7 @@ func (c *EngineController) SetAgentsEnabled(v bool) error {
 	if err != nil {
 		return err
 	}
-	r.SetBaseTools(cfg.CoreTools(sess))
+	r.SetBaseTools(cfg.CoreTools(sess, modelCfg.SkillPaths...))
 	c.agentsEnabled.Store(v)
 	c.installEngine(eng, sess, modelCfg)
 	return nil
@@ -430,7 +430,7 @@ func loadStartupExtensions(
 		proj.Global().ExtensionsDir(),
 		proj.ExtensionsDir(),
 		core.HostConfig{
-			Host: host, BaseTools: base.CoreTools(sess),
+			Host: host, BaseTools: base.CoreTools(sess, proj.Config().SkillPaths...),
 			OnChange: func() { bus.Publish(ExtTopologyChangedMsg{}) },
 			OnPrompt: func(r *core.Runner, sessionID, text string) {
 				bus.Publish(ExtPromptMsg{runner: r, sessionID: sessionID, text: text})
@@ -484,7 +484,9 @@ func (c *EngineController) loadExtensions(sess *agent.Session) (*core.Runner, []
 		c.proj.Global().ExtensionsDir(),
 		c.proj.ExtensionsDir(),
 		core.HostConfig{
-			Host: host, BaseTools: base.CoreTools(sess), OnChange: c.requestTopologyRefresh,
+			Host:      host,
+			BaseTools: base.CoreTools(sess, c.proj.Config().SkillPaths...),
+			OnChange:  c.requestTopologyRefresh,
 			OnPrompt: func(r *core.Runner, sessionID, text string) {
 				c.publish(ExtPromptMsg{runner: r, sessionID: sessionID, text: text})
 			},
@@ -778,7 +780,7 @@ func (c *EngineController) NewSession() error {
 		return err
 	}
 	c.commitSessionSwitch("new", "")
-	c.switchRunnerSession(sess)
+	c.switchRunnerSession(sess, cfg.SkillPaths...)
 	c.activateSession(engine, sess, cfg, "new", prevID)
 	return nil
 }
@@ -808,7 +810,7 @@ func (c *EngineController) ForkSession() (string, error) {
 		return "", err
 	}
 	c.commitSessionSwitch("fork", forked.ID())
-	c.switchRunnerSession(forked)
+	c.switchRunnerSession(forked, cfg.SkillPaths...)
 	c.activateSession(eng, forked, cfg, "fork", prevID)
 	return forked.ID(), nil
 }
@@ -879,10 +881,10 @@ func (c *EngineController) resolveModel() (coretypes.ModelConfig, error) {
 	return c.proj.Config().Model(), nil
 }
 
-func (c *EngineController) switchRunnerSession(sess *agent.Session) {
+func (c *EngineController) switchRunnerSession(sess *agent.Session, skillPaths ...string) {
 	r := c.Extensions()
 	base := agent.EngineConfig{Jobs: c.engineJobs(), MCP: c.mcpPool}
-	r.SetBaseTools(base.CoreTools(sess))
+	r.SetBaseTools(base.CoreTools(sess, skillPaths...))
 	r.SetMeta(sess.ID(), sess.Cwd())
 }
 

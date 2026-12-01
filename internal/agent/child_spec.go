@@ -14,25 +14,25 @@ type ChildSpec struct {
 }
 
 // SpecForRole returns tools and a closing hint for a role.
-func SpecForRole(role job.Role) ChildSpec {
+func SpecForRole(role job.Role, skillPaths ...string) ChildSpec {
 	role = job.NormalizeRole(string(role))
 	switch role {
 	case job.RoleWorker:
 		return ChildSpec{
 			Role:  job.RoleWorker,
-			Tools: tools.DefaultTools(nil), // no agent_*; writable
+			Tools: tools.DefaultTools(nil, skillPaths...), // no agent_*; writable
 			Hint:  workerSummaryHint,
 		}
 	case job.RoleReview:
 		return ChildSpec{
 			Role:  job.RoleReview,
-			Tools: tools.ReadonlyTools(nil),
+			Tools: tools.ReadonlyTools(nil, skillPaths...),
 			Hint:  reviewSummaryHint,
 		}
 	default:
 		return ChildSpec{
 			Role:  job.RoleExplore,
-			Tools: tools.ReadonlyTools(nil),
+			Tools: tools.ReadonlyTools(nil, skillPaths...),
 			Hint:  exploreSummaryHint,
 		}
 	}

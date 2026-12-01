@@ -13,10 +13,10 @@ import (
 )
 
 // DefaultTools returns the built-in agent tool set. mcpPool wires ls/read/write
-// to resolve mcp:// URLs; nil keeps them file-only.
-func DefaultTools(mcpPool *mcp.Pool) []tooldef.Tool {
+// to resolve mcp:// URLs; skillPaths supplies the roots for skills:// reads.
+func DefaultTools(mcpPool *mcp.Pool, skillPaths ...string) []tooldef.Tool {
 	return []tooldef.Tool{
-		readtool.ReadTool(mcpPool),
+		readtool.ReadTool(mcpPool, skillPaths...),
 		greptool.GrepTool(),
 		findtool.FindTool(),
 		lstool.LsTool(mcpPool),
@@ -29,10 +29,10 @@ func DefaultTools(mcpPool *mcp.Pool) []tooldef.Tool {
 // ReadonlyTools returns exploration tools without write/edit.
 // Bash remains registered; pair with ModeReadonly (and typically
 // ChildPolicy) so write/edit stay denied while non-deny bash is allowed.
-func ReadonlyTools(mcpPool *mcp.Pool) []tooldef.Tool {
+func ReadonlyTools(mcpPool *mcp.Pool, skillPaths ...string) []tooldef.Tool {
 	return []tooldef.Tool{
 		bashtool.BashTool(),
-		readtool.ReadTool(mcpPool),
+		readtool.ReadTool(mcpPool, skillPaths...),
 		greptool.GrepTool(),
 		lstool.LsTool(mcpPool),
 		findtool.FindTool(),

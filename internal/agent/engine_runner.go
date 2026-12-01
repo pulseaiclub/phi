@@ -37,7 +37,7 @@ func (r EngineRunner) Run(ctx context.Context, env job.RunEnv) (string, error) {
 		return "", errors.New("agent: EngineRunner requires job Dir")
 	}
 
-	spec := SpecForRole(env.Job.Role)
+	spec := SpecForRole(env.Job.Role, env.Model.SkillPaths...)
 	engine, err := r.newEngine(env.Job, env.Model, spec)
 	if err != nil {
 		return "", err

@@ -8,6 +8,8 @@ import (
 	"iter"
 	"net/http"
 	"net/http/httptest"
+	"os"
+	"path/filepath"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -28,6 +30,19 @@ import (
 // chars per token). Two of them exceed the default keepRecentTokens (20k), so
 // force-compact finds an older prefix to summarize.
 var compactionSeed = strings.Repeat("x", 12000*4)
+
+func TestPendingSkillsInstructionAdvertisesURL(t *testing.T) {
+	root := t.TempDir()
+	file := filepath.Join(root, "SKILL.md")
+	require.NoError(
+		t,
+		os.WriteFile(file, []byte("---\nname: Manual Skill\ndisable-model-invocation: true\n---\n"), 0o600),
+	)
+
+	got := pendingSkillsInstruction([]string{root}, []string{"manual skill"})
+	assert.Contains(t, got, "skills://Manual%20Skill")
+	assert.NotContains(t, got, file)
+}
 
 func newLoopEngine(
 	t *testing.T,

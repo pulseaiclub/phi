@@ -420,6 +420,11 @@ the project directories — and the first root wins when two of them define the
 same skill name. A leading `~` in `skill_path` or `PHI_SKILL_PATH` expands to
 your home directory.
 
+The catalog and `/skill` selections give the agent a URL such as
+`skills://My%20Skill`. `read` opens `SKILL.md` at that URL, or a bundled file
+at a URL such as `skills://My%20Skill/scripts/check.sh`. For shell commands,
+use the filesystem path shown by `read`, not the URL.
+
 > **Security:** skill files are workspace content, not trusted input — a
 > project `.agents/skills/` is picked up without confirmation. Review skills
 > the way you review `AGENTS.md` before trusting a checkout.

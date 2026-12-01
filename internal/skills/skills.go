@@ -2,11 +2,14 @@ package skills
 
 import (
 	"errors"
+	"fmt"
+	"net/url"
 	"os"
 	"path/filepath"
 	"strings"
 
 	"github.com/pulseaiclub/phi/internal/debuglog"
+	"github.com/pulseaiclub/phi/internal/urls"
 )
 
 const (
@@ -183,7 +186,7 @@ func ToPromptMarkdown(skills []*Skill) string {
 		sb.WriteString(s.Description)
 		sb.WriteString("\n\n")
 		sb.WriteString("**Location:** `")
-		sb.WriteString(s.SkillFilePath)
+		sb.WriteString(s.URL())
 		sb.WriteString("`\n\n")
 	}
 	return sb.String()
@@ -284,4 +287,43 @@ func DisplayName(s *Skill) string {
 		return name
 	}
 	return filepath.Base(s.Path)
+}
+
+const (
+	urlProtocol = "skills:"
+	urlPrefix   = urlProtocol + "//"
+)
+
+// URL returns the stable read target for the skill's instructions.
+func (s *Skill) URL() string { return urlPrefix + url.PathEscape(DisplayName(s)) }
+
+// IsURL reports whether path uses the skills scheme, even if its target is malformed.
+func IsURL(path string) bool {
+	return len(path) >= len(urlPrefix) && strings.EqualFold(path[:len(urlPrefix)], urlPrefix)
+}
+
+// OpenURL opens the instructions or a bundled file under the selected skill directory.
+func OpenURL(list []*Skill, raw string) (*os.File, error) {
+	u, err := urls.ParseInternalURL(raw)
+	if err != nil {
+		return nil, err
+	}
+	if u.Protocol != urlProtocol || u.RawHost == "" || u.Search != "" || u.Hash != "" {
+		return nil, errors.New("expected skills://<name>[/relative-file] without a query or fragment")
+	}
+	// ParseInternalURL validated escapes before splitting the raw components.
+	name, _ := url.PathUnescape(u.RawHost)
+	s := Find(list, name)
+	if s == nil {
+		return nil, fmt.Errorf("unknown skill %q: use a name from the skill catalog", name)
+	}
+	file := filepath.Base(s.SkillFilePath)
+	if child := strings.TrimPrefix(u.RawPathname, "/"); child != "" {
+		decoded, _ := url.PathUnescape(child)
+		file, err = filepath.Localize(decoded)
+		if err != nil || strings.Contains(decoded, `\`) || decoded == "." {
+			return nil, fmt.Errorf("invalid skill file %q: expected a relative path without dot segments", decoded)
+		}
+	}
+	return os.OpenInRoot(s.Path, file)
 }

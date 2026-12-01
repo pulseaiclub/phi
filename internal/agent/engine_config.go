@@ -31,10 +31,10 @@ type EngineConfig struct {
 
 // CoreTools returns the built-in and agent_* tools for sess. It does not modify
 // the session, job manager, MCP pool, or extension runner.
-func (cfg EngineConfig) CoreTools(sess *Session) []tooldef.Tool {
+func (cfg EngineConfig) CoreTools(sess *Session, skillPaths ...string) []tooldef.Tool {
 	base := cfg.Tools
 	if base == nil {
-		base = tools.DefaultTools(cfg.MCP)
+		base = tools.DefaultTools(cfg.MCP, skillPaths...)
 	}
 	if cfg.Jobs == nil {
 		return base
@@ -58,7 +58,7 @@ func (cfg EngineConfig) NewEngine(model core.ModelConfig, sess *Session) (*Engin
 	if cfg.Extensions == nil {
 		cfg.Extensions = extension.DisabledExtensions()
 	}
-	coreTools := cfg.CoreTools(sess)
+	coreTools := cfg.CoreTools(sess, model.SkillPaths...)
 	toolList := coreTools
 	if !cfg.OmitExtensionTools {
 		if extTools := cfg.Extensions.ExtensionTools(); len(extTools) > 0 {

@@ -1,6 +1,7 @@
 package skills
 
 import (
+	"io"
 	"os"
 	"path/filepath"
 	"testing"
@@ -262,7 +263,8 @@ func TestToPromptMarkdown_Single(t *testing.T) {
 	result := ToPromptMarkdown(skills)
 	assert.Contains(t, result, "### Test Skill")
 	assert.Contains(t, result, "A test skill description")
-	assert.Contains(t, result, "/home/user/.phi/skills/test-skill/SKILL.md")
+	assert.Contains(t, result, "`skills://Test%20Skill`")
+	assert.NotContains(t, result, skills[0].SkillFilePath)
 }
 
 func TestToPromptMarkdown_Multiple(t *testing.T) {
@@ -343,4 +345,79 @@ func descriptions(list []*Skill) []string {
 		out = append(out, s.Description)
 	}
 	return out
+}
+
+func TestSkillURL(t *testing.T) {
+	dir := t.TempDir()
+	file := filepath.Join(dir, SkillFileName)
+	const instructions = "---\nname: Team: Review/Docs\n---\nbody"
+	require.NoError(t, os.WriteFile(file, []byte(instructions), 0o600))
+	require.NoError(t, os.Mkdir(filepath.Join(dir, "refs"), 0o700))
+	require.NoError(t, os.WriteFile(filepath.Join(dir, "refs", "a b.md"), []byte("bundled notes"), 0o600))
+	s, err := Parse(file)
+	require.NoError(t, err)
+	require.Equal(t, "skills://Team:%20Review%2FDocs", s.URL())
+	for _, tc := range []struct{ suffix, want string }{
+		{"", instructions},
+		{"/refs/a%20b.md", "bundled notes"},
+	} {
+		t.Run(s.URL()+tc.suffix, func(t *testing.T) {
+			f, err := OpenURL([]*Skill{s}, s.URL()+tc.suffix)
+			require.NoError(t, err)
+			t.Cleanup(func() { assert.NoError(t, f.Close()) })
+			b, err := io.ReadAll(f)
+			require.NoError(t, err)
+			assert.Equal(t, tc.want, string(b))
+		})
+	}
+}
+
+func TestOpenURLRejectsInvalidTargets(t *testing.T) {
+	root := t.TempDir()
+	writeSkillDir(t, root, "demo", "example")
+	list := LoadAll([]string{root})
+
+	testcases := []struct {
+		raw     string
+		wantErr string
+	}{
+		{"file://demo", "expected skills://"},
+		{"skills://", "expected skills://"},
+		{"skills://demo?query", "without a query or fragment"},
+		{"skills://demo#frag", "without a query or fragment"},
+		{"skills://missing", `unknown skill "missing"`},
+		{"skills://demo/%", "invalid URL escape"},
+		{"skills://demo//outside.txt", `invalid skill file "/outside.txt"`},
+		{"skills://demo/../outside.txt", `invalid skill file "../outside.txt"`},
+		{"skills://demo/%2e%2e%2foutside.txt", `invalid skill file "../outside.txt"`},
+		{"skills://demo/..%5coutside.txt", `invalid skill file "..\\outside.txt"`},
+	}
+
+	for _, tc := range testcases {
+		t.Run(tc.raw, func(t *testing.T) {
+			f, err := OpenURL(list, tc.raw)
+			require.ErrorContains(t, err, tc.wantErr)
+			assert.Nil(t, f)
+		})
+	}
+	_, err := OpenURL(list, "skills://demo/missing.txt")
+	require.ErrorIs(t, err, os.ErrNotExist)
+}
+
+func TestOpenURLRejectsEscapingSymlink(t *testing.T) {
+	root := t.TempDir()
+	writeSkillDir(t, root, "demo", "example")
+	outside := filepath.Join(root, "outside.txt")
+	require.NoError(t, os.WriteFile(outside, []byte("outside"), 0o600))
+	link := filepath.Join(root, "demo", "link")
+	require.NoError(t, os.Symlink("../outside.txt", link))
+	// An ordinary open succeeds: this link exists and is not dangling.
+	b, err := os.ReadFile(link)
+	require.NoError(t, err)
+	require.Equal(t, "outside", string(b))
+	f, err := OpenURL(LoadAll([]string{root}), "skills://demo/link")
+	var pathErr *os.PathError
+	require.ErrorAs(t, err, &pathErr)
+	assert.NotErrorIs(t, err, os.ErrNotExist)
+	assert.Nil(t, f)
 }
