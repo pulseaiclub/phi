@@ -16,8 +16,19 @@ This project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.htm
 - The skill catalog and `/skill` selections now give the agent `skills://` URLs
   instead of filesystem paths. Skill reads keep the URL in the TUI tool row
   and show the backing path in the `@file` header for shell commands.
+- `phi run` now forwards extension toasts to stderr (`ext <level>: <message>`)
+  instead of dropping them. Confirms stay refused in headless mode.
 
 ### Added
+
+- Extension UI effects are now composable on the host. `internal/extension/ui`
+  gains `Interceptor` / `Chain` (layered rewriting, dropping, auto-answering),
+  `Multi` (fan-out), a `Kind` level normaliser and the ready-made `MinLevel`,
+  `AutoConfirm` and `Log` layers. `ext.NopUI` is the deny-by-default leaf; the
+  kernel now guarantees a non-nil `ext.UI` for every handler context.
+- Extension handlers can now request a host-rendered choice list or text input,
+  with password masking, and publish keyed progress updates in both SDKs.
+  Progress renders in the TUI footer; headless mode refuses modal UI requests.
 
 ### Fixed
 

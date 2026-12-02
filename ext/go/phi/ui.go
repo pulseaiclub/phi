@@ -19,6 +19,15 @@ func (u extensionUI) ConfirmOpts(req ext.ConfirmRequest) ext.ConfirmReply {
 	return u.extensionAPI.ConfirmOpts(req)
 }
 
+func (u extensionUI) Select(req ext.SelectRequest) ext.SelectReply {
+	return u.extensionAPI.Select(req)
+}
+
+func (u extensionUI) Input(req ext.InputRequest) ext.InputReply {
+	return u.extensionAPI.Input(req)
+}
+func (u extensionUI) Progress(req ext.ProgressRequest) { u.extensionAPI.Progress(req) }
+
 func appendUnique(xs []uint16, v uint16) []uint16 {
 	if slices.Contains(xs, v) {
 		return xs
