@@ -3,8 +3,10 @@ package overlays
 import (
 	"github.com/pulseaiclub/xui"
 
+	ext "github.com/pulseaiclub/phi/ext/go"
 	"github.com/pulseaiclub/phi/internal/components"
 	"github.com/pulseaiclub/phi/internal/components/ask"
+	"github.com/pulseaiclub/phi/internal/components/chrome"
 	"github.com/pulseaiclub/phi/internal/tui/controller"
 )
 
@@ -24,12 +26,16 @@ type ShellHooks interface {
 
 // Overlays owns extension-confirm and loop-error UI that replaces the composer slot.
 type Overlays struct {
-	theme    components.Theme
-	confirm  *confirmAskState
-	err      *ask.Dialog
-	activity *controller.ActivityHandler
-	composer overlayComposer
-	hooks    ShellHooks
+	theme       components.Theme
+	confirm     *confirmAskState
+	selectUI    *ask.Dialog
+	selectReply chan ext.SelectReply
+	inputUI     *ask.Input
+	inputReply  chan ext.InputReply
+	err         *ask.Dialog
+	activity    *controller.ActivityHandler
+	composer    overlayComposer
+	hooks       ShellHooks
 }
 
 // NewOverlays builds overlay state handlers.
@@ -54,7 +60,7 @@ func (o *Overlays) SetTheme(th components.Theme) {
 
 // Active reports whether a modal overlay is showing.
 func (o *Overlays) Active() bool {
-	return o.confirm != nil || o.err != nil
+	return o.confirm != nil || o.selectUI != nil || o.inputUI != nil || o.err != nil
 }
 
 // BlocksComposer reports whether composer input should be disabled.
@@ -65,7 +71,7 @@ func (o *Overlays) BlocksComposer() bool {
 // BlocksSessionSwitch reports modal blockers independent of activity. Extension
 // confirmations use ActivityAwaitingApproval, including its expiry handling.
 func (o *Overlays) BlocksSessionSwitch() bool {
-	return o.err != nil
+	return o.err != nil || o.confirm != nil || o.selectUI != nil || o.inputUI != nil
 }
 
 // Apply routes overlay bus messages by Kind.
@@ -75,6 +81,13 @@ func (o *Overlays) Apply(msg controller.OverlayMsg) {
 		o.beginExtConfirm(msg)
 	case controller.OverlayExtConfirmDismiss:
 		o.dismissExtConfirm()
+		o.dismissExtDialog()
+	case controller.OverlayExtSelect:
+		o.beginExtSelect(msg)
+	case controller.OverlayExtInput:
+		o.beginExtInput(msg)
+	case controller.OverlayExtDialogDismiss:
+		o.dismissExtDialog()
 	case controller.OverlayErrorAsk:
 		o.beginErrorAsk(msg)
 	case controller.OverlayErrorDismiss:
@@ -84,12 +97,12 @@ func (o *Overlays) Apply(msg controller.OverlayMsg) {
 
 // HandleKey routes keys in the same priority order as DrawBottom.
 func (o *Overlays) HandleKey(ctx *components.EventContext, e xui.KeyEvent) bool {
-	return o.handleConfirmKey(ctx, e) || o.handleErrorKey(ctx, e)
+	return o.handleConfirmKey(ctx, e) || o.handleExtDialogKey(ctx, e) || o.handleErrorKey(ctx, e)
 }
 
 // Cancel resolves pending dialogs with empty replies so waiting callers resume.
 func (o *Overlays) Cancel() {
-	o.resolveExtConfirm(controller.ExtConfirmReply{})
+	o.cancelExtDialogs()
 	o.resolveError(controller.ErrorReply{})
 }
 
@@ -97,6 +110,9 @@ func (o *Overlays) Cancel() {
 func (o *Overlays) PreferredBottomHeight(width int, method xui.WidthMethod) (height int, overlay bool) {
 	if o.confirm != nil {
 		return o.confirm.preferredAskHeight(), true
+	}
+	if o.selectUI != nil || o.inputUI != nil {
+		return 8, true
 	}
 	if o.err != nil {
 		return o.err.PreferredHeight(width, method), true
@@ -108,6 +124,12 @@ func (o *Overlays) PreferredBottomHeight(width int, method xui.WidthMethod) (hei
 func (o *Overlays) DrawBottom(ctx components.DrawContext, width, height int) (components.Surface, bool) {
 	if o.confirm != nil {
 		return o.drawExtConfirm(ctx, width, height), true
+	}
+	if o.selectUI != nil {
+		return o.selectUI.Draw(o.theme, chrome.DecisionPrimary(o.theme), width, max(height, 8), ctx.Method), true
+	}
+	if o.inputUI != nil {
+		return o.inputUI.Draw(o.theme, width, max(height, 8), ctx.Method), true
 	}
 	if o.err != nil {
 		return o.err.Draw(o.theme, o.theme.Destructive, width, height, ctx.Method), true

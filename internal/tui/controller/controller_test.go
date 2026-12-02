@@ -18,7 +18,9 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	ext "github.com/pulseaiclub/phi/ext/go"
 	"github.com/pulseaiclub/phi/internal/agent"
+	"github.com/pulseaiclub/phi/internal/components/toast"
 	"github.com/pulseaiclub/phi/internal/core"
 	"github.com/pulseaiclub/phi/internal/extension/loader"
 	"github.com/pulseaiclub/phi/internal/project"
@@ -936,4 +938,72 @@ func TestContextWindowUsesCompactionWindow(t *testing.T) {
 
 	ctrl.modelCfg = core.ModelConfig{ContextWindow: 1_048_576}
 	assert.Equal(t, 1_048_576, ctrl.ContextWindow())
+}
+
+func TestPublishExtNotifyMapsLevelsToToastKinds(t *testing.T) {
+	cases := []struct {
+		level string
+		want  toast.ToastKind
+	}{
+		{"", toast.ToastSuccess},
+		{"info", toast.ToastSuccess},
+		{"nonsense", toast.ToastSuccess},
+		{"warn", toast.ToastWarning},
+		{"Warning", toast.ToastWarning},
+		{"error", toast.ToastError},
+		{" ERR ", toast.ToastError},
+	}
+	for _, tc := range cases {
+		bus := NewBus(nil)
+
+		publishExtNotify(bus, "message", tc.level)
+
+		batch := bus.Drain()
+		require.Len(t, batch, 1, "level %q", tc.level)
+		got, ok := batch[0].(ToastMsg)
+		require.True(t, ok, "level %q: expected a ToastMsg, got %T", tc.level, batch[0])
+		assert.Equal(t, tc.want, got.Kind, "level %q", tc.level)
+		assert.Equal(t, "message", got.Message)
+	}
+}
+
+func TestAskExtSelectAndInputPublishRequestsAndReturnReplies(t *testing.T) {
+	bus := NewBus(nil)
+	result := make(chan ext.SelectReply, 1)
+	go func() {
+		result <- askExtSelect(bus, ext.SelectRequest{Title: "Model", Options: []string{"small", "large"}, Default: 1}, time.Second)
+	}()
+	select {
+	case <-bus.wake:
+	case <-time.After(time.Second):
+		require.FailNow(t, "select request was not published")
+	}
+	batch := bus.Drain()
+	require.Len(t, batch, 1)
+	selectMsg, ok := batch[0].(OverlayMsg)
+	require.True(t, ok)
+	require.Equal(t, OverlayExtSelect, selectMsg.Kind)
+	require.Equal(t, []string{"small", "large"}, selectMsg.Options)
+	selectMsg.SelectReply <- ext.SelectReply{Index: 1, Value: "large", OK: true}
+	require.Equal(t, ext.SelectReply{Index: 1, Value: "large", OK: true}, <-result)
+
+	bus = NewBus(nil)
+	inputResult := make(chan ext.InputReply, 1)
+	go func() {
+		inputResult <- askExtInput(bus, ext.InputRequest{Title: "Token", Default: "seed", Password: true}, time.Second)
+	}()
+	select {
+	case <-bus.wake:
+	case <-time.After(time.Second):
+		require.FailNow(t, "input request was not published")
+	}
+	batch = bus.Drain()
+	require.Len(t, batch, 1)
+	inputMsg, ok := batch[0].(OverlayMsg)
+	require.True(t, ok)
+	require.Equal(t, OverlayExtInput, inputMsg.Kind)
+	require.Equal(t, "seed", inputMsg.Value)
+	require.True(t, inputMsg.Password)
+	inputMsg.InputReply <- ext.InputReply{Value: "secret", OK: true}
+	require.Equal(t, ext.InputReply{Value: "secret", OK: true}, <-inputResult)
 }

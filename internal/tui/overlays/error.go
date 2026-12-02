@@ -33,11 +33,9 @@ func errorDialog(text string) *ask.Dialog {
 }
 
 func (o *Overlays) beginErrorAsk(msg controller.OverlayMsg) {
+	o.cancelExtDialogs()
 	if o.err != nil {
 		o.resolveError(controller.ErrorReply{})
-	}
-	if o.confirm != nil {
-		o.resolveExtConfirm(controller.ExtConfirmReply{})
 	}
 	if o.composer != nil {
 		o.composer.HideCompleters()

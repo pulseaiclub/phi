@@ -3,6 +3,7 @@ package controller
 import (
 	"time"
 
+	ext "github.com/pulseaiclub/phi/ext/go"
 	"github.com/pulseaiclub/phi/internal/components/toast"
 	"github.com/pulseaiclub/phi/internal/extension/core"
 	"github.com/pulseaiclub/phi/internal/job"
@@ -150,6 +151,9 @@ type OverlayKind int
 const (
 	OverlayExtConfirm OverlayKind = iota
 	OverlayExtConfirmDismiss
+	OverlayExtSelect
+	OverlayExtInput
+	OverlayExtDialogDismiss
 	OverlayErrorAsk
 	OverlayErrorDismiss
 )
@@ -167,11 +171,27 @@ type OverlayMsg struct {
 	Danger       bool
 	ConfirmReply chan ExtConfirmReply
 
+	// Extension select
+	Options     []string
+	Default     int
+	SelectReply chan ext.SelectReply
+
+	// Extension input
+	Placeholder string
+	Value       string
+	Password    bool
+	InputReply  chan ext.InputReply
+
 	// Loop-error dialog
 	ErrorText string
 }
 
 func (OverlayMsg) isMsg() {}
+
+// ExtProgressMsg updates one keyed extension progress slot; Key with Done=true clears it.
+type ExtProgressMsg struct{ Progress ext.ProgressRequest }
+
+func (ExtProgressMsg) isMsg() {}
 
 // ExtCommandResultMsg delivers the result of an extension slash command.
 type ExtCommandResultMsg struct {
