@@ -66,6 +66,7 @@ type HostSink interface {
 
 // TransportFactory starts the Transport for one discovered extension. env
 // carries the log dir and the session context the extension is told about.
+// Start must return a live transport on success and a nil transport on error.
 type TransportFactory interface {
 	Start(ctx context.Context, d loader.Discovered, env StartEnv) (Transport, error)
 }
@@ -90,10 +91,21 @@ func (s TransportSet) Start(ctx context.Context, d loader.Discovered, env StartE
 		name = TransportPXB
 	}
 	if f, ok := s[name]; ok {
-		return f.Start(ctx, d, env)
+		tr, err := f.Start(ctx, d, env)
+		if err != nil {
+			return nil, err
+		}
+		if tr == nil {
+			return nil, fmt.Errorf("extension %q: factory for %q returned a nil transport", d.Manifest.Name, name)
+		}
+		return tr, nil
 	}
 	if name == TransportPXB {
-		return StartProc(ctx, d.Manifest, d.Path, env.LogDir, env.Cwd, env.SessionID)
+		proc, err := StartProc(ctx, d.Manifest, d.Path, env.LogDir, env.Cwd, env.SessionID)
+		if err != nil {
+			return nil, err
+		}
+		return proc, nil
 	}
 	return nil, fmt.Errorf("extension %q: unknown transport %q", d.Manifest.Name, name)
 }
