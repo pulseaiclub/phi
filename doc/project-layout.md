@@ -83,7 +83,7 @@
 | `internal/extension/create/` | Scaffolds a PXB extension and compiles it |
 | `internal/extension/install/` | On-disk extension store (`~/.phi/extensions`): install, refresh, and removal |
 | `internal/extension/loader/` | Extension config discovery (`phi.yaml` manifests) without spawning processes |
-| `internal/extension/ui/` | Bridges extension UI effects onto host callbacks (notify, confirm, status) |
+| `internal/extension/ui/` | Composable host UI for extension effects: `Funcs` / `Interceptor` / `Chain` / `Multi`, severity and confirm policies (notify, confirm, status) |
 | `internal/mcp/`          | MCP config + stdio client + pool (mcp:// URL route) |
 | `internal/urls/`         | Internal URL parsing that preserves authority and path spelling |
 | `internal/debuglog/`     | Opt-in diagnostics log file (`PHI_DEBUG=1`) keeping the TUI clean |

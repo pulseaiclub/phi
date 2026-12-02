@@ -101,7 +101,31 @@ UI goroutine) cannot leave the palette showing commands that no longer exist.
 | Package | Contents |
 | --- | --- |
 | `core` | the kernel, one package like cordis: `proc.go` (PXB transport), `fiber.go` (the `Fiber` state machine), `runner.go` (event dispatch, host binding, `Close`), `view.go` (cached read model), `manage.go` (per-extension load/unload/reload) |
-| `ui` | `BusUI`: extension UI effects → host callbacks |
+| `ui` | composable host UI: `Funcs`, `Interceptor` / `Chain`, `Multi`, ready-made layers |
 
 `Load` (the `extension` package's `load.go`) is the bootstrap: discovery plus the
 first start of every extension.
+
+## Host UI
+
+Extension UI effects (toast, confirm, footer status) cross the kernel as `ext.UI`
+calls and land in `ui`, which is a toolkit rather than one implementation: a host
+composes the behaviour it wants instead of branching on mode.
+
+- `Funcs` turns functions into an `ext.UI`; a nil function drops the effect
+  (refuses, for confirm), so a host wires only what it can show.
+- `Interceptor` is one layer with per-effect hooks shaped `func(args…, next)`:
+  rewrite and call `next`, short-circuit with your own result, or return to drop.
+  `Chain(sink, layers…)` folds them; `layers[0]` is outermost and sees every
+  effect first.
+- `Multi(sinks…)` fans out: toasts and status reach every sink, a confirm stops
+  at the first approval. Policy that must be able to *refuse* belongs in an
+  `Interceptor`, not in `Multi`.
+- Ready-made layers: `MinLevel`, `AutoConfirm(PolicyAsk | PolicyDeny | PolicyAllow)`,
+  `Log(w)`. `Kind` / `ParseKind` normalise the wire level string in one place.
+
+`ext.NopUI` is the drop-everything, deny-by-default leaf. `NewRunnerWithHost`
+substitutes it for a nil `HostOpts.UI`, so the kernel and every `ext.Context`
+see a non-nil UI. The TUI wires `Funcs` onto its bus; `phi run` wires
+`Chain(ext.NopUI{}, ui.Log(os.Stderr))`, so headless toasts reach stderr
+instead of vanishing.
