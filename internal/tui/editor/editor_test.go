@@ -3,6 +3,9 @@ package editor
 import (
 	"context"
 	"errors"
+	"fmt"
+	"net/http"
+	"net/http/httptest"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -676,6 +679,157 @@ func TestRetryUnavailableRestoresIdle(t *testing.T) {
 	require.Equal(t, controller.ActivityIdle, e.activity.Current)
 }
 
+func editorTestHome(t *testing.T) string {
+	t.Helper()
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	t.Setenv("USERPROFILE", home)
+	for _, key := range []string{"PHI_MODEL", "PHI_API_KEY", "PHI_BASE_URL", "PHI_THINK_LEVEL"} {
+		t.Setenv(key, "")
+	}
+	t.Setenv(loader.EnvExtensions, "off")
+	require.NoError(t, os.MkdirAll(filepath.Join(home, ".phi"), 0o700))
+	return home
+}
+
+// failedPromptEditor arms a two-model shell whose initial prompt has already
+// failed, leaving the turn retriable and the bus drained.
+func failedPromptEditor(t *testing.T) (*Editor, string) {
+	t.Helper()
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		http.Error(w, "provider unavailable", http.StatusUnauthorized)
+	}))
+	t.Cleanup(server.Close)
+
+	home := editorTestHome(t)
+	config := fmt.Sprintf(`models:
+  - name: primary
+    default: true
+    api: OpenAI
+    api_key: test-key
+    base_url: %q
+    think_level: off
+  - name: secondary
+    api: OpenAI
+    api_key: test-key
+    base_url: %q
+    think_level: off
+`, server.URL, server.URL)
+	require.NoError(t, os.WriteFile(filepath.Join(home, ".phi", "config.yaml"), []byte(config), 0o600))
+	cwd := t.TempDir()
+	proj, err := project.Discover(cwd)
+	require.NoError(t, err)
+	bus := controller.NewBus(nil)
+	ctrl, err := controller.NewController(bus, proj)
+	require.NoError(t, err)
+	t.Cleanup(ctrl.Close)
+	e := NewEditor(
+		app.NewApp(nil),
+		bus,
+		ctrl,
+		nil,
+		components.DefaultTheme(),
+		cwd,
+		"primary",
+		nil,
+		[]string{"primary", "secondary"},
+	)
+
+	e.ctrl.StartPrompt("retry me", nil, nil)
+	first := waitForFirstEditorLoop(t, e.bus)
+	require.NotEmpty(t, first.ErrorText)
+	_ = e.bus.Drain()
+	return e, home
+}
+
+func waitForFirstEditorLoop(t *testing.T, bus *controller.Bus) controller.LoopFinishedMsg {
+	t.Helper()
+	timer := time.NewTimer(5 * time.Second)
+	defer timer.Stop()
+	for {
+		select {
+		case <-bus.Chan():
+			for _, msg := range bus.Drain() {
+				finished, ok := msg.(controller.LoopFinishedMsg)
+				if ok && finished.Gen == 1 {
+					return finished
+				}
+			}
+		case <-timer.C:
+			require.FailNow(t, "loop completion timeout", "timed out waiting for initial loop completion")
+		}
+	}
+}
+
+func startedGen(bus *controller.Bus) int {
+	gen := 0
+	for _, msg := range bus.Drain() {
+		if started, ok := msg.(controller.LoopStartedMsg); ok {
+			gen = started.Gen
+		}
+	}
+	return gen
+}
+
+func TestErrorDialogModelPickerSwitchesAndRetries(t *testing.T) {
+	e, _ := failedPromptEditor(t)
+	e.Update(controller.LoopFinishedMsg{Gen: 1, ErrorText: "provider unavailable"})
+	require.True(t, e.overlays.Active())
+
+	ctx := &components.EventContext{}
+	e.Handle(ctx, xui.KeyEvent{Press: true, Code: xui.KeyRune, Rune: 'm'})
+	e.Handle(ctx, xui.KeyEvent{Press: true, Code: xui.KeyDown})
+	e.Handle(ctx, xui.KeyEvent{Press: true, Code: xui.KeyEnter})
+
+	require.False(t, e.overlays.Active())
+	assert.Equal(t, "secondary", e.ctrl.ModelName())
+	assert.Equal(t, "secondary", e.composer.Chat.TopRightLabel.Text)
+	assert.Empty(t, e.toast.Message)
+	assert.Greater(t, startedGen(e.bus), 1, "retry must start a new loop on the switched model")
+
+	// Session-scoped switch must not rewrite the configured default model.
+	proj, err := project.Discover(e.cwd)
+	require.NoError(t, err)
+	require.NoError(t, proj.LoadConfig())
+	assert.Equal(t, "primary", proj.Config().Model().Name)
+}
+
+func TestResolveErrorReplyReportsModelSwitchFailure(t *testing.T) {
+	e, home := failedPromptEditor(t)
+	require.NoError(t, os.WriteFile(filepath.Join(home, ".phi", "config.yaml"), []byte("models: [oops\n"), 0o600))
+
+	e.ResolveErrorReply(controller.ErrorReply{Retry: true, Model: "secondary"}, "failed")
+
+	require.True(t, e.toast.Visible())
+	assert.Equal(t, toast.ToastError, e.toast.Kind)
+	assert.NotEmpty(t, e.toast.Message)
+	require.False(t, e.overlays.Active(), "dialog must stay closed when model switch fails")
+	assert.Equal(t, controller.ActivityIdle, e.activity.Current)
+	assert.Equal(t, "primary", e.ctrl.ModelName())
+	assert.Zero(t, startedGen(e.bus), "a failed switch must not start a retry")
+}
+
+func TestLoopStartedMsgClearsModelPicker(t *testing.T) {
+	e := NewEditor(
+		app.NewApp(nil),
+		controller.NewBus(nil),
+		&controller.EngineController{},
+		nil,
+		components.DefaultTheme(),
+		t.TempDir(),
+		"primary",
+		nil,
+		[]string{"primary", "secondary"},
+	)
+	e.Update(controller.OverlayMsg{Kind: controller.OverlayErrorAsk, ErrorText: "provider unavailable"})
+	e.Handle(&components.EventContext{}, xui.KeyEvent{Press: true, Code: xui.KeyRune, Rune: 'm'})
+	require.True(t, e.overlays.Active())
+	require.Contains(t, components.SurfaceText(frame(t, e)), "Select model")
+
+	e.Update(controller.LoopStartedMsg{Gen: 0})
+	require.False(t, e.overlays.Active())
+}
+
 func TestCompactionResultToast(t *testing.T) {
 	tests := []struct {
 		name    string
@@ -731,14 +885,7 @@ func TestCompactionResultToast(t *testing.T) {
 // transcript refresh.
 func forkEditor(t *testing.T) *Editor {
 	t.Helper()
-	home := t.TempDir()
-	t.Setenv("HOME", home)
-	t.Setenv("USERPROFILE", home)
-	for _, key := range []string{"PHI_MODEL", "PHI_API_KEY", "PHI_BASE_URL", "PHI_THINK_LEVEL"} {
-		t.Setenv(key, "")
-	}
-	t.Setenv(loader.EnvExtensions, "off")
-	require.NoError(t, os.MkdirAll(filepath.Join(home, ".phi"), 0o700))
+	home := editorTestHome(t)
 	config := `models:
   - name: primary
     default: true

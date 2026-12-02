@@ -596,12 +596,17 @@ func (c *EngineController) SaveDefaultModel(name string) error {
 }
 
 func (c *EngineController) SetModel(name string) error {
+	_, err := c.setModel(name)
+	return err
+}
+
+func (c *EngineController) setModel(name string) (cancelled bool, err error) {
 	name = strings.TrimSpace(name)
 	if name == "" {
-		return errors.New("empty model name")
+		return false, errors.New("empty model name")
 	}
 	if err := c.proj.LoadConfig(); err != nil {
-		return err
+		return false, err
 	}
 	sess := c.sess
 	r, _, loadErr := c.loadExtensions(sess)
@@ -616,19 +621,20 @@ func (c *EngineController) SetModel(name string) error {
 	}
 	if err == nil {
 		c.Cancel()
+		cancelled = true
 		err = sess.SetModel(name)
 	}
 	if err != nil {
 		if loadErr == nil {
 			r.Close()
 		}
-		return err
+		return cancelled, err
 	}
 	if loadErr == nil {
 		c.swapExtensionRunner(r)
 	}
 	c.installEngine(eng, sess, cfg)
-	return nil
+	return cancelled, nil
 }
 
 // SetThinkLevel changes the thinking level for the current session.
@@ -1004,6 +1010,42 @@ func (c *EngineController) RetryLastPrompt() bool {
 	}
 	c.startPromptLocked()
 	return true
+}
+
+// RetryLastPromptWithModel switches the session model and resumes the failed
+// turn on the new engine. Re-selecting the active model retries directly on
+// the current engine without reloading config or extensions. A failed switch
+// that already cancelled the failed loop re-arms retryReady unless another
+// cancel intervened in the meantime.
+func (c *EngineController) RetryLastPromptWithModel(name string) (bool, error) {
+	name = strings.TrimSpace(name)
+	if name != "" && name == c.ModelName() {
+		return c.RetryLastPrompt(), nil
+	}
+	c.streamMu.Lock()
+	ready, gen := c.retryReady, c.streamGen
+	c.streamMu.Unlock()
+	if !ready {
+		return false, nil
+	}
+	cancelled, err := c.setModel(name)
+	if err != nil {
+		if cancelled {
+			c.streamMu.Lock()
+			if c.streamGen == gen+1 {
+				c.retryReady = true
+			}
+			c.streamMu.Unlock()
+		}
+		return false, err
+	}
+	c.streamMu.Lock()
+	defer c.streamMu.Unlock()
+	if c.streamGen != gen+1 {
+		return false, nil
+	}
+	c.startPromptLocked()
+	return true, nil
 }
 
 func (c *EngineController) Cancel() {
