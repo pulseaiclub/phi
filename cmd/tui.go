@@ -8,7 +8,6 @@ import (
 
 	"github.com/pulseaiclub/xui"
 
-	"github.com/pulseaiclub/phi/internal/components"
 	"github.com/pulseaiclub/phi/internal/components/app"
 	"github.com/pulseaiclub/phi/internal/project"
 	"github.com/pulseaiclub/phi/internal/tui/controller"
@@ -86,7 +85,7 @@ func runTUI() error {
 		bus,
 		ctrl,
 		vx,
-		components.DefaultTheme(),
+		proj.Config().Theme(),
 		cwd,
 		modelName,
 		proj.Config().SkillPaths,

@@ -140,6 +140,7 @@ func TestNewBuiltinRegistry_RegistersDomains(t *testing.T) {
 		"",
 		[]string{"m1"},
 		[]string{t.TempDir()},
+		"",
 		host,
 		nil,
 	)

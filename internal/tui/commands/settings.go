@@ -20,8 +20,9 @@ type SettingsCommands struct {
 	Bus        *controller.Bus
 	Composer   settingsComposer
 	ModelNames []string
-	// CurrentTheme is the theme applied through the palette; empty means the
-	// startup default, so the picker marks it before the first switch.
+	// CurrentTheme is the theme the UI is showing: the configured startup
+	// theme, then the last palette pick. Empty means the default, so the
+	// picker still marks a row before the first switch.
 	CurrentTheme string
 }
 
@@ -41,7 +42,7 @@ func (s *SettingsCommands) Register(r *CommandRegistry) {
 	r.Register(Command{
 		Name: "settings-theme",
 		Build: func(_ Context) palette.PaletteCommand {
-			return buildThemePalette(s.applyTheme, s.currentTheme())
+			return buildThemePalette(s.applyTheme, s.saveTheme, s.currentTheme())
 		},
 	})
 	r.Register(Command{
@@ -82,6 +83,17 @@ func (s *SettingsCommands) roleModel(role string) string {
 		return ""
 	}
 	return s.Ctrl.RoleModel(role)
+}
+
+// saveTheme persists name as the startup theme and applies it for this session.
+func (s *SettingsCommands) saveTheme(name string) bool {
+	if err := s.Ctrl.SaveTheme(name); err != nil {
+		publishToast(s.Bus, err.Error(), toast.ToastError, 4*time.Second)
+		return false
+	}
+	s.applyTheme(name)
+	publishToast(s.Bus, "Default theme: "+name, toast.ToastSuccess, 3*time.Second)
+	return true
 }
 
 // currentTheme is the theme the UI is showing: the last palette pick, else the
@@ -277,11 +289,13 @@ func buildModelPalette(
 	}
 }
 
-func buildThemePalette(apply func(string), current string) palette.PaletteCommand {
+// buildThemePalette lists the built-in themes. Enter applies one for this
+// session; Ctrl+S also writes it to config.yaml as the startup theme.
+func buildThemePalette(apply func(string), onSave func(string) bool, current string) palette.PaletteCommand {
 	names := components.ThemeNames()
 	submenu := make([]palette.PaletteCommand, 0, len(names))
 	for _, name := range names {
-		submenu = append(submenu, palette.PaletteCommand{
+		cmd := palette.PaletteCommand{
 			ID:       "theme-" + strings.ToLower(name),
 			Verb:     chrome.CurrentMarker(strings.EqualFold(name, current)) + name + " (builtin)",
 			Keywords: []string{name, "theme", "color"},
@@ -290,7 +304,11 @@ func buildThemePalette(apply func(string), current string) palette.PaletteComman
 					apply(name)
 				}
 			},
-		})
+		}
+		if onSave != nil {
+			cmd.OnSave = func() bool { return onSave(name) }
+		}
+		submenu = append(submenu, cmd)
 	}
 	return palette.PaletteCommand{
 		ID:           "settings-theme",

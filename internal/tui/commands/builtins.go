@@ -48,6 +48,7 @@ type Builtin struct {
 // collaborators. All collaborators arrive through this constructor: the
 // registry is built first (it has no domain deps), then the submitter, then
 // the domains — so every handler is complete at return, with no late Bind.
+// themeName is the built-in palette the UI started with ("" marks none).
 func NewBuiltinRegistry(
 	r *CommandRegistry,
 	commandCtx Context,
@@ -58,6 +59,7 @@ func NewBuiltinRegistry(
 	cwd string,
 	modelNames []string,
 	skillPaths []string,
+	themeName string,
 	ui HostUI,
 	submitter extSubmitter,
 ) *Builtin {
@@ -73,10 +75,11 @@ func NewBuiltinRegistry(
 	sessions := NewSessionCommands(ctrl, tr, bus, ext, composer, ui)
 	branches := NewBranchCommands(bus, cwd, composer, ui)
 	settings := &SettingsCommands{
-		Ctrl:       ctrl,
-		Bus:        bus,
-		Composer:   composer,
-		ModelNames: append([]string(nil), modelNames...),
+		Ctrl:         ctrl,
+		Bus:          bus,
+		Composer:     composer,
+		ModelNames:   append([]string(nil), modelNames...),
+		CurrentTheme: themeName,
 	}
 	skills := &SkillsCommands{
 		Bus:        bus,

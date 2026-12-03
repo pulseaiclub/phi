@@ -1,6 +1,7 @@
 package components
 
 import (
+	"slices"
 	"strings"
 
 	"github.com/pulseaiclub/xui"
@@ -35,9 +36,31 @@ type Theme struct {
 	Command     xui.Style // palette command verbs; equals Title
 }
 
+// builtinTheme is one built-in palette: the display name the picker and the
+// config file use, the aliases lookup also answers to, and its builder.
+type builtinTheme struct {
+	name    string
+	aliases []string
+	build   func() Theme
+}
+
+// builtinThemes lists the built-in palettes in picker order (default first).
+// Names, lookup, and the config file's theme key all derive from this table,
+// so adding a palette is one entry here plus its builder.
+var builtinThemes = []builtinTheme{
+	{name: "Dark", build: DarkTheme},
+	{name: "Darcula", aliases: []string{"dura"}, build: DarculaTheme},
+	{name: "Pink", aliases: []string{"sakura"}, build: PinkTheme},
+	{name: "Terminal", build: TerminalTheme},
+}
+
 // ThemeNames lists builtin theme display names in picker order (default first).
 func ThemeNames() []string {
-	return []string{"Dark", "Darcula", "Pink", "Terminal"}
+	names := make([]string, len(builtinThemes))
+	for i, b := range builtinThemes {
+		names[i] = b.name
+	}
+	return names
 }
 
 // DefaultTheme returns the curated Dark palette (product default).
@@ -136,20 +159,44 @@ func TerminalTheme() Theme {
 	}
 }
 
-// ThemeByName resolves a theme by display name (case-insensitive).
+// lookupTheme finds the built-in a display name or alias (any case) denotes.
+func lookupTheme(name string) (builtinTheme, bool) {
+	key := strings.ToLower(strings.TrimSpace(name))
+	for _, b := range builtinThemes {
+		if strings.EqualFold(key, b.name) || slices.Contains(b.aliases, key) {
+			return b, true
+		}
+	}
+	return builtinTheme{}, false
+}
+
+// CanonicalThemeName returns the ThemeNames entry that name denotes — a
+// display name or alias, in any case — so a config value and a palette pick
+// compare equal. ok is false for anything that is not a built-in theme.
+func CanonicalThemeName(name string) (string, bool) {
+	b, ok := lookupTheme(name)
+	return b.name, ok
+}
+
+// ThemeByName resolves a theme by display name or alias (case-insensitive).
 func ThemeByName(name string) (Theme, bool) {
-	switch strings.ToLower(strings.TrimSpace(name)) {
-	case "dark":
-		return DarkTheme(), true
-	case "darcula", "dura":
-		return DarculaTheme(), true
-	case "pink", "sakura":
-		return PinkTheme(), true
-	case "terminal":
-		return TerminalTheme(), true
-	default:
+	b, ok := lookupTheme(name)
+	if !ok {
 		return Theme{}, false
 	}
+	return b.build(), true
+}
+
+// ThemeNameOf returns the display name of the built-in palette th equals, or
+// ok=false for a custom or zero Theme. The TUI receives a Theme value; the
+// picker needs its name to mark the current row.
+func ThemeNameOf(th Theme) (string, bool) {
+	for _, b := range builtinThemes {
+		if b.build() == th {
+			return b.name, true
+		}
+	}
+	return "", false
 }
 
 // IdentityOrSuccess returns Identity when set, else Success (legacy / zero Theme).

@@ -144,6 +144,9 @@ func NewEditor(
 		cmdCtx,
 		e.overlays,
 	)
+	// The theme picker marks the built-in the UI started with; a custom palette
+	// has no name, so nothing is marked until the first switch.
+	themeName, _ := components.ThemeNameOf(theme)
 	builtins := commands.NewBuiltinRegistry(
 		registry,
 		cmdCtx,
@@ -154,6 +157,7 @@ func NewEditor(
 		e.cwd,
 		modelNames,
 		skillPaths,
+		themeName,
 		e,
 		e.submitter,
 	)

@@ -7,6 +7,7 @@ import (
 
 	"gopkg.in/yaml.v3"
 
+	"github.com/pulseaiclub/phi/internal/components"
 	"github.com/pulseaiclub/phi/internal/core"
 	"github.com/pulseaiclub/phi/internal/job"
 	"github.com/pulseaiclub/phi/internal/llm"
@@ -19,6 +20,10 @@ import (
 type Config struct {
 	Models       []core.ModelConfig
 	DefaultModel string // name of the default model; "" → first entry
+	// ThemeName is the built-in TUI palette to start with, spelled as in
+	// components.ThemeNames; the loader fills in the default when the theme
+	// key is absent.
+	ThemeName string
 	// SkillPath is the configured skill_path with "~" expanded; empty falls
 	// back to ~/.phi/skills.
 	SkillPath string
@@ -78,6 +83,17 @@ func (c *Config) Model() core.ModelConfig {
 	m := *c.defaultEntry()
 	m.SkillPaths = c.SkillPaths
 	return m
+}
+
+// Theme returns the built-in palette ThemeName denotes. An unknown name falls
+// back to the product default: loadConfig rejects those, so only a hand-built
+// Config lands here.
+func (c *Config) Theme() components.Theme {
+	th, ok := components.ThemeByName(c.ThemeName)
+	if !ok {
+		return components.DefaultTheme()
+	}
+	return th
 }
 
 // AllModels returns every configured model with the skill roots and budget applied — the
@@ -197,7 +213,28 @@ func parseConfigFileWithEnv(path string, withEnv bool) (*Config, error) {
 			}
 		}
 	}
+	theme, err := ResolveThemeName(raw.Theme)
+	if err != nil {
+		return nil, fmt.Errorf("theme: %w", err)
+	}
+	cfg.ThemeName = theme
 	return cfg, nil
+}
+
+// ResolveThemeName canonicalizes the theme key for the loader and the editor:
+// empty is the product default, a display name or alias (any case) maps to
+// its ThemeNames spelling, and anything else is an error so a typo never
+// silently loads another palette.
+func ResolveThemeName(name string) (string, error) {
+	if strings.TrimSpace(name) == "" {
+		return components.DefaultThemeName(), nil
+	}
+	canonical, ok := components.CanonicalThemeName(name)
+	if !ok {
+		return "", fmt.Errorf("unknown theme %q; use one of: %s",
+			name, strings.ToLower(strings.Join(components.ThemeNames(), ", ")))
+	}
+	return canonical, nil
 }
 
 // ResolveModelDoc resolves defaults and validates overrides for the runtime and editor.
