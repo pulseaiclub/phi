@@ -49,14 +49,14 @@ func TestNewController_ReadyEngine(t *testing.T) {
 	t.Cleanup(ctrl.Close)
 	require.NotNil(t, ctrl)
 	require.NotNil(t, ctrl.engine)
-	assert.Equal(t, cwd, ctrl.cwd)
-	assert.NotEmpty(t, ctrl.sessionDir)
+	assert.Equal(t, cwd, ctrl.sess.Cwd())
+	assert.NotEmpty(t, ctrl.SessionDir())
 	assert.Same(t, proj, ctrl.proj)
 }
 
 func TestModelLifecycle(t *testing.T) {
 	ctrl := newTestController(t, "http://127.0.0.1:9")
-	cwd := ctrl.cwd
+	cwd := ctrl.proj.Root()
 	flush := func() {
 		require.NoError(t, ctrl.sess.Append(core.Message{Role: core.RoleUser, Content: "hello"}))
 		require.NoError(t, ctrl.sess.Append(core.Message{Role: core.RoleAssistant, Content: "done"}))
@@ -908,7 +908,7 @@ func TestForkSessionOfEmptySession(t *testing.T) {
 	require.NoError(t, err)
 	assert.Equal(t, newID, ctrl.SessionID())
 	assert.Empty(t, ctrl.ReplaySnapshot().Messages, "an empty session forks empty")
-	assert.Equal(t, ctrl.cwd, ctrl.sess.Cwd())
+	assert.Equal(t, ctrl.proj.Root(), ctrl.sess.Cwd())
 }
 
 // forkHeader decodes the first line of a session file, which is where a fork

@@ -27,9 +27,6 @@ type SkillsCommands struct {
 
 // Register wires /skill into r as a slash command.
 func (s *SkillsCommands) Register(r *CommandRegistry) {
-	if r == nil {
-		return
-	}
 	r.Register(Command{
 		Name:        "skill",
 		Description: "Attach a skill to the next turn — /skill",

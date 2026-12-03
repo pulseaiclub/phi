@@ -249,6 +249,9 @@ func readResponse(stdout *bufio.Reader, stdin io.Writer, id int64) (jsonRPCRespo
 	}
 }
 
+// replyServerRequest answers a peer-initiated request. stdin is nil when the
+// caller only reads (readResponse accepts a nil writer), so the request goes
+// unanswered rather than crashing the read loop.
 func replyServerRequest(stdin io.Writer, id any, method string) error {
 	if stdin == nil {
 		return nil

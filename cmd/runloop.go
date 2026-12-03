@@ -186,9 +186,6 @@ func runHeadless(opts runOptions) error {
 // loadRunExtensions discovers user + project extensions for headless `phi run`.
 // Failures are non-fatal (fail-open). Warnings go to stderr as a one-line hint.
 func loadRunExtensions(bs *runBootstrap, host core.HostConfig) *core.Runner {
-	if bs == nil || bs.Proj == nil {
-		return nil
-	}
 	r, warns, err := extension.LoadWithHost(bs.Proj.Global().ExtensionsDir(), bs.Proj.ExtensionsDir(), host)
 	if err != nil {
 		fmt.Fprintln(os.Stderr, "warning: extensions:", err)
@@ -312,7 +309,7 @@ type jsonlEncoder struct {
 }
 
 func (enc *jsonlEncoder) emit(v any) {
-	if enc == nil || !enc.enabled {
+	if !enc.enabled {
 		return
 	}
 	data, err := json.Marshal(v)

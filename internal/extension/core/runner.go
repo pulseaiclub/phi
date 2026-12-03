@@ -71,7 +71,7 @@ func NewRunnerWithHost(logDir string, cfg HostConfig) *Runner {
 // AddFiberInitial wires and registers a fiber without notifying the host. The
 // initial topology is delivered by the completed Load call, before the host is ready.
 func (r *Runner) AddFiberInitial(f *Fiber) {
-	if r == nil || f == nil {
+	if r == nil {
 		return
 	}
 	r.wire(f, r.hostOpts())
@@ -149,9 +149,6 @@ func (r *Runner) Loaded() []loader.Discovered {
 // Every path that produces a live transport — initial load, hot swap, resume —
 // funnels through here, so a swapped-in transport can never come up unwired.
 func (r *Runner) wire(f *Fiber, opts ext.HostOpts) {
-	if f == nil {
-		return
-	}
 	if r.onPrompt != nil {
 		// Keep the origin from this binding even if SetMeta rewires the fiber before delivery.
 		sessionID := opts.SessionID

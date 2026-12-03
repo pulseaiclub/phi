@@ -67,17 +67,11 @@ type Proc struct {
 
 // SetHostSink implements Transport.
 func (p *Proc) SetHostSink(sink HostSink) {
-	if p == nil {
-		return
-	}
 	p.sink.Store(&sink)
 }
 
 // hostSink returns the installed sink, if any.
 func (p *Proc) hostSink() (HostSink, bool) {
-	if p == nil {
-		return nil, false
-	}
 	sink := p.sink.Load()
 	if sink == nil || *sink == nil {
 		return nil, false
@@ -573,7 +567,7 @@ func (p *Proc) rpcWait(
 	want uint16,
 	override time.Duration,
 ) (pxb.Frame, error) {
-	if p == nil || p.closed.Load() {
+	if p.closed.Load() {
 		return pxb.Frame{}, errors.New("extension: process closed")
 	}
 	if err := ctx.Err(); err != nil {
@@ -722,7 +716,7 @@ func (p *Proc) Intercept(ctx context.Context, req pxb.InterceptReq) (pxb.Interce
 
 // Emit sends a fire-and-forget event when subscribed.
 func (p *Proc) Emit(ev pxb.EventNotify) {
-	if p == nil || p.closed.Load() {
+	if p.closed.Load() {
 		return
 	}
 	if _, ok := p.events[ev.Event]; !ok {
@@ -736,7 +730,7 @@ func (p *Proc) Emit(ev pxb.EventNotify) {
 
 // PushSessionMeta sends cwd/session identity to the child.
 func (p *Proc) PushSessionMeta(sessionID, cwd string) {
-	if p == nil || p.closed.Load() {
+	if p.closed.Load() {
 		return
 	}
 	body := pxb.EncodeSessionMeta(pxb.SessionMeta{SessionID: sessionID, Cwd: cwd})
@@ -747,7 +741,7 @@ func (p *Proc) PushSessionMeta(sessionID, cwd string) {
 
 // ReplyHost sends a HostResult for a prior HostRequest.
 func (p *Proc) ReplyHost(id uint32, res pxb.HostResult) {
-	if p == nil || p.closed.Load() {
+	if p.closed.Load() {
 		return
 	}
 	if err := p.write(
@@ -763,7 +757,7 @@ func (p *Proc) ReplyHost(id uint32, res pxb.HostResult) {
 
 // PushEvent sends a lifecycle event regardless of Subscribe (pane actions, …).
 func (p *Proc) PushEvent(ev pxb.EventNotify) {
-	if p == nil || p.closed.Load() {
+	if p.closed.Load() {
 		return
 	}
 	body := pxb.EncodeEventNotify(ev)
@@ -871,14 +865,11 @@ func (p *Proc) Close() error {
 // registration data but can no longer serve RPCs, so callers use this to avoid
 // advertising a healthy extension that is actually gone.
 func (p *Proc) Closed() bool {
-	return p == nil || p.closed.Load()
+	return p.closed.Load()
 }
 
 // Tools returns tools registered during handshake (copy).
 func (p *Proc) Tools() []pxb.RegisterTool {
-	if p == nil {
-		return nil
-	}
 	out := make([]pxb.RegisterTool, len(p.tools))
 	copy(out, p.tools)
 	return out
@@ -886,9 +877,6 @@ func (p *Proc) Tools() []pxb.RegisterTool {
 
 // Commands returns slash commands registered during handshake (copy).
 func (p *Proc) Commands() []pxb.RegisterCommand {
-	if p == nil {
-		return nil
-	}
 	out := make([]pxb.RegisterCommand, len(p.cmds))
 	copy(out, p.cmds)
 	return out
@@ -896,9 +884,6 @@ func (p *Proc) Commands() []pxb.RegisterCommand {
 
 // Models returns models registered during handshake (copy).
 func (p *Proc) Models() []pxb.RegisterModel {
-	if p == nil {
-		return nil
-	}
 	out := make([]pxb.RegisterModel, len(p.models))
 	copy(out, p.models)
 	return out
@@ -906,9 +891,6 @@ func (p *Proc) Models() []pxb.RegisterModel {
 
 // HasCommand reports whether the extension registered a command with this name.
 func (p *Proc) HasCommand(name string) bool {
-	if p == nil {
-		return false
-	}
 	for _, c := range p.cmds {
 		if c.Name == name {
 			return true
