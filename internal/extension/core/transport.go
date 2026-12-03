@@ -114,9 +114,6 @@ func (s TransportSet) Start(ctx context.Context, d loader.Discovered, env StartE
 // every tool, command and subscribed event forwards through tr, so the API is
 // the same for every carrier. name is the extension name, for diagnostics.
 func BuildAPI(api *ext.API, name string, tr Transport) {
-	if api == nil || tr == nil {
-		return
-	}
 	for _, t := range tr.Tools() {
 		toolName := t.Name
 		var params map[string]any
