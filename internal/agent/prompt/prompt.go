@@ -6,9 +6,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
-	"strconv"
 	"strings"
-	"sync"
 	"text/template"
 
 	"github.com/pulseaiclub/phi/internal/skills"
@@ -25,18 +23,7 @@ var (
 	systemPrompt = template.Must(template.New("system").Parse(systemPromptTmpl))
 	skillsPrompt = template.Must(template.New("skills").Parse(skillsPromptTmpl))
 	mcpPrompt    = template.Must(template.New("mcp").Parse(mcpPromptTmpl))
-
-	promptCacheMu sync.Mutex
-	promptCache   = make(map[promptCacheKey]string)
 )
-
-type promptCacheKey struct {
-	cwd           string
-	skillPaths    string
-	agentsEnabled bool
-	maxConcurrent int
-	mcpServers    string
-}
 
 type systemData struct {
 	Cwd           string
@@ -62,28 +49,6 @@ type mcpData struct {
 // mcpServers are configured server names only (no tool schemas).
 func Build(cwd string, skillPaths []string, agentsEnabled bool, maxConcurrent int, mcpServers []string) string {
 	cwd = resolveDir(cwd)
-	key := promptCacheKey{
-		cwd:           cwd,
-		skillPaths:    listKey(skillPaths),
-		agentsEnabled: agentsEnabled,
-		maxConcurrent: maxConcurrent,
-		mcpServers:    listKey(normalizeMCPServers(mcpServers)),
-	}
-
-	// Hold the lock while building. This keeps concurrent requests for the same
-	// key from scanning skills more than once.
-	promptCacheMu.Lock()
-	defer promptCacheMu.Unlock()
-	if cached, ok := promptCache[key]; ok {
-		return cached
-	}
-
-	built := buildPrompt(cwd, skillPaths, agentsEnabled, maxConcurrent, mcpServers)
-	promptCache[key] = built
-	return built
-}
-
-func buildPrompt(cwd string, skillPaths []string, agentsEnabled bool, maxConcurrent int, mcpServers []string) string {
 	var buf strings.Builder
 	data := systemData{
 		Cwd:           cwd,
@@ -107,16 +72,6 @@ func buildPrompt(cwd string, skillPaths []string, agentsEnabled bool, maxConcurr
 	return strings.Join(parts, "\n\n")
 }
 
-func listKey(values []string) string {
-	var b strings.Builder
-	for _, value := range values {
-		b.WriteString(strconv.Itoa(len(value)))
-		b.WriteByte(':')
-		b.WriteString(value)
-	}
-	return b.String()
-}
-
 func execTmpl(t *template.Template, data any) string {
 	var buf strings.Builder
 	if err := t.Execute(&buf, data); err != nil {
@@ -137,7 +92,7 @@ func skillsBlock(skillPaths []string) string {
 	return execTmpl(skillsPrompt, skillsData{Catalog: catalog})
 }
 
-func normalizeMCPServers(serverNames []string) []string {
+func mcpBlock(serverNames []string) string {
 	servers := make([]string, 0, len(serverNames))
 	for _, name := range serverNames {
 		name = strings.TrimSpace(name)
@@ -145,11 +100,6 @@ func normalizeMCPServers(serverNames []string) []string {
 			servers = append(servers, name)
 		}
 	}
-	return servers
-}
-
-func mcpBlock(serverNames []string) string {
-	servers := normalizeMCPServers(serverNames)
 	if len(servers) == 0 {
 		return ""
 	}

@@ -3,8 +3,6 @@ package prompt
 import (
 	"os"
 	"path/filepath"
-	"strconv"
-	"sync"
 	"testing"
 
 	"github.com/stretchr/testify/require"
@@ -174,112 +172,9 @@ func writeSkillFile(t *testing.T, root, name, content string) {
 	mustWrite(t, file, content)
 }
 
-func TestBuildCachesPromptSnapshot(t *testing.T) {
-	root := t.TempDir()
-	cwd := t.TempDir()
-	writeSkill(t, root, "cached", "first description")
-
-	first := Build(cwd, []string{root}, false, 0, nil)
-	writeSkill(t, root, "cached", "second description")
-	second := Build(cwd, []string{root}, false, 0, nil)
-
-	require.Contains(t, first, "first description")
-	require.Contains(t, second, "first description")
-	require.NotContains(t, second, "second description")
-}
-
-func TestBuildCacheSeparatesWorktreesAndSkillRoots(t *testing.T) {
-	firstRoot := t.TempDir()
-	secondRoot := t.TempDir()
-	firstCwd := t.TempDir()
-	secondCwd := t.TempDir()
-	writeSkill(t, firstRoot, "same-name", "first root")
-	writeSkill(t, secondRoot, "same-name", "second root")
-	mustWrite(t, filepath.Join(firstCwd, "AGENTS.md"), "first cwd")
-	mustWrite(t, filepath.Join(secondCwd, "AGENTS.md"), "second cwd")
-
-	first := Build(firstCwd, []string{firstRoot}, false, 0, nil)
-	second := Build(secondCwd, []string{secondRoot}, false, 0, nil)
-
-	require.Contains(t, first, "first cwd")
-	require.Contains(t, first, "first root")
-	require.NotContains(t, first, "second cwd")
-	require.NotContains(t, first, "second root")
-	require.Contains(t, second, "second cwd")
-	require.Contains(t, second, "second root")
-	require.NotContains(t, second, "first cwd")
-	require.NotContains(t, second, "first root")
-}
-
-func TestBuildCacheIsConcurrentSafe(t *testing.T) {
-	cwd := t.TempDir()
-	const calls = 8
-	results := make([]string, calls)
-	var wg sync.WaitGroup
-	wg.Add(calls)
-	for i := range results {
-		go func(i int) {
-			defer wg.Done()
-			results[i] = Build(cwd, nil, false, 0, nil)
-		}(i)
-	}
-	wg.Wait()
-	for i := 1; i < len(results); i++ {
-		require.Equal(t, results[0], results[i])
-	}
-}
-
 func writeSkill(t *testing.T, root, name, description string) {
 	t.Helper()
 	file := filepath.Join(root, name, "SKILL.md")
 	mustMkdir(t, filepath.Dir(file))
 	mustWrite(t, file, "---\nname: "+name+"\ndescription: "+description+"\n---\nbody\n")
-}
-
-var benchmarkPromptResult string
-
-func BenchmarkBuild(b *testing.B) {
-	cwd, skillRoot := benchmarkPromptFixture(b)
-	mcpServers := []string{"github", "browsermcp", "tapd"}
-
-	b.Run("uncached-build", func(b *testing.B) {
-		b.ReportAllocs()
-		b.ResetTimer()
-		for i := 0; i < b.N; i++ {
-			benchmarkPromptResult = buildPrompt(cwd, []string{skillRoot}, true, 4, mcpServers)
-		}
-	})
-
-	Build(cwd, []string{skillRoot}, true, 4, mcpServers)
-	b.Run("cached-build", func(b *testing.B) {
-		b.ReportAllocs()
-		b.ResetTimer()
-		for i := 0; i < b.N; i++ {
-			benchmarkPromptResult = Build(cwd, []string{skillRoot}, true, 4, mcpServers)
-		}
-	})
-}
-
-func benchmarkPromptFixture(b *testing.B) (string, string) {
-	b.Helper()
-	root := b.TempDir()
-	project := filepath.Join(root, "project")
-	cwd := filepath.Join(project, "pkg")
-	skillRoot := filepath.Join(root, "skills")
-	require.NoError(b, os.MkdirAll(filepath.Join(project, ".git"), 0o755))
-	require.NoError(b, os.MkdirAll(cwd, 0o755))
-	require.NoError(
-		b,
-		os.WriteFile(filepath.Join(project, "AGENTS.md"), []byte("project benchmark instructions\n"), 0o644),
-	)
-	for i := range 20 {
-		name := "skill-" + strconv.Itoa(i)
-		file := filepath.Join(skillRoot, name, "SKILL.md")
-		require.NoError(b, os.MkdirAll(filepath.Dir(file), 0o755))
-		require.NoError(
-			b,
-			os.WriteFile(file, []byte("---\nname: "+name+"\ndescription: benchmark skill\n---\nbody\n"), 0o644),
-		)
-	}
-	return cwd, skillRoot
 }
