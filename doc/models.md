@@ -189,6 +189,27 @@ when the stream provides both, matching round-trip needs for
 Gemini without a preset name still needs `api: Gemini` and a valid base URL;
 thinking then uses the budget style by default.
 
+### OpenDesign Go
+
+[OpenDesign Go](https://go.open-design.ai/) exposes an OpenAI-compatible
+`/chat/completions` endpoint at `https://amr-link.open-design.ai/v1`. Create an
+API key in the [OpenDesign Cloud Dashboard](https://open-design.ai/cloud/dashboard)
+(see the [Cloud API docs](https://open-design.ai/help/cloud-api/) for details):
+
+```yaml
+models:
+  - name: deepseek-v4.1-flash
+    api: OpenAI
+    base_url: https://amr-link.open-design.ai/v1
+    api_key: your-key
+    default: true
+```
+
+`deepseek-v4.1-flash` matches the built-in `deepseek-flash` alias for thinking
+and capability defaults. In `phi config`, pressing `f` against the OpenDesign Go
+base URL lists available models and prefills their advertised context window,
+output limit, and image-input support.
+
 ## Thinking level
 
 Provider-agnostic knobs on each model (and session UI):
