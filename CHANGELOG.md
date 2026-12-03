@@ -33,6 +33,7 @@ This project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.htm
 
 ### Fixed
 
+- Extension choice lists no longer skip an option on terminals that report key releases.
 - Extension reload keeps the running extension available when a transport factory returns no replacement.
 - `/diff` now shows a short, user-friendly toast outside a Git repository
   instead of exposing Git's raw error output.
