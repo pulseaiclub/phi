@@ -272,7 +272,7 @@ func benchmarkPromptFixture(b *testing.B) (string, string) {
 		b,
 		os.WriteFile(filepath.Join(project, "AGENTS.md"), []byte("project benchmark instructions\n"), 0o644),
 	)
-	for i := 0; i < 20; i++ {
+	for i := range 20 {
 		name := "skill-" + strconv.Itoa(i)
 		file := filepath.Join(skillRoot, name, "SKILL.md")
 		require.NoError(b, os.MkdirAll(filepath.Dir(file), 0o755))
