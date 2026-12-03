@@ -94,11 +94,10 @@ func TestModelLifecycle(t *testing.T) {
 func TestAgentToolsFollowSettingsAcrossModelSwitch(t *testing.T) {
 	ctrl := newTestController(t, "http://127.0.0.1:9")
 	id := ctrl.SessionID()
-	// The installed engine is built from exactly this config, so its CoreTools
+	// The installed engine is built from exactly this runtime, so its CoreTools
 	// are the base and agent_* tools that engine actually registers.
 	toolNames := func() []string {
-		cfg := ctrl.engineConfig(ctrl.modelSnapshot(), ctrl.Extensions())
-		list := cfg.CoreTools(ctrl.sess)
+		list := ctrl.runtime().CoreTools(ctrl.sess, nil)
 		names := make([]string, 0, len(list))
 		for _, tool := range list {
 			names = append(names, tool.Definition.Name)

@@ -17,7 +17,9 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	ext "github.com/pulseaiclub/phi/ext/go"
 	"github.com/pulseaiclub/phi/internal/core"
+	extcore "github.com/pulseaiclub/phi/internal/extension/core"
 	"github.com/pulseaiclub/phi/internal/job"
 	"github.com/pulseaiclub/phi/internal/llm"
 	llmclient "github.com/pulseaiclub/phi/internal/llm/client"
@@ -1122,7 +1124,7 @@ func TestLoopStopsToolBatchWithoutRunningTools(t *testing.T) {
 	}
 }
 
-func TestEngineConfigRegistersJobs(t *testing.T) {
+func TestNewEngineRegistersJobs(t *testing.T) {
 	mgr, err := job.New(t.TempDir(), job.RunnerFunc(func(_ context.Context, _ job.RunEnv) (string, error) {
 		return "ok", nil
 	}))
@@ -1131,15 +1133,61 @@ func TestEngineConfigRegistersJobs(t *testing.T) {
 
 	sess, err := NewSession(WithCwd(t.TempDir()))
 	require.NoError(t, err)
-	eng, err := (EngineConfig{Jobs: mgr}).NewEngine(
+	eng, err := (Runtime{Jobs: mgr}).NewEngine(
 		core.ModelConfig{Name: "fake", BaseURL: "http://127.0.0.1:9", APIKey: "x"},
 		sess,
+		nil,
+		nil,
 	)
 	require.NoError(t, err)
 	assert.Contains(t, eng.executor.registry, "agent_spawn")
 }
 
-func TestEngineConfigCoreToolsDoesNotMutateInputs(t *testing.T) {
+// Extensions reach a parent engine through RegisterTool; sub-agents take
+// CoreTools, so the same tools never leak into a child.
+func TestRuntimeToolsAddExtensionTools(t *testing.T) {
+	sess, err := NewSession(WithCwd(t.TempDir()))
+	require.NoError(t, err)
+	r := loadExt(t, extcore.HostConfig{
+		Host:      ext.HostOpts{SessionID: sess.ID(), Cwd: sess.Cwd()},
+		BaseTools: (Runtime{}).CoreTools(sess, nil),
+	}, `package main
+import (
+  "context"
+  "encoding/json"
+  "github.com/pulseaiclub/phi/ext/go"
+  "github.com/pulseaiclub/phi/ext/go/phi"
+)
+func main() {
+  m := phi.New("greet", "0.0.1")
+  m.RegisterTool(ext.Tool{
+    Name:        "greet",
+    Description: "Greet someone",
+    TimeoutSec:  120,
+    Parameters:  map[string]any{"type": "object"},
+    Execute: func(context.Context, json.RawMessage) (ext.ToolResult, error) {
+      return ext.ToolResult{Content: "hi"}, nil
+    },
+  })
+  _ = m.Run()
+}
+`)
+	coreTools := (Runtime{}).CoreTools(sess, nil)
+	for _, tool := range coreTools {
+		assert.NotEqual(t, "greet", tool.Definition.Name)
+	}
+
+	eng, err := (Runtime{}).NewEngine(testModel, sess, r, nil)
+	require.NoError(t, err)
+	assert.Contains(t, eng.executor.registry, "greet")
+
+	// A child runs the role list verbatim: no extension tools, no agent_*.
+	child, err := (Runtime{}).NewEngineWithTools(testModel, sess, r, SpecForRole(job.RoleExplore).Tools)
+	require.NoError(t, err)
+	assert.NotContains(t, child.executor.registry, "greet")
+}
+
+func TestCoreToolsDoesNotMutateBuiltins(t *testing.T) {
 	mgr, err := job.New(t.TempDir(), job.RunnerFunc(func(_ context.Context, _ job.RunEnv) (string, error) {
 		return "ok", nil
 	}))
@@ -1148,12 +1196,11 @@ func TestEngineConfigCoreToolsDoesNotMutateInputs(t *testing.T) {
 
 	sess, err := NewSession(WithCwd(t.TempDir()))
 	require.NoError(t, err)
-	base := SpecForRole(job.RoleExplore).Tools
-	cfg := EngineConfig{Tools: base, Jobs: mgr}
-	got := cfg.CoreTools(sess)
-	assert.Len(t, base, len(SpecForRole(job.RoleExplore).Tools))
-	assert.Greater(t, len(got), len(base))
-	assert.NotNil(t, cfg.Jobs)
+	builtin := SpecForRole(job.RoleExplore).Tools
+	rt := Runtime{Jobs: mgr}
+	got := rt.CoreTools(sess, builtin)
+	assert.Len(t, builtin, len(SpecForRole(job.RoleExplore).Tools))
+	assert.Greater(t, len(got), len(builtin))
 }
 
 func TestChildToolsHaveNoAgent(t *testing.T) {
@@ -1185,7 +1232,7 @@ func TestEngineMCPAddsNoTools(t *testing.T) {
 
 	sess, err := NewSession(WithCwd(t.TempDir()))
 	require.NoError(t, err)
-	eng, err := (EngineConfig{MCP: pool}).NewEngine(testModel, sess)
+	eng, err := (Runtime{MCP: pool}).NewEngine(testModel, sess, nil, nil)
 	require.NoError(t, err)
 	for _, name := range []string{"ls", "read", "write", "bash"} {
 		assert.Contains(t, eng.executor.registry, name, "missing tool %s", name)
@@ -1196,7 +1243,7 @@ func TestEngineMCPAddsNoTools(t *testing.T) {
 
 	sess2, err := NewSession(WithCwd(t.TempDir()))
 	require.NoError(t, err)
-	eng2, err := (EngineConfig{Tools: SpecForRole(job.RoleExplore).Tools}).NewEngine(testModel, sess2)
+	eng2, err := (Runtime{}).NewEngineWithTools(testModel, sess2, nil, SpecForRole(job.RoleExplore).Tools)
 	require.NoError(t, err)
 	assert.NotContains(t, eng2.executor.registry, "mcp_list")
 }

@@ -214,16 +214,12 @@ func (c *EngineController) shouldPublishJobProgress(p job.Progress) bool {
 
 func (c *EngineController) SetAgentsEnabled(v bool) error {
 	sess, modelCfg, r := c.sess, c.modelSnapshot(), c.Extensions()
-	cfg := c.engineConfig(modelCfg, r)
-	cfg.Jobs = nil
-	if v {
-		cfg.Jobs = c.jobs
-	}
-	eng, err := cfg.NewEngine(modelCfg, sess)
+	rt := agent.Runtime{MCP: c.mcpPool, Jobs: agentsJobs(c.jobs, v)}
+	eng, err := rt.NewEngine(modelCfg, sess, r, nil)
 	if err != nil {
 		return err
 	}
-	r.SetBaseTools(cfg.CoreTools(sess, modelCfg.SkillPaths...))
+	r.SetBaseTools(rt.CoreTools(sess, nil, modelCfg.SkillPaths...))
 	c.agentsEnabled.Store(v)
 	c.installEngine(eng, sess, modelCfg)
 	return nil
@@ -403,10 +399,7 @@ func loadStartupExtensions(
 	bus *Bus,
 	askTimeoutSec int,
 ) *core.Runner {
-	base := agent.EngineConfig{MCP: mcpPool}
-	if agentsEnabled {
-		base.Jobs = jobs
-	}
+	rt := agent.Runtime{MCP: mcpPool, Jobs: agentsJobs(jobs, agentsEnabled)}
 	host := ext.HostOpts{
 		UI: ui.BusUI{
 			NotifyFn: func(message, kind string) { publishExtNotify(bus, message, kind) },
@@ -424,7 +417,7 @@ func loadStartupExtensions(
 		proj.Global().ExtensionsDir(),
 		proj.ExtensionsDir(),
 		core.HostConfig{
-			Host: host, BaseTools: base.CoreTools(sess, proj.Config().SkillPaths...),
+			Host: host, BaseTools: rt.CoreTools(sess, nil, proj.Config().SkillPaths...),
 			OnChange: func() { bus.Publish(ExtTopologyChangedMsg{}) },
 			OnPrompt: func(r *core.Runner, sessionID, text string) {
 				bus.Publish(ExtPromptMsg{runner: r, sessionID: sessionID, text: text})
@@ -448,12 +441,17 @@ func buildEngine(
 	agentsEnabled bool,
 	mcpPool *mcp.Pool,
 ) (*agent.Engine, error) {
-	if !agentsEnabled {
-		jobs = nil
+	rt := agent.Runtime{MCP: mcpPool, Jobs: agentsJobs(jobs, agentsEnabled)}
+	return rt.NewEngine(cfg, sess, extRunner, nil)
+}
+
+// agentsJobs hides the job manager when sub-agents are off, so the engine
+// registers no agent_* tools and the system prompt does not advertise them.
+func agentsJobs(jobs *job.Manager, enabled bool) *job.Manager {
+	if !enabled {
+		return nil
 	}
-	return (agent.EngineConfig{
-		Jobs: jobs, Extensions: extRunner, MCP: mcpPool, Hooks: model.HooksForConfig(cfg),
-	}).NewEngine(cfg, sess)
+	return jobs
 }
 
 // Startup and resume are fail-open; an explicit reload reports discovery errors.
@@ -473,13 +471,13 @@ func (c *EngineController) loadExtensions(sess *agent.Session) (*core.Runner, []
 		Cwd: sess.Cwd(), SessionID: sess.ID(), HasUI: true,
 		RefreshTools: c.requestTopologyRefresh,
 	}
-	base := agent.EngineConfig{Jobs: c.engineJobs(), MCP: c.mcpPool}
 	r, warns, err := extension.LoadWithHost(
 		c.proj.Global().ExtensionsDir(),
 		c.proj.ExtensionsDir(),
 		core.HostConfig{
-			Host:      host,
-			BaseTools: base.CoreTools(sess, c.proj.Config().SkillPaths...),
+			Host: host,
+			// Extensions get the base tools, never their own (see Runtime.CoreTools).
+			BaseTools: c.coreTools(sess, c.proj.Config().SkillPaths...),
 			OnChange:  c.requestTopologyRefresh,
 			OnPrompt: func(r *core.Runner, sessionID, text string) {
 				c.publish(ExtPromptMsg{runner: r, sessionID: sessionID, text: text})
@@ -886,8 +884,7 @@ func (c *EngineController) resolveModel() (coretypes.ModelConfig, error) {
 
 func (c *EngineController) switchRunnerSession(sess *agent.Session, skillPaths ...string) {
 	r := c.Extensions()
-	base := agent.EngineConfig{Jobs: c.engineJobs(), MCP: c.mcpPool}
-	r.SetBaseTools(base.CoreTools(sess, skillPaths...))
+	r.SetBaseTools(c.coreTools(sess, skillPaths...))
 	r.SetMeta(sess.ID(), sess.Cwd())
 }
 
@@ -899,11 +896,19 @@ func (c *EngineController) newEngine(
 	extRunner extension.Extensions,
 	sess *agent.Session,
 ) (*agent.Engine, error) {
-	return c.engineConfig(cfg, extRunner).NewEngine(cfg, sess)
+	return c.runtime().NewEngine(cfg, sess, extRunner, nil)
 }
 
-func (c *EngineController) engineConfig(cfg coretypes.ModelConfig, r extension.Extensions) agent.EngineConfig {
-	return agent.EngineConfig{Jobs: c.engineJobs(), Extensions: r, MCP: c.mcpPool, Hooks: model.HooksForConfig(cfg)}
+// runtime is the capability set every session of this controller shares: its
+// MCP pool and, while sub-agents are on, the job manager.
+func (c *EngineController) runtime() agent.Runtime {
+	return agent.Runtime{MCP: c.mcpPool, Jobs: c.engineJobs()}
+}
+
+// coreTools is the base tool list for sess. Extensions receive it as BaseTools;
+// their own RegisterTool tools are added when the engine is assembled.
+func (c *EngineController) coreTools(sess *agent.Session, skillPaths ...string) []tooldef.Tool {
+	return c.runtime().CoreTools(sess, nil, skillPaths...)
 }
 
 func (c *EngineController) ReplaySnapshot() session.Snapshot {

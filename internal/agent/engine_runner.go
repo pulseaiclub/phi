@@ -10,7 +10,6 @@ import (
 	"github.com/pulseaiclub/phi/internal/core"
 	"github.com/pulseaiclub/phi/internal/extension"
 	"github.com/pulseaiclub/phi/internal/job"
-	"github.com/pulseaiclub/phi/internal/project/model"
 	"github.com/pulseaiclub/phi/internal/session"
 	"github.com/pulseaiclub/phi/internal/tools/tooldef"
 )
@@ -129,10 +128,8 @@ func (r EngineRunner) newEngine(meta job.Meta, cfg core.ModelConfig, spec ChildS
 	if err != nil {
 		return nil, err
 	}
-	return (EngineConfig{
-		Tools:              toolList,
-		Extensions:         extRunner,
-		OmitExtensionTools: true,
-		Hooks:              model.HooksForConfig(cfg),
-	}).NewEngine(cfg, sess)
+	// A child inherits the runner (tool_call handlers) but no capability:
+	// no MCP pool, no jobs, and the role tool list verbatim — extension tools
+	// are never inherited.
+	return Runtime{}.NewEngineWithTools(cfg, sess, extRunner, toolList)
 }
