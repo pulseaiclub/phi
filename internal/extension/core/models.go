@@ -12,7 +12,7 @@ import (
 // ModelRoute is one extension-registered model and the extension serving it.
 type ModelRoute struct {
 	// Ext is the extension name that registered the model; invocations go to
-	// that extension's process.
+	// that extension's transport.
 	Ext string
 	Reg pxb.RegisterModel
 }
@@ -61,9 +61,9 @@ func (r *Runner) ModelStream(
 	if f == nil {
 		return nil, fmt.Errorf("extension %q is not loaded", route.Ext)
 	}
-	proc := f.Proc()
-	if proc == nil || proc.Closed() {
+	tr := f.Transport()
+	if tr == nil || tr.Closed() {
 		return nil, fmt.Errorf("extension %q is not running", route.Ext)
 	}
-	return proc.StreamModel(ctx, req), nil
+	return tr.StreamModel(ctx, req), nil
 }

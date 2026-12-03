@@ -287,7 +287,7 @@ func main() {
 	assert.False(t, byName["hello"].NeedsArgs)
 
 	api := ext.NewAPI()
-	proc.BuildAPI(api)
+	core.BuildAPI(api, m.Name, proc)
 	entries := api.CommandEntries()
 	entryBy := map[string]ext.CommandEntry{}
 	for _, e := range entries {

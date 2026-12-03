@@ -21,6 +21,7 @@ This project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.htm
 
 ### Added
 
+- tui: offer a "Switch model & retry" action in the error-recovery dialog when multiple models are configured.
 - Extension UI effects are now composable on the host. `internal/extension/ui`
   gains `Interceptor` / `Chain` (layered rewriting, dropping, auto-answering),
   `Multi` (fan-out), a `Kind` level normaliser and the ready-made `MinLevel`,
@@ -32,6 +33,7 @@ This project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.htm
 
 ### Fixed
 
+- Extension reload keeps the running extension available when a transport factory returns no replacement.
 - `/diff` now shows a short, user-friendly toast outside a Git repository
   instead of exposing Git's raw error output.
 - `/branch` now requires a Git worktree and shows a short, actionable message

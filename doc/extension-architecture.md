@@ -11,17 +11,23 @@ separate from the runtime.
 ## Layers
 
 ```
-Runner   one per phi process: owns the fiber set, dispatches host events
+Runner     one per phi process: owns the fiber set, dispatches host events
   ↓
-Fiber    one per extension: lifecycle, process handle, last error
+Fiber      one per extension: lifecycle, transport handle, last error
   ↓
-Proc     PXB framing, RPC correlation, register tables (core)
+Transport  one live connection to an extension (core.Transport interface)
+  ↓
+Proc       PXB over a subprocess's stdio — the default Transport
 ```
 
 `internal/extension` also holds `loader` (discovery + `phi.yaml`), `create`
 (materialising an extension module for tests and `phi ext create`), `install`
-(fetching extensions) and `core` (the subprocess and its framing). The Runner
-never touches PXB directly; the Fiber never touches the TUI.
+(fetching extensions) and `core` (the `Transport` interface, the PXB
+subprocess behind it and its framing). Neither the Runner nor the Fiber names
+`*Proc`: the carrier is selected per manifest (`transport:`, empty = `pxb`)
+through a `TransportSet`, so another carrier — HTTP, say — is one more
+`Transport` plus a factory and no kernel change. The Runner never touches PXB
+directly; the Fiber never touches the TUI.
 
 ## Fiber states
 
@@ -32,11 +38,11 @@ Load()                     Reload() → new process, old one closed after handsh
              (start error) ─┘  └──── Unload() ──→ disposed
 ```
 
-- **pending** — no process: never started.
+- **pending** — no transport: never started.
 - **loading** — a blocking start is in flight.
 - **active** — running and handshaken.
-- **failed** — start failed, or the process died on its own. `Fiber.State()`
-  reports `failed` whenever an "active" fiber's process is already closed, so
+- **failed** — start failed, or the transport closed on its own. `Fiber.State()`
+  reports `failed` whenever an "active" fiber's transport is already closed, so
   the host cannot advertise an extension it can no longer call.
 - **disposed** — permanently shut down; cannot be loaded again.
 
@@ -44,13 +50,13 @@ Load()                     Reload() → new process, old one closed after handsh
 
 | Operation | Effect | Guarantee |
 | --- | --- | --- |
-| `Load` | spawn, handshake, publish | a name is reserved before the slow start, so two concurrent loads cannot both win |
-| `Unload` | stop the process, `disposed` | idempotent; releases tools, commands and handlers |
-| `Reload` | start a replacement, then close the old process | the replacement handshakes **before** the old process is closed: a broken build leaves the running extension serving, reporting the error but staying `active` |
+| `Load` | start the transport, handshake, publish | a name is reserved before the slow start, so two concurrent loads cannot both win |
+| `Unload` | close the transport, `disposed` | idempotent; releases tools, commands and handlers |
+| `Reload` | start a replacement, then close the old transport | the replacement handshakes **before** the old transport is closed: a broken build leaves the running extension serving, reporting the error but staying `active` |
 
 `Runner.LoadExtension/UnloadExtension/ReloadExtension` are the entry points the
 TUI uses. They own the map entry and the host wiring; `Fiber` only owns the
-process.
+transport.
 
 ## Concurrency
 
@@ -61,8 +67,8 @@ Two locks per fiber, deliberately:
   stay atomic across that I/O. Without it a reload racing an unload can publish
   a live process onto a disposed fiber — a child nothing owns and nothing will
   ever close.
-- `mu` guards the published fields (`state`, `proc`, `api`, `err`) and is the
-  only lock read paths take.
+- `mu` guards the published fields (`state`, `transport`, `api`, `err`) and is
+  the only lock read paths take.
 
 `Runner.mu` guards the fiber map and a cached read model. Mutating operations
 hold it only to edit the map; they do subprocess I/O outside it, so a slow
@@ -100,7 +106,7 @@ UI goroutine) cannot leave the palette showing commands that no longer exist.
 
 | Package | Contents |
 | --- | --- |
-| `core` | the kernel, one package like cordis: `proc.go` (PXB transport), `fiber.go` (the `Fiber` state machine), `runner.go` (event dispatch, host binding, `Close`), `view.go` (cached read model), `manage.go` (per-extension load/unload/reload) |
+| `core` | the kernel, one package like cordis: `transport.go` (`Transport` interface, carrier selection, `BuildAPI`), `proc.go` (PXB over stdio — the default `Transport`), `fiber.go` (the `Fiber` state machine), `runner.go` (event dispatch, host binding, `Close`), `view.go` (cached read model), `manage.go` (per-extension load/unload/reload) |
 | `ui` | composable host UI: `Funcs`, `Interceptor` / `Chain`, `Multi`, ready-made layers |
 
 `Load` (the `extension` package's `load.go`) is the bootstrap: discovery plus the

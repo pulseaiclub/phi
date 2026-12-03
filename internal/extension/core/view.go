@@ -51,17 +51,20 @@ func (r *Runner) buildModelLocked() *model {
 	seenCmd := make(map[string]bool)
 	seenModel := make(map[string]bool)
 	for _, name := range m.names {
-		api := r.fibers[name].API()
+		f := r.fibers[name]
+		api := f.API()
 		if api == nil {
 			continue
 		}
-		for _, reg := range r.fibers[name].Proc().Models() {
-			// First extension to claim a model name wins, like commands.
-			if seenModel[reg.Name] {
-				continue
+		if tr := f.Transport(); tr != nil {
+			for _, reg := range tr.Models() {
+				// First extension to claim a model name wins, like commands.
+				if seenModel[reg.Name] {
+					continue
+				}
+				seenModel[reg.Name] = true
+				m.routes = append(m.routes, ModelRoute{Ext: name, Reg: reg})
 			}
-			seenModel[reg.Name] = true
-			m.routes = append(m.routes, ModelRoute{Ext: name, Reg: reg})
 		}
 		for _, event := range ext.EventNames {
 			if hs := api.Handlers(event); len(hs) > 0 {

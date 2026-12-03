@@ -36,7 +36,12 @@ func LoadWithHost(userDir, projectDir string, cfg core.HostConfig) (*core.Runner
 	}
 
 	// Naming is already de-duplicated by the loader, so a plain insert is safe.
-	env := core.StartEnv{LogDir: logDir, Cwd: cfg.Host.Cwd, SessionID: cfg.Host.SessionID}
+	env := core.StartEnv{
+		LogDir:     logDir,
+		Cwd:        cfg.Host.Cwd,
+		SessionID:  cfg.Host.SessionID,
+		Transports: cfg.Transports,
+	}
 	ctx := context.Background()
 	for _, d := range found {
 		f := core.NewFiber(d.Manifest.Name, d)

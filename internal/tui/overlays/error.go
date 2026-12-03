@@ -1,6 +1,8 @@
 package overlays
 
 import (
+	"slices"
+
 	"github.com/pulseaiclub/xui"
 
 	"github.com/pulseaiclub/phi/internal/components"
@@ -9,39 +11,61 @@ import (
 	"github.com/pulseaiclub/phi/internal/tui/controller"
 )
 
-// errorOptions is the error dialog's answer set; the index order is the
-// ErrorReply mapping in errorReplyFor.
-var errorOptions = []ask.Option{
-	{Label: "Retry", Keys: "r"},
-	{Label: "Copy to Clipboard", Keys: "cy"},
-	{Label: "Dismiss", Keys: "dn"},
+// errorChoice pairs a dialog row with what committing it means. Keeping the
+// reply beside the row avoids sniffing display hotkeys back into behavior.
+type errorChoice struct {
+	option      ask.Option
+	reply       controller.ErrorReply
+	switchModel bool
 }
 
-const (
-	errOptRetry = iota // index into errorOptions
-	errOptCopy
-	errOptDismiss
+var (
+	singleModelChoices = []errorChoice{
+		{option: ask.Option{Label: "Retry", Keys: "r"}, reply: controller.ErrorReply{Retry: true}},
+		{option: ask.Option{Label: "Copy to Clipboard", Keys: "cy"}, reply: controller.ErrorReply{Copy: true}},
+		{option: ask.Option{Label: "Dismiss", Keys: "dn"}},
+	}
+	multiModelChoices = slices.Insert(
+		slices.Clone(singleModelChoices),
+		1,
+		errorChoice{option: ask.Option{Label: "Switch model & retry", Keys: "m"}, switchModel: true},
+	)
+	singleModelOptions = choiceOptions(singleModelChoices)
+	multiModelOptions  = choiceOptions(multiModelChoices)
 )
 
-func errorDialog(text string) *ask.Dialog {
-	return &ask.Dialog{
-		Title:   "Error",
-		Message: text,
-		Hint:    chrome.AskHint("↑↓ move", "select", "dismiss"),
-		Options: errorOptions,
+func choiceOptions(choices []errorChoice) []ask.Option {
+	opts := make([]ask.Option, len(choices))
+	for i, c := range choices {
+		opts[i] = c.option
 	}
+	return opts
+}
+
+func (o *Overlays) errorChoices() []errorChoice {
+	if len(o.models) >= 2 {
+		return multiModelChoices
+	}
+	return singleModelChoices
 }
 
 func (o *Overlays) beginErrorAsk(msg controller.OverlayMsg) {
 	o.cancelExtDialogs()
-	if o.err != nil {
-		o.resolveError(controller.ErrorReply{})
-	}
+	o.resolveError(controller.ErrorReply{})
 	if o.composer != nil {
 		o.composer.HideCompleters()
 		o.composer.HidePalette()
 	}
-	o.err = errorDialog(msg.ErrorText)
+	opts := singleModelOptions
+	if len(o.models) >= 2 {
+		opts = multiModelOptions
+	}
+	o.err = &ask.Dialog{
+		Title:   "Error",
+		Message: msg.ErrorText,
+		Hint:    chrome.AskHint("↑↓ move", "select", "dismiss"),
+		Options: opts,
+	}
 	// The turn is over — this dialog is the aftermath, not an in-flight ask.
 	o.activity.Apply(controller.ActivityIdle)
 	if o.hooks != nil {
@@ -49,9 +73,36 @@ func (o *Overlays) beginErrorAsk(msg controller.OverlayMsg) {
 	}
 }
 
+// beginModelPick replaces the error panel with a model list. The error state
+// stays alive so Esc can return to it without resolving the dialog.
+func (o *Overlays) beginModelPick() {
+	if o.err == nil || len(o.models) < 2 {
+		return
+	}
+	current := ""
+	if o.hooks != nil {
+		current = o.hooks.ModelName()
+	}
+	opts := make([]ask.Option, 0, len(o.models))
+	for _, name := range o.models {
+		label := name
+		if name == current {
+			label += " (current)"
+		}
+		opts = append(opts, ask.Option{Label: label})
+	}
+	o.modelPick = &ask.Dialog{
+		Title:     "Select model",
+		Hint:      chrome.AskHint("↑↓ move", "select", "back"),
+		Options:   opts,
+		ShowCount: true,
+	}
+}
+
 func (o *Overlays) dismissError() {
-	was := o.err != nil
+	was := o.err != nil || o.modelPick != nil
 	o.err = nil
+	o.modelPick = nil
 	if !was {
 		return
 	}
@@ -66,11 +117,13 @@ func (o *Overlays) dismissError() {
 // resolveError clears the overlay and delivers the reply to the shell hooks:
 // nobody waits on this dialog, so unlike the ask overlays there is no reply chan.
 func (o *Overlays) resolveError(r controller.ErrorReply) {
-	st := o.err
-	if st == nil {
+	if o.err == nil && o.modelPick == nil {
 		return
 	}
-	text := st.Message
+	text := ""
+	if o.err != nil {
+		text = o.err.Message
+	}
 	o.dismissError()
 	if o.hooks != nil {
 		o.hooks.ResolveErrorReply(r, text)
@@ -82,29 +135,41 @@ func (o *Overlays) ResolveError(r controller.ErrorReply) {
 	o.resolveError(r)
 }
 
-// handleErrorKey forwards keys to the dialog; a committed option maps to the
-// shell reply in errorReplyFor.
+// handleErrorKey forwards keys to the dialog; a committed row opens the model
+// picker, resolves its reply, or dismisses when Esc was pressed.
 func (o *Overlays) handleErrorKey(ctx *components.EventContext, e xui.KeyEvent) bool {
 	st := o.err
 	if st == nil || !e.Press {
 		return false
 	}
 	if pick, chosen := st.HandleKey(e); chosen {
-		o.resolveError(errorReplyFor(pick))
+		choices := o.errorChoices()
+		if pick < 0 || pick >= len(choices) {
+			o.resolveError(controller.ErrorReply{})
+		} else if choices[pick].switchModel {
+			o.beginModelPick()
+		} else {
+			o.resolveError(choices[pick].reply)
+		}
 	}
 	ctx.ConsumeAndRedraw()
 	return true
 }
 
-// errorReplyFor maps a committed option index to the reply the shell acts on.
-// Esc (pick -1) and Dismiss both resolve empty.
-func errorReplyFor(pick int) controller.ErrorReply {
-	switch pick {
-	case errOptRetry:
-		return controller.ErrorReply{Retry: true}
-	case errOptCopy:
-		return controller.ErrorReply{Copy: true}
-	default:
-		return controller.ErrorReply{}
+// handleModelPickKey owns the picker: Esc goes back to the error dialog, and
+// Enter resolves a switch-and-retry reply with the chosen model.
+func (o *Overlays) handleModelPickKey(ctx *components.EventContext, e xui.KeyEvent) bool {
+	st := o.modelPick
+	if st == nil || !e.Press {
+		return false
 	}
+	if pick, chosen := st.HandleKey(e); chosen {
+		if pick < 0 {
+			o.modelPick = nil
+		} else if pick < len(o.models) {
+			o.resolveError(controller.ErrorReply{Retry: true, Model: o.models[pick]})
+		}
+	}
+	ctx.ConsumeAndRedraw()
+	return true
 }

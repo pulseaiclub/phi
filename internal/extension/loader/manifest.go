@@ -8,14 +8,19 @@ import (
 	"gopkg.in/yaml.v3"
 )
 
-// Manifest describes a PXB extension subprocess (phi.yaml beside the binary).
+// Manifest describes one extension (phi.yaml): the carrier it runs on and,
+// for the PXB subprocess carrier, the binary to exec.
 type Manifest struct {
-	Name        string   `yaml:"name"                  json:"name"`
-	Version     string   `yaml:"version,omitempty"     json:"version,omitempty"`
-	Exec        string   `yaml:"exec"                  json:"exec"`
-	Args        []string `yaml:"args,omitempty"        json:"args,omitempty"`
-	Description string   `yaml:"description,omitempty" json:"description,omitempty"`
-	Enabled     *bool    `yaml:"enabled,omitempty"     json:"enabled,omitempty"`
+	Name    string   `yaml:"name"              json:"name"`
+	Version string   `yaml:"version,omitempty" json:"version,omitempty"`
+	Exec    string   `yaml:"exec"              json:"exec"`
+	Args    []string `yaml:"args,omitempty"    json:"args,omitempty"`
+	// Transport selects the carrier: empty or "pxb" is a subprocess speaking
+	// PXB over stdio. The kernel resolves the name (core.TransportSet); the
+	// loader only carries it.
+	Transport   string `yaml:"transport,omitempty"   json:"transport,omitempty"`
+	Description string `yaml:"description,omitempty" json:"description,omitempty"`
+	Enabled     *bool  `yaml:"enabled,omitempty"     json:"enabled,omitempty"`
 }
 
 // IsEnabled defaults to true.
