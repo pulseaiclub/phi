@@ -1,6 +1,7 @@
 package agent_test
 
 import (
+	"context"
 	"encoding/json"
 	"fmt"
 	"io"
@@ -10,6 +11,7 @@ import (
 	"path/filepath"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -17,8 +19,10 @@ import (
 
 	"github.com/pulseaiclub/phi/internal/agent"
 	"github.com/pulseaiclub/phi/internal/core"
+	"github.com/pulseaiclub/phi/internal/extension"
 	"github.com/pulseaiclub/phi/internal/job"
 	"github.com/pulseaiclub/phi/internal/session"
+	"github.com/pulseaiclub/phi/internal/tools/tooldef"
 )
 
 func textOnlySSEServer(reply string) *httptest.Server {
@@ -94,6 +98,65 @@ func TestEngineRunnerViaJobManager(t *testing.T) {
 
 	_, err = session.OpenSession(jsonl)
 	require.NoError(t, err)
+}
+
+// TestNewEngineRunnerWiresToolsAndExtensions pins that both constructor
+// arguments reach the child request: the custom tool list replaces the role
+// spec tools, and the extension getter is consulted once per run.
+func TestNewEngineRunnerWiresToolsAndExtensions(t *testing.T) {
+	var mu sync.Mutex
+	var bodies []string
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		raw, err := io.ReadAll(r.Body)
+		if err != nil {
+			http.Error(w, err.Error(), http.StatusInternalServerError)
+			return
+		}
+		mu.Lock()
+		bodies = append(bodies, string(raw))
+		mu.Unlock()
+		w.Header().Set("Content-Type", "text/event-stream")
+		_, _ = fmt.Fprintf(w, "data: %s\n\n", jsonMarshalDelta("probed"))
+		_, _ = fmt.Fprint(w, "data: [DONE]\n\n")
+	}))
+	defer srv.Close()
+
+	var gotExt atomic.Int32
+	runner := agent.NewEngineRunner(
+		[]tooldef.Tool{tooldef.NewTool(
+			tooldef.WithDefinition(core.ToolDefinition{
+				Name:        "probe",
+				Description: "probe the child tool list",
+				Params:      &core.FunctionParameters{Type: "object"},
+			}),
+			tooldef.WithRun(func(context.Context, json.RawMessage) (tooldef.Result, error) {
+				return tooldef.Result{Content: "probe"}, nil
+			}),
+		)},
+		func() extension.Extensions {
+			gotExt.Add(1)
+			return nil
+		},
+	)
+	mgr, err := job.New(t.TempDir(), runner, job.WithRoleModels(map[job.Role]core.ModelConfig{
+		job.RoleExplore: {Name: "fake", BaseURL: srv.URL, APIKey: "x"},
+	}))
+	require.NoError(t, err)
+	t.Cleanup(func() { _ = mgr.Close(t.Context()) })
+
+	info, err := mgr.Spawn(t.Context(), job.SpawnRequest{Prompt: "probe", WorkDir: t.TempDir()})
+	require.NoError(t, err)
+	_, err = mgr.Wait(t.Context(), info.ID)
+	require.NoError(t, err)
+
+	assert.EqualValues(t, 1, gotExt.Load(), "getter must be consulted once per run")
+
+	mu.Lock()
+	raw := strings.Join(bodies, "\n")
+	mu.Unlock()
+	require.NotEmpty(t, raw)
+	assert.Contains(t, raw, `"probe"`, "custom tool must be offered to the child model")
+	assert.NotContains(t, raw, `"write"`, "role spec tools must be replaced, not extended")
 }
 
 func TestEngineRunnerExplicitPreset(t *testing.T) {
