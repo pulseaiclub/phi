@@ -228,6 +228,10 @@ func parseModelListItem(raw json.RawMessage, stripGeminiPrefix bool) (configui.M
 	if rawTP := fields["top_provider"]; len(rawTP) > 0 {
 		_ = json.Unmarshal(rawTP, &topProvider)
 	}
+	var metadata map[string]json.RawMessage
+	if rawMeta := fields["metadata"]; len(rawMeta) > 0 {
+		_ = json.Unmarshal(rawMeta, &metadata)
+	}
 
 	return configui.ModelInfo{
 		ID: id,
@@ -238,6 +242,7 @@ func parseModelListItem(raw json.RawMessage, stripGeminiPrefix bool) (configui.M
 			jsonPositiveInt(fields["context_window"]),
 			jsonPositiveInt(fields["max_input_tokens"]),
 			jsonPositiveInt(fields["inputTokenLimit"]),
+			jsonPositiveInt(metadata["context_limit"]),
 		),
 		MaxTokens: cmp.Or(
 			jsonPositiveInt(fields["max_completion_tokens"]),
@@ -245,6 +250,7 @@ func parseModelListItem(raw json.RawMessage, stripGeminiPrefix bool) (configui.M
 			jsonPositiveInt(fields["max_output_tokens"]),
 			jsonPositiveInt(fields["max_tokens"]),
 			jsonPositiveInt(fields["outputTokenLimit"]),
+			jsonPositiveInt(metadata["output_budget"]),
 		),
 		ImageEnabled: parseModelImageSupport(fields),
 	}, true

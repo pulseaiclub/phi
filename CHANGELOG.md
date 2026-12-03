@@ -19,6 +19,7 @@ This project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.htm
 
 ### Added
 
+- config: parse `metadata.context_limit` and `metadata.output_budget` on `/models` fetch (such as OpenDesign Go), and document OpenDesign Go setup in `doc/models.md`.
 - tui: offer a "Switch model & retry" action in the error-recovery dialog when multiple models are configured.
 
 ### Fixed

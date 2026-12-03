@@ -289,7 +289,13 @@ func TestCollectModelInfosPrefersIDAndParsesMetadata(t *testing.T) {
 			`{"id":"custom-qwen","context_window":32768,"max_tokens":8192,"input_modalities":["text","image"]}`,
 		),
 		json.RawMessage(
-			`{"id":"quirky","context_length":"128k","max_tokens":0,"architecture":"qwen2","capabilities":["vision"],"modalities":{"output":["image"]},"supports_vision":null}`,
+			`{"id":"opendesign-flash","architecture":{"input_modalities":["text","image"]},"metadata":{"context_limit":1048000,"output_budget":128000}}`,
+		),
+		json.RawMessage(
+			`{"id":"opendesign-ctx-only","architecture":{"input_modalities":["text"]},"metadata":{"context_limit":1000000}}`,
+		),
+		json.RawMessage(
+			`{"id":"quirky","context_length":"128k","max_tokens":0,"architecture":"qwen2","capabilities":["vision"],"modalities":{"output":["image"]},"metadata":"bad","supports_vision":null}`,
 		),
 	}
 	got := collectModelInfos(raw, false)
@@ -304,6 +310,8 @@ func TestCollectModelInfosPrefersIDAndParsesMetadata(t *testing.T) {
 		{ID: "magpie-img", ContextWindow: 200_000, MaxTokens: 64_000, ImageEnabled: boolPtr(true)},
 		{ID: "magpie-text", ContextWindow: 131_072, ImageEnabled: boolPtr(false)},
 		{ID: "custom-qwen", ContextWindow: 32_768, MaxTokens: 8_192, ImageEnabled: boolPtr(true)},
+		{ID: "opendesign-flash", ContextWindow: 1_048_000, MaxTokens: 128_000, ImageEnabled: boolPtr(true)},
+		{ID: "opendesign-ctx-only", ContextWindow: 1_000_000, ImageEnabled: boolPtr(false)},
 		{ID: "quirky"},
 	}, got)
 
