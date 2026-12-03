@@ -83,10 +83,19 @@ m.registerTool({
 ```
 
 Command handlers get a `Context` for host interaction: `notify`, `setStatus`,
-`submit`, `sendUserMessage`, `confirm`, `confirmOpts`. While a command waits
-on `confirm`, the run loop keeps servicing the pipe: host results wake the
-waiter and work frames queue in a bounded inbox, then replay in order when
-the command returns (handlers stay serial).
+`progress`, `confirm` / `confirmOpts`, `select`, `input`, `submit`, and
+`sendUserMessage`. Dialogs return `ok: false` on cancellation or when running
+headless. Progress updates only wait for the frame to be written.
+
+```ts
+const choice = await ctx.select({ title: "Target", options: ["local", "staging"], default: 0 });
+if (!choice.ok) return;
+const token = await ctx.input({ title: `Token for ${choice.value}`, password: true });
+if (!token.ok) return;
+await ctx.progress({ key: "sync", label: "Syncing", current: 1, total: 3 });
+// Update the same key as work advances; clear it when finished.
+await ctx.progress({ key: "sync", done: true });
+```
 
 ### Models
 

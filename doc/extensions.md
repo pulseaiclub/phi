@@ -176,7 +176,7 @@ func main() {
 
 Requires `import "github.com/pulseaiclub/phi/ext/go/pxb"` for `SubscribeEvent` payloads.
 
-The extension UI surface is composed by the host and is available on `ext.Context.UI` and the Go/Rust SDK contexts:
+The host renders the same extension UI for the Go, Rust, and TypeScript SDKs:
 **toast** (`Notify`), keyed **status** (`SetStatus`), **progress** (`Progress`),
 **Confirm**, single-choice **Select**, and single-line **Input**. Modal calls wait for the host reply;
 progress and status updates are fire-and-forget. A headless host rejects modal requests.

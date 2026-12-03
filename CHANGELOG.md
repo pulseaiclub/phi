@@ -28,7 +28,7 @@ This project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.htm
   `AutoConfirm` and `Log` layers. `ext.NopUI` is the deny-by-default leaf; the
   kernel now guarantees a non-nil `ext.UI` for every handler context.
 - Extension handlers can now request a host-rendered choice list or text input,
-  with password masking, and publish keyed progress updates in both SDKs.
+  with password masking, and publish keyed progress updates in the Go, Rust, and TypeScript SDKs.
   Progress renders in the TUI footer; headless mode refuses modal UI requests.
 
 ### Fixed
