@@ -56,6 +56,23 @@ func TestSelectOverlayReturnsChoiceAndDefault(t *testing.T) {
 	require.False(t, o.Active())
 }
 
+func TestSelectOverlayDownMovesOneRow(t *testing.T) {
+	o := testOverlays(controller.NewActivityHandler())
+	reply := make(chan ext.SelectReply, 1)
+	o.Apply(controller.OverlayMsg{
+		Kind: controller.OverlayExtSelect, Options: []string{"Red", "Green", "Blue"}, SelectReply: reply,
+	})
+	for _, key := range []xui.KeyEvent{
+		{Code: xui.KeyDown, Press: true},
+		{Code: xui.KeyDown, Press: false},
+		{Code: xui.KeyEnter, Press: true},
+	} {
+		o.HandleKey(&components.EventContext{}, key)
+	}
+	require.Len(t, reply, 1)
+	require.Equal(t, ext.SelectReply{Index: 1, Value: "Green", OK: true}, <-reply)
+}
+
 func TestInputOverlayReturnsTextAndEscapeCancels(t *testing.T) {
 	for _, code := range []xui.KeyCode{xui.KeyEnter, xui.KeyEscape} {
 		activity := controller.NewActivityHandler()
