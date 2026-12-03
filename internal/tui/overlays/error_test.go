@@ -17,9 +17,12 @@ const testErrText = "request ended without sending any chunks"
 type recordingHooks struct {
 	replies *[]controller.ErrorReply
 	texts   *[]string
+	current string
 }
 
 func (*recordingHooks) FocusEditor() {}
+
+func (h *recordingHooks) ModelName() string { return h.current }
 
 func (h *recordingHooks) ResolveErrorReply(r controller.ErrorReply, text string) {
 	*h.replies = append(*h.replies, r)
@@ -28,16 +31,41 @@ func (h *recordingHooks) ResolveErrorReply(r controller.ErrorReply, text string)
 
 // errorOverlays builds overlays whose resolve hook records replies.
 func errorOverlays(replies *[]controller.ErrorReply, texts *[]string) *Overlays {
+	return errorOverlaysWithModels(replies, texts, nil, "")
+}
+
+func errorOverlaysWithModels(
+	replies *[]controller.ErrorReply,
+	texts *[]string,
+	models []string,
+	current string,
+) *Overlays {
 	return NewOverlays(
 		components.DefaultTheme(),
 		controller.NewActivityHandler(),
 		nil,
-		&recordingHooks{replies: replies, texts: texts},
+		&recordingHooks{replies: replies, texts: texts, current: current},
+		models,
 	)
 }
 
 func beginErrorAsk(o *Overlays) {
 	o.beginErrorAsk(controller.OverlayMsg{Kind: controller.OverlayErrorAsk, ErrorText: testErrText})
+}
+
+func openModelPicker(
+	t *testing.T,
+	replies *[]controller.ErrorReply,
+	texts *[]string,
+	models []string,
+) (*Overlays, *components.EventContext) {
+	t.Helper()
+	o := errorOverlaysWithModels(replies, texts, models, "primary")
+	ctx := &components.EventContext{}
+	beginErrorAsk(o)
+	o.HandleKey(ctx, pressRune('m'))
+	require.NotNil(t, o.modelPick)
+	return o, ctx
 }
 
 func pressRune(r rune) xui.KeyEvent {
@@ -150,5 +178,137 @@ func TestErrorAskReplacesOtherModals(t *testing.T) {
 		// ext confirm resolved as dismissed
 	default:
 		require.Fail(t, "replaced ext confirm should resolve")
+	}
+}
+
+func TestErrorAskSingleModelKeepsThreeOptions(t *testing.T) {
+	var replies []controller.ErrorReply
+	var texts []string
+	o := errorOverlaysWithModels(&replies, &texts, []string{"only"}, "only")
+	beginErrorAsk(o)
+	require.Len(t, o.err.Options, 3, "no switch row without an alternative model")
+
+	surf, overlay := o.DrawBottom(components.DrawContext{Max: components.Size{Width: 60, Height: 12}}, 60, 12)
+	require.True(t, overlay)
+	require.NotContains(t, components.SurfaceText(surf), "Switch model")
+
+	ctx := &components.EventContext{}
+	o.HandleKey(ctx, pressRune('m'))
+	require.Nil(t, o.modelPick, "m must be inert with one model")
+	require.Empty(t, replies)
+	o.HandleKey(ctx, pressRune('r'))
+	require.Equal(t, []controller.ErrorReply{{Retry: true}}, replies)
+}
+
+func TestErrorAskHotkeysWithMultipleModels(t *testing.T) {
+	tests := []struct {
+		name string
+		key  xui.KeyEvent
+		want controller.ErrorReply
+	}{
+		{"r retries", pressRune('r'), controller.ErrorReply{Retry: true}},
+		{"c copies", pressRune('c'), controller.ErrorReply{Copy: true}},
+		{"y copies", pressRune('y'), controller.ErrorReply{Copy: true}},
+		{"d dismisses", pressRune('d'), controller.ErrorReply{}},
+		{"n dismisses", pressRune('n'), controller.ErrorReply{}},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			var replies []controller.ErrorReply
+			var texts []string
+			o := errorOverlaysWithModels(&replies, &texts, []string{"primary", "secondary"}, "primary")
+			beginErrorAsk(o)
+			o.HandleKey(&components.EventContext{}, tt.key)
+			require.Equal(t, tt.want, replies[0])
+			require.Nil(t, o.modelPick)
+		})
+	}
+}
+
+func TestModelPickerOpensAndEscReturnsToError(t *testing.T) {
+	var replies []controller.ErrorReply
+	var texts []string
+	hooks := &recordingHooks{replies: &replies, texts: &texts, current: "primary"}
+	o := NewOverlays(
+		components.DefaultTheme(),
+		controller.NewActivityHandler(),
+		nil,
+		hooks,
+		[]string{"primary", "secondary"},
+	)
+	ctx := &components.EventContext{}
+	beginErrorAsk(o)
+	o.HandleKey(ctx, pressRune('m'))
+	require.NotNil(t, o.modelPick)
+	require.NotNil(t, o.err, "the error dialog waits behind the picker")
+	require.True(t, o.Active())
+	require.True(t, o.BlocksSessionSwitch())
+	h, overlay := o.PreferredBottomHeight(60, 0)
+	require.True(t, overlay)
+	require.GreaterOrEqual(t, h, 8)
+
+	drawText := func() string {
+		surf, ok := o.DrawBottom(components.DrawContext{Max: components.Size{Width: 60, Height: 12}}, 60, 12)
+		require.True(t, ok)
+		return components.SurfaceText(surf)
+	}
+	text := drawText()
+	require.Contains(t, text, "Select model")
+	require.Contains(t, text, "primary (current)")
+	require.Contains(t, text, "secondary")
+	require.Contains(t, text, "(1/2)")
+
+	o.HandleKey(ctx, xui.KeyEvent{Press: true, Code: xui.KeyEscape})
+	require.Nil(t, o.modelPick)
+	require.NotNil(t, o.err)
+	require.Empty(t, replies, "browsing back must not resolve the error")
+
+	// Reopening after a session model change updates the "(current)" marker.
+	hooks.current = "secondary"
+	o.HandleKey(ctx, pressRune('m'))
+	text = drawText()
+	require.Contains(t, text, "secondary (current)")
+	require.NotContains(t, text, "primary (current)")
+}
+
+func TestModelPickerEnterResolvesSwitchReply(t *testing.T) {
+	var replies []controller.ErrorReply
+	var texts []string
+	o, ctx := openModelPicker(t, &replies, &texts, []string{"primary", "secondary"})
+	o.HandleKey(ctx, xui.KeyEvent{Press: true, Code: xui.KeyDown})
+
+	surf, overlay := o.DrawBottom(components.DrawContext{Max: components.Size{Width: 60, Height: 12}}, 60, 12)
+	require.True(t, overlay)
+	require.Contains(t, components.SurfaceText(surf), "(2/2)")
+
+	o.HandleKey(ctx, xui.KeyEvent{Press: true, Code: xui.KeyEnter})
+	require.Nil(t, o.modelPick)
+	require.Nil(t, o.err)
+	require.Equal(t, []controller.ErrorReply{{Retry: true, Model: "secondary"}}, replies)
+	require.Equal(t, testErrText, texts[0])
+}
+
+func TestModelPickerClearsWithErrorDialog(t *testing.T) {
+	tests := []struct {
+		name  string
+		clear func(*Overlays)
+	}{
+		{"dismiss", func(o *Overlays) {
+			o.Apply(controller.OverlayMsg{Kind: controller.OverlayErrorDismiss})
+		}},
+		{"cancel", func(o *Overlays) { o.Cancel() }},
+		{"loop start", func(o *Overlays) { o.ResolveError(controller.ErrorReply{}) }},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			var replies []controller.ErrorReply
+			var texts []string
+			o, _ := openModelPicker(t, &replies, &texts, []string{"primary", "secondary"})
+
+			tt.clear(o)
+			require.Nil(t, o.modelPick)
+			require.Nil(t, o.err)
+			require.False(t, o.Active())
+		})
 	}
 }

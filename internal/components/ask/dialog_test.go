@@ -1,6 +1,7 @@
 package ask
 
 import (
+	"fmt"
 	"strings"
 	"testing"
 
@@ -146,6 +147,65 @@ func TestDialogHeightAccountsForWrapping(t *testing.T) {
 		require.Contains(t, plain, opt.Label)
 	}
 	require.Contains(t, plain, "dismiss", "hint line must survive")
+}
+
+func TestDialogHotkeysRenderAligned(t *testing.T) {
+	d := &Dialog{
+		Title: "Error",
+		Hint:  chrome.AskHint("↑↓ move", "select", "dismiss"),
+		Options: []Option{
+			{Label: "Retry", Keys: "r"},
+			{Label: "Switch model & retry", Keys: "m"},
+			{Label: "Copy to Clipboard", Keys: "cy"},
+			{Label: "Dismiss", Keys: "dn"},
+		},
+	}
+	surf := d.Draw(components.DefaultTheme(), components.DefaultTheme().Destructive, 60, 10, 0)
+	plain := components.SurfaceText(surf)
+	colOf := func(label, hint string) int {
+		for line := range strings.SplitSeq(plain, "\n") {
+			if strings.Contains(line, label) {
+				idx := strings.LastIndex(line, hint)
+				require.NotEqual(t, -1, idx, "row %q must display hotkey %q", label, hint)
+				return xui.StringWidth(line[:idx], 0)
+			}
+		}
+		require.FailNowf(t, "missing row", "row %q not found", label)
+		return -1
+	}
+	colR := colOf("Retry", " r")
+	require.Equal(t, colR, colOf("Switch model & retry", " m"))
+	require.Equal(t, colR, colOf("Copy to Clipboard", " c/y"))
+	require.Equal(t, colR, colOf("Dismiss", " d/n"))
+}
+
+func TestDialogCountTracksSelection(t *testing.T) {
+	d := testDialog()
+	d.ShowCount = true
+	require.Contains(t, bodyText(d, 60, 9), "(1/3)")
+	_, _ = d.HandleKey(pressCode(xui.KeyDown))
+	require.Contains(t, bodyText(d, 60, 9), "(2/3)")
+	require.GreaterOrEqual(t, d.PreferredHeight(60, 0), 8)
+}
+
+func TestDialogScrollKeepsTitleAndCountHint(t *testing.T) {
+	opts := make([]Option, 20)
+	for i := range opts {
+		opts[i] = Option{Label: fmt.Sprintf("model-%02d", i+1)}
+	}
+	d := &Dialog{
+		Title:     "Select model",
+		Hint:      chrome.AskHint("↑↓ move", "select", "back"),
+		Options:   opts,
+		ShowCount: true,
+		selected:  14,
+	}
+	surf := d.Draw(components.DefaultTheme(), chrome.DecisionPrimary(components.DefaultTheme()), 60, 10, 0)
+	plain := components.SurfaceText(surf)
+	require.Contains(t, plain, "Select model", "scrolled picker must keep its title")
+	require.Contains(t, plain, "model-15", "selected option must stay in the viewport")
+	require.Contains(t, plain, "(15/20)", "scrolled picker must keep its count counter")
+	require.Contains(t, plain, "Esc back", "scrolled picker must keep its footer hint")
 }
 
 func TestDialogConstrainedHeightsKeepActions(t *testing.T) {

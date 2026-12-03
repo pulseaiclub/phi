@@ -8,6 +8,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"github.com/pulseaiclub/phi/internal/components"
 	"github.com/pulseaiclub/phi/internal/components/chrome"
 	"github.com/pulseaiclub/phi/internal/components/palette"
 	"github.com/pulseaiclub/phi/internal/project"
@@ -120,6 +121,93 @@ func TestSettingsPaletteMarksCurrentValues(t *testing.T) {
 	explore := agents.Submenu[2].Submenu[0]
 	require.NotEmpty(t, explore.Submenu)
 	assert.Equal(t, chrome.CurrentMarker(true)+"(inherit parent)", explore.Submenu[0].Verb)
+}
+
+// The startup theme comes from config.yaml and is what the palette marks; Ctrl+S
+// on a theme row writes the pick back as the new startup theme.
+func TestThemePaletteStartsFromConfigAndSaves(t *testing.T) {
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	t.Setenv("USERPROFILE", home)
+	t.Setenv("PHI_MODEL", "")
+	t.Setenv("PHI_API_KEY", "")
+	t.Setenv("PHI_BASE_URL", "")
+
+	confDir := filepath.Join(home, ".phi")
+	require.NoError(t, os.MkdirAll(confDir, 0o755))
+	path := filepath.Join(confDir, "config.yaml")
+	cfg := "theme: sakura\nmodels:\n  - name: m\n    api_key: k\n"
+	require.NoError(t, os.WriteFile(path, []byte(cfg), 0o600))
+
+	proj, err := project.Discover(t.TempDir())
+	require.NoError(t, err)
+	bus := controller.NewBus(nil)
+	ctrl, err := controller.NewController(bus, proj)
+	require.NoError(t, err)
+	t.Cleanup(ctrl.Close)
+	assert.Equal(t, "Pink", proj.Config().ThemeName)
+
+	// NewEditor derives the picker's seed from the Theme value it was given.
+	themeName, ok := components.ThemeNameOf(proj.Config().Theme())
+	require.True(t, ok)
+	b := NewBuiltinRegistry(
+		NewCommandRegistry(),
+		NewContext(bus, nil),
+		bus,
+		ctrl,
+		&stubBuiltinComposer{},
+		nil,
+		"",
+		nil,
+		nil,
+		themeName,
+		nil,
+		nil,
+	)
+	themeCmd := themePaletteByID(t, b)
+	require.Len(t, themeCmd.Submenu, len(components.ThemeNames()))
+	assert.Equal(t, chrome.CurrentMarker(false)+"Dark (builtin)", themeCmd.Submenu[0].Verb)
+	assert.Equal(t, chrome.CurrentMarker(true)+"Pink (builtin)", themeCmd.Submenu[2].Verb)
+
+	require.True(t, themeCmd.Submenu[1].OnSave())
+	data, err := os.ReadFile(path)
+	require.NoError(t, err)
+	assert.Contains(t, string(data), "theme: Darcula\n")
+	assert.Contains(t, string(data), "name: m", "saving a theme keeps the models")
+	// Saving also switches this session: the editor gets the ThemeMsg, the user
+	// gets the confirmation.
+	var applied, confirmed string
+	for _, m := range bus.Drain() {
+		switch m := m.(type) {
+		case controller.ThemeMsg:
+			applied = m.Name
+		case controller.ToastMsg:
+			confirmed = m.Message
+		}
+	}
+	assert.Equal(t, "Darcula", applied)
+	assert.Equal(t, "Default theme: Darcula", confirmed)
+	// The palette now marks the saved theme as the current one.
+	assert.Equal(t, chrome.CurrentMarker(true)+"Darcula (builtin)", themePaletteByID(t, b).Submenu[1].Verb)
+
+	// A write the file cannot accept is refused and reported, not swallowed:
+	// a directory squatting on the backup path makes the backup step fail.
+	require.NoError(t, os.Remove(path+".bak"))
+	require.NoError(t, os.Mkdir(path+".bak", 0o700))
+	require.False(t, themeCmd.Submenu[3].OnSave())
+	assert.Contains(t, drainToast(t, bus), "backup config")
+}
+
+// themePaletteByID builds the registry's palette and returns the theme entry.
+func themePaletteByID(t *testing.T, b *Builtin) palette.PaletteCommand {
+	t.Helper()
+	for _, c := range b.Registry.BuildPalette(nil) {
+		if c.ID == "settings-theme" {
+			return c
+		}
+	}
+	t.Fatalf("no settings-theme palette command")
+	return palette.PaletteCommand{}
 }
 
 // A configured model named "inherit" must not share the synthetic row's ID:

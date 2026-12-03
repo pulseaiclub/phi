@@ -73,7 +73,7 @@ func TestBuildRowsCoverEverySection(t *testing.T) {
 			sections = append(sections, r.title)
 		}
 	}
-	assert.Equal(t, []string{"Models", "Skills", "Sub-agents"}, sections)
+	assert.Equal(t, []string{"Models", "Skills", "Sub-agents", "Appearance"}, sections)
 
 	// Every row key must be addressable, and the first model's default badge
 	// must follow the document.
@@ -476,6 +476,83 @@ func TestCycleChoiceAndTriState(t *testing.T) {
 	assert.False(t, *doc.Models[0].ImageEnabled)
 	press(e, xui.KeyRight, 0)
 	assert.Nil(t, doc.Models[0].ImageEnabled, "the third step must return to auto (absent)")
+}
+
+// The theme row is a choice over the built-in palettes with "default" as the
+// absent-key state; what it saves is what the loader reads back.
+func TestThemeChoiceCyclesAndSaves(t *testing.T) {
+	home := t.TempDir()
+	dir := filepath.Join(home, ".phi")
+	require.NoError(t, os.MkdirAll(dir, 0o755))
+	path := filepath.Join(dir, "config.yaml")
+	require.NoError(
+		t,
+		os.WriteFile(path, []byte("theme: sakura\nmodels:\n  - name: model-a\n    api_key: key-a\n"), 0o600),
+	)
+	doc, err := project.ReadConfigDoc(path)
+	require.NoError(t, err)
+	e := New(doc, path, "/skills", components.DarkTheme(), nil, nil)
+
+	focus(t, e, keyTheme)
+	r, _ := e.focused()
+	assert.Equal(t, kindChoice, r.field)
+	assert.Equal(t, "Pink", r.display, "an alias shows as its canonical name")
+	assert.Len(t, r.options, len(components.ThemeNames())+1)
+
+	press(e, xui.KeyRight, 0)
+	assert.Equal(t, "Terminal", doc.Theme)
+	assert.Equal(t, components.TerminalTheme(), e.theme)
+	press(e, xui.KeyLeft, 0)
+	press(e, xui.KeyLeft, 0)
+	assert.Equal(t, "Darcula", doc.Theme)
+	press(e, xui.KeyLeft, 0)
+	assert.Equal(t, "Dark", doc.Theme)
+	press(e, xui.KeyLeft, 0)
+	assert.Empty(t, doc.Theme, "the step before Dark is the absent key")
+	r, _ = e.focused()
+	assert.Equal(t, "default", r.display)
+	assert.Equal(t, styleMuted, r.style)
+	press(e, xui.KeyLeft, 0)
+	assert.Equal(t, "Terminal", doc.Theme, "cycling wraps")
+
+	// An unknown name is refused before it reaches the file, "" keeps the key
+	// absent, and the picker commits the canonical spelling.
+	require.Error(t, e.apply(keyTheme, "neon"))
+	assert.Equal(t, "Terminal", doc.Theme, "a refused value leaves the document alone")
+	require.NoError(t, e.apply(keyTheme, ""))
+	assert.Empty(t, doc.Theme)
+	e.commit(keyTheme, "Pink")
+	assert.Equal(t, "Pink", doc.Theme)
+	assert.Equal(t, components.PinkTheme(), e.theme, "the form previews the chosen palette")
+	require.NoError(t, doc.Validate())
+	e.save()
+	assert.Equal(t, statusSuccess, e.statusKind, e.status)
+
+	saved, err := project.ReadConfigDoc(path)
+	require.NoError(t, err)
+	assert.Equal(t, "Pink", saved.Theme)
+	assert.Equal(t, "model-a", saved.Models[0].Name, "saving the theme keeps the models")
+	data, err := os.ReadFile(path)
+	require.NoError(t, err)
+	assert.Contains(t, string(data), "theme: Pink\n")
+
+	// The written file loads back as the palette the TUI starts in.
+	t.Setenv("HOME", home)
+	t.Setenv("USERPROFILE", home)
+	p, err := project.Discover("")
+	require.NoError(t, err)
+	require.NoError(t, p.LoadConfig())
+	assert.Equal(t, components.PinkTheme(), p.Config().Theme())
+}
+
+func TestSaveRefusesUnknownTheme(t *testing.T) {
+	doc := sampleDoc()
+	doc.Theme = "neon"
+	e := newTestEditor(t, doc)
+
+	press(e, xui.KeyRune, 's')
+	assert.Equal(t, statusError, e.statusKind)
+	assert.Contains(t, e.status, `unknown theme "neon"`)
 }
 
 func TestDefaultModelIsExclusive(t *testing.T) {

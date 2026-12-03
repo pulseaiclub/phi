@@ -29,7 +29,9 @@ const (
 	shutdownWait     = 2 * time.Second
 )
 
-// Proc is one extension subprocess speaking PXB over stdin/stdout.
+// Proc is one extension subprocess speaking PXB over stdin/stdout: the
+// default Transport. Nothing in the kernel names this type — only the PXB
+// default in TransportSet and the tests do.
 type Proc struct {
 	Manifest loader.Manifest
 	Dir      string
@@ -63,28 +65,13 @@ type Proc struct {
 	sink atomic.Pointer[HostSink]
 }
 
-// HostSink receives frames the extension sends on its own initiative instead of
-// as an RPC reply: notifications and host requests (confirm, send_user_message).
-// Without a sink those frames are dropped.
-type HostSink interface {
-	Notify(pxb.NotifyMsg)
-	HostRequest(id uint32, hasID bool, req pxb.HostRequest)
-}
-
-// SetHostSink installs the sink for spontaneous frames: notifications and host
-// requests (confirm, send_user_message). Without a sink those frames are dropped.
+// SetHostSink implements Transport.
 func (p *Proc) SetHostSink(sink HostSink) {
-	if p == nil {
-		return
-	}
 	p.sink.Store(&sink)
 }
 
 // hostSink returns the installed sink, if any.
 func (p *Proc) hostSink() (HostSink, bool) {
-	if p == nil {
-		return nil, false
-	}
 	sink := p.sink.Load()
 	if sink == nil || *sink == nil {
 		return nil, false
@@ -580,7 +567,7 @@ func (p *Proc) rpcWait(
 	want uint16,
 	override time.Duration,
 ) (pxb.Frame, error) {
-	if p == nil || p.closed.Load() {
+	if p.closed.Load() {
 		return pxb.Frame{}, errors.New("extension: process closed")
 	}
 	if err := ctx.Err(); err != nil {
@@ -729,7 +716,7 @@ func (p *Proc) Intercept(ctx context.Context, req pxb.InterceptReq) (pxb.Interce
 
 // Emit sends a fire-and-forget event when subscribed.
 func (p *Proc) Emit(ev pxb.EventNotify) {
-	if p == nil || p.closed.Load() {
+	if p.closed.Load() {
 		return
 	}
 	if _, ok := p.events[ev.Event]; !ok {
@@ -743,7 +730,7 @@ func (p *Proc) Emit(ev pxb.EventNotify) {
 
 // PushSessionMeta sends cwd/session identity to the child.
 func (p *Proc) PushSessionMeta(sessionID, cwd string) {
-	if p == nil || p.closed.Load() {
+	if p.closed.Load() {
 		return
 	}
 	body := pxb.EncodeSessionMeta(pxb.SessionMeta{SessionID: sessionID, Cwd: cwd})
@@ -754,7 +741,7 @@ func (p *Proc) PushSessionMeta(sessionID, cwd string) {
 
 // ReplyHost sends a HostResult for a prior HostRequest.
 func (p *Proc) ReplyHost(id uint32, res pxb.HostResult) {
-	if p == nil || p.closed.Load() {
+	if p.closed.Load() {
 		return
 	}
 	if err := p.write(
@@ -770,7 +757,7 @@ func (p *Proc) ReplyHost(id uint32, res pxb.HostResult) {
 
 // PushEvent sends a lifecycle event regardless of Subscribe (pane actions, …).
 func (p *Proc) PushEvent(ev pxb.EventNotify) {
-	if p == nil || p.closed.Load() {
+	if p.closed.Load() {
 		return
 	}
 	body := pxb.EncodeEventNotify(ev)
@@ -779,9 +766,15 @@ func (p *Proc) PushEvent(ev pxb.EventNotify) {
 	}
 }
 
-// WantsIntercept reports subscription.
+// WantsIntercept implements Transport.
 func (p *Proc) WantsIntercept(code uint16) bool {
 	_, ok := p.intercept[code]
+	return ok
+}
+
+// WantsEvent implements Transport.
+func (p *Proc) WantsEvent(code uint16) bool {
+	_, ok := p.events[code]
 	return ok
 }
 
@@ -872,14 +865,11 @@ func (p *Proc) Close() error {
 // registration data but can no longer serve RPCs, so callers use this to avoid
 // advertising a healthy extension that is actually gone.
 func (p *Proc) Closed() bool {
-	return p == nil || p.closed.Load()
+	return p.closed.Load()
 }
 
 // Tools returns tools registered during handshake (copy).
 func (p *Proc) Tools() []pxb.RegisterTool {
-	if p == nil {
-		return nil
-	}
 	out := make([]pxb.RegisterTool, len(p.tools))
 	copy(out, p.tools)
 	return out
@@ -887,9 +877,6 @@ func (p *Proc) Tools() []pxb.RegisterTool {
 
 // Commands returns slash commands registered during handshake (copy).
 func (p *Proc) Commands() []pxb.RegisterCommand {
-	if p == nil {
-		return nil
-	}
 	out := make([]pxb.RegisterCommand, len(p.cmds))
 	copy(out, p.cmds)
 	return out
@@ -897,9 +884,6 @@ func (p *Proc) Commands() []pxb.RegisterCommand {
 
 // Models returns models registered during handshake (copy).
 func (p *Proc) Models() []pxb.RegisterModel {
-	if p == nil {
-		return nil
-	}
 	out := make([]pxb.RegisterModel, len(p.models))
 	copy(out, p.models)
 	return out
@@ -907,188 +891,10 @@ func (p *Proc) Models() []pxb.RegisterModel {
 
 // HasCommand reports whether the extension registered a command with this name.
 func (p *Proc) HasCommand(name string) bool {
-	if p == nil {
-		return false
-	}
 	for _, c := range p.cmds {
 		if c.Name == name {
 			return true
 		}
 	}
 	return false
-}
-
-// BuildAPI installs shim handlers onto api from this process's registrations.
-func (p *Proc) BuildAPI(api *ext.API) {
-	if p == nil || api == nil {
-		return
-	}
-	for _, t := range p.tools {
-		name := t.Name
-		var params map[string]any
-		if len(t.SchemaJSON) > 0 {
-			_ = json.Unmarshal(t.SchemaJSON, &params)
-		}
-		var detailFn func(json.RawMessage) string
-		if t.HasDetail {
-			detailFn = func(args json.RawMessage) string {
-				d, err := p.CallToolDetail(context.Background(), name, args)
-				if err != nil {
-					return ""
-				}
-				return d
-			}
-		}
-		api.RegisterTool(ext.Tool{
-			Name:           name,
-			Description:    t.Description,
-			Parameters:     params,
-			DetailFromArgs: detailFn,
-			Readable:       t.Readable,
-			Execute: func(ctx context.Context, args json.RawMessage) (ext.ToolResult, error) {
-				return p.CallTool(ctx, name, args)
-			},
-		})
-	}
-	for _, c := range p.cmds {
-		name := c.Name
-		api.RegisterCommand(name, ext.Command{
-			Description: c.Description,
-			NeedsArgs:   c.NeedsArgs,
-			Handler: func(args string, _ *ext.Context) error {
-				resp, err := p.CallCommand(context.Background(), name, args)
-				if err != nil {
-					return err
-				}
-				if !resp.OK {
-					if resp.Error != "" {
-						return errors.New(resp.Error)
-					}
-					return fmt.Errorf("extension command %q failed", name)
-				}
-				return nil
-			},
-		})
-	}
-	p.registerInterceptShims(api)
-	p.registerEventShims(api)
-}
-
-// registerInterceptShims forwards subscribed events through the child's intercept hook.
-func (p *Proc) registerInterceptShims(api *ext.API) {
-	on := func(code uint16, event string, handler any) {
-		if p.WantsIntercept(code) {
-			api.On(event, handler)
-		}
-	}
-	on(pxb.EvToolCall, ext.EventToolCall, func(ev ext.ToolCallEvent, _ *ext.Context) *ext.ToolCallResult {
-		resp, err := p.Intercept(context.Background(), pxb.InterceptReq{
-			Event: pxb.EvToolCall, ToolName: ev.ToolName, ToolCallID: ev.ToolCallID, Input: ev.Input,
-		})
-		if err != nil {
-			debuglog.Logf("extension %q: tool_call intercept: %v", p.Manifest.Name, err)
-			return nil
-		}
-		return &ext.ToolCallResult{Block: resp.Block, Reason: resp.Reason, Input: resp.Input, Context: resp.Context}
-	})
-	on(pxb.EvToolResult, ext.EventToolResult, func(ev ext.ToolResultEvent, _ *ext.Context) *ext.ToolResultResult {
-		resp, err := p.Intercept(context.Background(), pxb.InterceptReq{
-			Event: pxb.EvToolResult, ToolName: ev.ToolName, ToolCallID: ev.ToolCallID,
-			Input: ev.Input, Content: ev.Content, IsError: ev.IsError, ErrText: ev.Err,
-		})
-		if err != nil {
-			debuglog.Logf("extension %q: tool_result intercept: %v", p.Manifest.Name, err)
-			return nil
-		}
-		return &ext.ToolResultResult{
-			Content: resp.Content,
-			Context: resp.Context,
-			Stop:    resp.Stop,
-			Reason:  resp.Reason,
-		}
-	})
-	on(pxb.EvSessionBeforeSwitch, ext.EventSessionBeforeSwitch,
-		func(ev ext.SessionBeforeSwitchEvent, _ *ext.Context) *ext.SessionBeforeSwitchResult {
-			resp, err := p.Intercept(context.Background(), pxb.InterceptReq{
-				Event: pxb.EvSessionBeforeSwitch, Reason: ev.Reason, TargetID: ev.TargetSessionID,
-			})
-			if err != nil {
-				return nil
-			}
-			return &ext.SessionBeforeSwitchResult{Cancel: resp.Cancel, Reason: resp.Reason, Toast: resp.Toast}
-		})
-	on(pxb.EvBeforeAgentStart, ext.EventBeforeAgentStart,
-		func(ev ext.BeforeAgentStartEvent, _ *ext.Context) *ext.BeforeAgentStartResult {
-			resp, err := p.Intercept(context.Background(), pxb.InterceptReq{
-				Event: pxb.EvBeforeAgentStart, Prompt: ev.Prompt,
-			})
-			if err != nil {
-				return nil
-			}
-			return &ext.BeforeAgentStartResult{
-				Prompt:             resp.Prompt,
-				SystemPromptAppend: resp.SystemPromptAppend,
-			}
-		})
-	on(pxb.EvUserInput, ext.EventUserInput, func(ev ext.UserInputEvent, _ *ext.Context) *ext.UserInputResult {
-		resp, err := p.Intercept(context.Background(), pxb.InterceptReq{
-			Event: pxb.EvUserInput, Prompt: ev.Text,
-		})
-		if err != nil {
-			return nil
-		}
-		return &ext.UserInputResult{Handled: resp.Handled, Text: resp.Prompt, Reason: resp.Reason}
-	})
-}
-
-// registerEventShims forwards fire-and-forget lifecycle events to the child.
-func (p *Proc) registerEventShims(api *ext.API) {
-	on := func(code uint16, event string, handler any) {
-		if _, ok := p.events[code]; ok {
-			api.On(event, handler)
-		}
-	}
-	on(pxb.EvSessionStart, ext.EventSessionStart, func(ev ext.SessionStartEvent, _ *ext.Context) {
-		p.Emit(pxb.EventNotify{Event: pxb.EvSessionStart, Reason: ev.Reason, PreviousSessionID: ev.PreviousSessionID})
-	})
-	on(pxb.EvSessionShutdown, ext.EventSessionShutdown, func(ev ext.SessionShutdownEvent, _ *ext.Context) {
-		p.Emit(pxb.EventNotify{
-			Event:           pxb.EvSessionShutdown,
-			Reason:          ev.Reason,
-			TargetSessionID: ev.TargetSessionID,
-		})
-	})
-	on(pxb.EvSessionCompact, ext.EventSessionCompact, func(ev ext.SessionCompactEvent, _ *ext.Context) {
-		p.Emit(pxb.EventNotify{Event: pxb.EvSessionCompact, Reason: ev.Reason})
-	})
-	on(pxb.EvAgentStart, ext.EventAgentStart, func(ext.AgentStartEvent, *ext.Context) {
-		p.Emit(pxb.EventNotify{Event: pxb.EvAgentStart})
-	})
-	on(pxb.EvAgentEnd, ext.EventAgentEnd, func(ext.AgentEndEvent, *ext.Context) {
-		p.Emit(pxb.EventNotify{Event: pxb.EvAgentEnd})
-	})
-	on(pxb.EvTurnStart, ext.EventTurnStart, func(ev ext.TurnStartEvent, _ *ext.Context) {
-		//nolint:gosec // G115: turn index is a small session counter
-		p.Emit(pxb.EventNotify{Event: pxb.EvTurnStart, TurnIndex: uint32(ev.TurnIndex)})
-	})
-	on(pxb.EvTurnEnd, ext.EventTurnEnd, func(ev ext.TurnEndEvent, _ *ext.Context) {
-		//nolint:gosec // G115: turn index is a small session counter
-		p.Emit(pxb.EventNotify{Event: pxb.EvTurnEnd, TurnIndex: uint32(ev.TurnIndex)})
-	})
-	on(pxb.EvToolExecStart, ext.EventToolExecutionStart, func(ev ext.ToolExecutionStartEvent, _ *ext.Context) {
-		p.Emit(pxb.EventNotify{
-			Event:      pxb.EvToolExecStart,
-			ToolName:   ev.ToolName,
-			ToolCallID: ev.ToolCallID,
-			Input:      ev.Args,
-		})
-	})
-	on(pxb.EvToolExecEnd, ext.EventToolExecutionEnd, func(ev ext.ToolExecutionEndEvent, _ *ext.Context) {
-		p.Emit(pxb.EventNotify{
-			Event:      pxb.EvToolExecEnd,
-			ToolName:   ev.ToolName,
-			ToolCallID: ev.ToolCallID,
-			IsError:    ev.IsError,
-		})
-	})
 }

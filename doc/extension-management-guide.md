@@ -96,6 +96,7 @@ binary `exec` points at.
 | `name` | Extension name; defaults to the directory name |
 | `exec` | Required. Path to the binary, relative to this directory or absolute |
 | `args` | Optional argv for `exec` |
+| `transport` | Carrier the host uses to talk to the extension; empty or `pxb` is the subprocess above. Any other name must be registered by the host (`core.TransportSet`), otherwise the entry fails to load |
 | `version` | Optional, informational |
 | `description` | Optional, informational |
 | `enabled` | Default `true`; `false` means the entry is not discovered at all |

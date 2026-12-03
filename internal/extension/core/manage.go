@@ -135,5 +135,5 @@ func (r *Runner) ListExtensions() map[string]FiberState {
 func (r *Runner) startEnv() StartEnv {
 	r.mu.RLock()
 	defer r.mu.RUnlock()
-	return StartEnv{LogDir: r.logDir, Cwd: r.cwd, SessionID: r.session}
+	return StartEnv{LogDir: r.logDir, Cwd: r.cwd, SessionID: r.session, Transports: r.transports}
 }

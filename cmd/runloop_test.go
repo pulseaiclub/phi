@@ -34,13 +34,15 @@ func TestRunLoopTimeoutCancelsLLMRequest(t *testing.T) {
 
 	sess, err := agent.NewSession(agent.WithCwd(t.TempDir()))
 	require.NoError(t, err)
-	engine, err := (agent.EngineConfig{}).NewEngine(
+	engine, err := (agent.Runtime{}).NewEngine(
 		domain.ModelConfig{
 			Name:    "fake",
 			BaseURL: server.URL,
 			APIKey:  "test",
 		},
 		sess,
+		nil,
+		nil,
 	)
 	require.NoError(t, err)
 
@@ -188,8 +190,8 @@ func TestSelectedBuiltinToolsStillAppendExternalTools(t *testing.T) {
 
 	sess, err := agent.NewSession(agent.WithCwd(t.TempDir()))
 	require.NoError(t, err)
-	cfg := agent.EngineConfig{Tools: selected, MCP: pool, Jobs: jobs}
-	names := toolNames(cfg.CoreTools(sess))
+	rt := agent.Runtime{MCP: pool, Jobs: jobs}
+	names := toolNames(rt.CoreTools(sess, selected))
 	assert.Contains(t, names, "read")
 	assert.NotContains(t, names, "bash")
 	assert.Contains(t, names, "agent_spawn")

@@ -15,7 +15,8 @@
 <p align="center">
   <a href="README.md">English</a> |
   <a href="README.zh-CN.md">简体中文</a> |
-  <a href="README.tr.md">Türkçe</a>
+  <a href="README.tr.md">Türkçe</a> |
+  <a href="README.ru.md">Русский</a>
 </p>
 
 - 15 MB · ~31 ms · alt ajanlar · çapalı esnek düzenlemeler · aşamalı MCP · PXB uzantıları · yerel diff inceleme ve kod seçimi · OpenAI / Anthropic / Gemini
@@ -187,6 +188,7 @@ models:
     think_level: high       # isteğe bağlı: off | minimal | low | medium | high | …
 
 skill_path: ~/.phi/skills # SKILL.md dosyalarının yüklendiği yer; "~/…" genişletilir
+theme: dark               # yerleşik TUI teması: dark (varsayılan) | darcula | pink | terminal
 
 agents:
   enabled: true           # varsayılan; agent_* alt ajan araçlarını devre dışı bırakmak için false yapın
@@ -253,7 +255,7 @@ Düzenleyici şunları destekler:
 | `Shift+Enter`  | İsteme yeni satır ekle          |
 | `Ctrl+Shift+C` | Seçili döküm metnini kopyala    |
 
-Temalar: `Dark` (varsayılan), `Darcula`, `Pink` ve `Terminal`; paletten settings → theme altından değiştirilebilir.
+Temalar: `Dark` (varsayılan), `Darcula`, `Pink` ve `Terminal`; paletten settings → theme altından değiştirilebilir. Başlangıç teması `~/.phi/config.yaml` içindeki `theme:` anahtarıyla (`phi config` içindeki Appearance bölümü) seçilir; tema listesinde Ctrl+S ve ardından Y/Enter, vurgulanan temayı başlangıç teması olarak kaydeder.
 
 ## Diff inceleme
 

@@ -32,6 +32,8 @@ type HostConfig struct {
 	BaseTools []tooldef.Tool
 	OnChange  func()
 	OnPrompt  func(runner *Runner, sessionID, text string)
+	// Transports selects the carrier per manifest; nil serves PXB only.
+	Transports TransportSet
 }
 
 // NewRunnerWithHost returns a runner with its initial host state installed.
@@ -43,15 +45,16 @@ func NewRunnerWithHost(logDir string, cfg HostConfig) *Runner {
 		host.UI = ext.NopUI{}
 	}
 	r := &Runner{
-		fibers:    make(map[string]*Fiber),
-		logDir:    logDir,
-		ui:        host.UI,
-		cwd:       host.Cwd,
-		session:   host.SessionID,
-		hasUI:     host.HasUI,
-		baseTools: append([]tooldef.Tool(nil), cfg.BaseTools...),
-		onPrompt:  cfg.OnPrompt,
-		onChange:  cfg.OnChange,
+		fibers:     make(map[string]*Fiber),
+		logDir:     logDir,
+		ui:         host.UI,
+		cwd:        host.Cwd,
+		session:    host.SessionID,
+		hasUI:      host.HasUI,
+		baseTools:  append([]tooldef.Tool(nil), cfg.BaseTools...),
+		onPrompt:   cfg.OnPrompt,
+		onChange:   cfg.OnChange,
+		transports: cfg.Transports,
 	}
 	if host.GetActiveTools == nil {
 		host.GetActiveTools = func() []string {
@@ -73,7 +76,7 @@ func NewRunnerWithHost(logDir string, cfg HostConfig) *Runner {
 // AddFiberInitial wires and registers a fiber without notifying the host. The
 // initial topology is delivered by the completed Load call, before the host is ready.
 func (r *Runner) AddFiberInitial(f *Fiber) {
-	if r == nil || f == nil {
+	if r == nil {
 		return
 	}
 	r.wire(f, r.hostOpts())
@@ -87,18 +90,19 @@ func (r *Runner) AddFiberInitial(f *Fiber) {
 // A nil *Runner is safe and is a no-op.
 //
 // mu guards the topology (fibers, warns, host opts, tool config) and the cached
-// read model in view. Mutating operations that block on a subprocess (start,
+// read model in view. Mutating operations that block on a transport (start,
 // close, handshake) hold only the fiber's own operation lock, never mu — the
 // write paths below snapshot what they need and do the I/O outside the lock.
 type Runner struct {
-	mu      sync.RWMutex
-	fibers  map[string]*Fiber // key: extension name
-	view    *model            // cached read model; nil = rebuild from fibers
-	ui      ext.UI
-	cwd     string
-	session string
-	hasUI   bool
-	logDir  string
+	mu         sync.RWMutex
+	fibers     map[string]*Fiber // key: extension name
+	view       *model            // cached read model; nil = rebuild from fibers
+	transports TransportSet      // carrier selection for new transports
+	ui         ext.UI
+	cwd        string
+	session    string
+	hasUI      bool
+	logDir     string
 
 	baseTools   []tooldef.Tool
 	activeNames map[string]bool // nil = all active
@@ -115,7 +119,7 @@ func (r *Runner) notifyChange() {
 	}
 }
 
-// Close shuts down every extension subprocess.
+// Close shuts down every extension transport.
 func (r *Runner) Close() {
 	if r == nil {
 		return
@@ -146,13 +150,10 @@ func (r *Runner) Loaded() []loader.Discovered {
 }
 
 // wire connects the host side of one fiber: the API receives the host opts and
-// the process receives the frame sink that forwards Notify / host requests.
-// Every path that produces a live process — initial load, hot swap, resume —
-// funnels through here, so a swapped-in process can never come up unwired.
+// the transport receives the frame sink that forwards Notify / host requests.
+// Every path that produces a live transport — initial load, hot swap, resume —
+// funnels through here, so a swapped-in transport can never come up unwired.
 func (r *Runner) wire(f *Fiber, opts ext.HostOpts) {
-	if f == nil {
-		return
-	}
 	if r.onPrompt != nil {
 		// Keep the origin from this binding even if SetMeta rewires the fiber before delivery.
 		sessionID := opts.SessionID
@@ -161,8 +162,8 @@ func (r *Runner) wire(f *Fiber, opts ext.HostOpts) {
 	if api := f.API(); api != nil {
 		api.BindHost(opts)
 	}
-	if proc := f.Proc(); proc != nil {
-		proc.SetHostSink(procSink{runner: r, proc: proc, ui: opts.UI, sendUser: opts.SendUserMessage})
+	if tr := f.Transport(); tr != nil {
+		tr.SetHostSink(transportSink{runner: r, transport: tr, ui: opts.UI, sendUser: opts.SendUserMessage})
 	}
 }
 
@@ -195,16 +196,16 @@ func toolNames(infos []ext.ToolInfo) []string {
 	return out
 }
 
-// procSink is the sink Proc uses to hand spontaneous frames back to the
-// host: notifications turn into UI effects, host requests get answered.
-type procSink struct {
-	runner   *Runner
-	proc     *Proc
-	ui       ext.UI
-	sendUser func(string)
+// transportSink is the sink a Transport uses to hand spontaneous frames back
+// to the host: notifications turn into UI effects, host requests get answered.
+type transportSink struct {
+	runner    *Runner
+	transport Transport
+	ui        ext.UI
+	sendUser  func(string)
 }
 
-func (s procSink) Notify(n pxb.NotifyMsg) {
+func (s transportSink) Notify(n pxb.NotifyMsg) {
 	if n.Message != "" {
 		kind := n.Level
 		if kind == "" {
@@ -217,12 +218,12 @@ func (s procSink) Notify(n pxb.NotifyMsg) {
 	}
 }
 
-func (s procSink) HostRequest(id uint32, hasID bool, req pxb.HostRequest) {
-	s.runner.handleHostRequest(s.proc, id, hasID, req, s.ui, s.sendUser)
+func (s transportSink) HostRequest(id uint32, hasID bool, req pxb.HostRequest) {
+	s.runner.handleHostRequest(s.transport, id, hasID, req, s.ui, s.sendUser)
 }
 
 func (*Runner) handleHostRequest(
-	p *Proc,
+	tr Transport,
 	id uint32,
 	hasID bool,
 	req pxb.HostRequest,
@@ -235,7 +236,7 @@ func (*Runner) handleHostRequest(
 			sendUser(req.Arg)
 		}
 		if hasID {
-			p.ReplyHost(id, pxb.HostResult{OK: true})
+			tr.ReplyHost(id, pxb.HostResult{OK: true})
 		}
 	case "confirm":
 		go func() {
@@ -248,30 +249,30 @@ func (*Runner) handleHostRequest(
 			}
 			reply := ui.ConfirmOpts(cr)
 			if hasID {
-				p.ReplyHost(id, pxb.HostResult{OK: reply.OK})
+				tr.ReplyHost(id, pxb.HostResult{OK: reply.OK})
 			}
 		}()
 	case "select":
 		go func() {
 			var sr ext.SelectRequest
 			if err := json.Unmarshal([]byte(req.Arg), &sr); err != nil || len(sr.Options) == 0 {
-				replyHostResult(p, id, hasID, false, "bad select request", "")
+				replyHostResult(tr, id, hasID, false, "bad select request", "")
 				return
 			}
 			reply := ui.Select(sr)
 			body, _ := json.Marshal(reply)
-			replyHostResult(p, id, hasID, reply.OK, "", string(body))
+			replyHostResult(tr, id, hasID, reply.OK, "", string(body))
 		}()
 	case "input":
 		go func() {
 			var ir ext.InputRequest
 			if err := json.Unmarshal([]byte(req.Arg), &ir); err != nil {
-				replyHostResult(p, id, hasID, false, "bad input request", "")
+				replyHostResult(tr, id, hasID, false, "bad input request", "")
 				return
 			}
 			reply := ui.Input(ir)
 			body, _ := json.Marshal(reply)
-			replyHostResult(p, id, hasID, reply.OK, "", string(body))
+			replyHostResult(tr, id, hasID, reply.OK, "", string(body))
 		}()
 	case "progress":
 		var pr ext.ProgressRequest
@@ -281,26 +282,26 @@ func (*Runner) handleHostRequest(
 			debuglog.Logf("extension: malformed progress request: %v", err)
 		}
 		if hasID {
-			p.ReplyHost(id, pxb.HostResult{OK: true})
+			tr.ReplyHost(id, pxb.HostResult{OK: true})
 		}
 	default:
 		debuglog.Logf("extension: unknown host request %q", req.Method)
 		if hasID {
-			p.ReplyHost(id, pxb.HostResult{OK: false, Error: "unknown method"})
+			tr.ReplyHost(id, pxb.HostResult{OK: false, Error: "unknown method"})
 		}
 	}
 }
 
 // replyHostResult sends a typed HostRequest result when the extension asked for
 // one. ID-less fire-and-forget notifications have nothing to reply to.
-func replyHostResult(p *Proc, id uint32, hasID, ok bool, errText, body string) {
+func replyHostResult(tr Transport, id uint32, hasID, ok bool, errText, body string) {
 	if !hasID {
 		return
 	}
-	p.ReplyHost(id, pxb.HostResult{OK: ok, Error: errText, Body: body})
+	tr.ReplyHost(id, pxb.HostResult{OK: ok, Error: errText, Body: body})
 }
 
-// SetMeta updates cwd/session on bound APIs and pushes to subprocesses.
+// SetMeta updates cwd/session on bound APIs and pushes to every transport.
 func (r *Runner) SetMeta(sessionID, cwd string) {
 	if r == nil {
 		return
@@ -318,8 +319,8 @@ func (r *Runner) SetMeta(sessionID, cwd string) {
 	// read paths.
 	for _, f := range fibers {
 		r.wire(f, opts)
-		if proc := f.Proc(); proc != nil {
-			proc.PushSessionMeta(sessionID, cwd)
+		if tr := f.Transport(); tr != nil {
+			tr.PushSessionMeta(sessionID, cwd)
 		}
 	}
 }
@@ -414,9 +415,9 @@ func (r *Runner) RunCommand(name, args string) (CommandOutcome, error) {
 	}
 	fibers := r.fiberList()
 	for _, f := range fibers {
-		proc := f.Proc()
-		if proc != nil && proc.HasCommand(name) {
-			resp, err := proc.CallCommand(context.Background(), name, args)
+		tr := f.Transport()
+		if tr != nil && tr.HasCommand(name) {
+			resp, err := tr.CallCommand(context.Background(), name, args)
 			if err != nil {
 				return CommandOutcome{}, err
 			}

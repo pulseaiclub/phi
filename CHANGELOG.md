@@ -21,6 +21,13 @@ This project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.htm
 
 ### Added
 
+- Config: `theme` key in `~/.phi/config.yaml` selects the built-in theme the TUI
+  starts in (`dark`, the default, `darcula`, `pink`, `terminal`; aliases and any
+  case accepted, unknown names refused at load). `phi config` exposes it under
+  Appearance, and `Ctrl+S` in settings → theme now saves the highlighted palette
+  as the startup theme.
+- docs: add Russian README translation (`README.ru.md`) and link it from `README.md`, `README.zh-CN.md`, and `README.tr.md`.
+- tui: offer a "Switch model & retry" action in the error-recovery dialog when multiple models are configured.
 - Extension UI effects are now composable on the host. `internal/extension/ui`
   gains `Interceptor` / `Chain` (layered rewriting, dropping, auto-answering),
   `Multi` (fan-out), a `Kind` level normaliser and the ready-made `MinLevel`,
@@ -32,6 +39,7 @@ This project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.htm
 
 ### Fixed
 
+- Extension reload keeps the running extension available when a transport factory returns no replacement.
 - `/diff` now shows a short, user-friendly toast outside a Git repository
   instead of exposing Git's raw error output.
 - `/branch` now requires a Git worktree and shows a short, actionable message

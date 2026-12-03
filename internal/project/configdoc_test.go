@@ -7,6 +7,8 @@ import (
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+
+	"github.com/pulseaiclub/phi/internal/components"
 )
 
 func parseConfigFile(path string) (*Config, error) {
@@ -38,6 +40,55 @@ func TestSetDefaultModel(t *testing.T) {
 	envConfig, err := parseConfigFileWithEnv(path, true)
 	require.NoError(t, err)
 	assert.Equal(t, "model-b", envConfig.Model().Name, "configured model takes precedence over PHI_MODEL")
+}
+
+// Saving a theme must touch nothing but the theme key: aliases are canonicalized,
+// models keep their place, and the previous file lands in the backup.
+func TestSetTheme(t *testing.T) {
+	global := GlobalLayout{root: t.TempDir()}
+	path := global.ConfigFile()
+	require.NoError(t, os.WriteFile(path, []byte(configDocFixture), 0o600))
+	t.Setenv("PHI_API_KEY", "environment-key-must-not-be-saved")
+
+	require.NoError(t, SetTheme(global, "sakura"))
+	data, err := os.ReadFile(path)
+	require.NoError(t, err)
+	assert.Contains(t, string(data), "theme: Pink\n")
+	assert.NotContains(t, string(data), "sakura")
+	assert.NotContains(t, string(data), "environment-key")
+	backup, err := os.ReadFile(path + ".bak")
+	require.NoError(t, err)
+	assert.Equal(t, configDocFixture, string(backup))
+
+	doc, err := ReadConfigDoc(path)
+	require.NoError(t, err)
+	expected, err := ReadConfigDoc(path + ".bak")
+	require.NoError(t, err)
+	expected.Theme = "Pink"
+	assert.Equal(t, expected, doc, "only the theme key should change")
+	loaded, err := parseConfigFile(path)
+	require.NoError(t, err)
+	assert.Equal(t, "Pink", loaded.ThemeName)
+	assert.Equal(t, components.PinkTheme(), loaded.Theme())
+}
+
+// An unknown name is refused before anything is written; an empty one is the
+// product default, written out explicitly.
+func TestSetThemeFailurePreservesConfig(t *testing.T) {
+	global := GlobalLayout{root: t.TempDir()}
+	path := global.ConfigFile()
+	require.NoError(t, os.WriteFile(path, []byte(configDocFixture), 0o600))
+
+	require.ErrorContains(t, SetTheme(global, "neon"), `unknown theme "neon"`)
+	data, err := os.ReadFile(path)
+	require.NoError(t, err)
+	assert.Equal(t, configDocFixture, string(data), "a rejected name must leave the file alone")
+	assert.NoFileExists(t, path+".bak")
+
+	require.NoError(t, SetTheme(global, ""))
+	doc, err := ReadConfigDoc(path)
+	require.NoError(t, err)
+	assert.Equal(t, components.DefaultThemeName(), doc.Theme)
 }
 
 func TestSetDefaultModelFailurePreservesConfig(t *testing.T) {
@@ -150,7 +201,7 @@ func TestConfigDocKeepsAbsentKeysAbsent(t *testing.T) {
 	data, err := os.ReadFile(path)
 	require.NoError(t, err)
 	// Keys the editor never touched must not appear.
-	for _, key := range []string{"skill_path", "agents", "image_enabled", "context_window"} {
+	for _, key := range []string{"skill_path", "theme", "agents", "image_enabled", "context_window"} {
 		assert.NotContains(t, string(data), key)
 	}
 	assert.Contains(t, string(data), "name: m")
@@ -177,6 +228,8 @@ func TestConfigDocValidate(t *testing.T) {
 	}{
 		{"no models", ConfigDoc{}, "at least one model"},
 		{"unnamed model", ConfigDoc{Models: []ModelDoc{{}}}, "has no name"},
+		{"unknown theme", ConfigDoc{Models: []ModelDoc{{Name: "m", APIKey: "k"}}, Theme: "neon"}, "unknown theme"},
+		{"theme alias", ConfigDoc{Models: []ModelDoc{{Name: "m", APIKey: "k"}}, Theme: "sakura"}, ""},
 		{"duplicate names", ConfigDoc{Models: []ModelDoc{{Name: "m", APIKey: "k"}, {Name: "m"}}}, "duplicate"},
 		{
 			"two defaults",
