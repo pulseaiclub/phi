@@ -297,7 +297,7 @@ func TestChildEnginePreservesExtensionHostState(t *testing.T) {
 	require.NoError(t, err)
 	r := loadExt(t, core.HostConfig{
 		Host:      ext.HostOpts{SessionID: parent.ID(), Cwd: parent.Cwd()},
-		BaseTools: (EngineConfig{}).CoreTools(parent),
+		BaseTools: (Runtime{}).CoreTools(parent, nil),
 	}, `package main
 import (
   "github.com/pulseaiclub/phi/ext/go"
@@ -319,11 +319,12 @@ func main() {
 	childSession, err := NewSession(WithCwd(t.TempDir()))
 	require.NoError(t, err)
 	require.NoError(t, os.WriteFile(filepath.Join(childSession.Cwd(), "child.txt"), []byte("child content"), 0o600))
-	child, err := (EngineConfig{
-		Extensions:         r,
-		OmitExtensionTools: true,
-		Tools:              SpecForRole(job.RoleExplore).Tools,
-	}).NewEngine(domain.ModelConfig{Name: "test"}, childSession)
+	child, err := (Runtime{}).NewEngineWithTools(
+		domain.ModelConfig{Name: "test"},
+		childSession,
+		r,
+		SpecForRole(job.RoleExplore).Tools,
+	)
 	require.NoError(t, err)
 	assert.Equal(t, parentTools, api.GetAllTools())
 	msgs, _, _ := child.executor.Run(t.Context(), []domain.ToolCall{{

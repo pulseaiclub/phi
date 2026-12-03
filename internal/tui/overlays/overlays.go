@@ -1,10 +1,13 @@
 package overlays
 
 import (
+	"slices"
+
 	"github.com/pulseaiclub/xui"
 
 	"github.com/pulseaiclub/phi/internal/components"
 	"github.com/pulseaiclub/phi/internal/components/ask"
+	"github.com/pulseaiclub/phi/internal/components/chrome"
 	"github.com/pulseaiclub/phi/internal/tui/controller"
 )
 
@@ -15,35 +18,42 @@ type overlayComposer interface {
 }
 
 // ShellHooks is the editor surface overlays drive: keyboard focus back to the
-// shell, and the error dialog's Retry/Copy side effects. *editor.Editor
-// implements it; overlay callbacks stay one aggregate instead of loose funcs.
+// shell, the active model name, and the error dialog's Retry/Copy side effects.
+// *editor.Editor implements it; overlay callbacks stay one aggregate instead of
+// loose funcs.
 type ShellHooks interface {
 	FocusEditor()
+	ModelName() string
 	ResolveErrorReply(reply controller.ErrorReply, text string)
 }
 
 // Overlays owns extension-confirm and loop-error UI that replaces the composer slot.
 type Overlays struct {
-	theme    components.Theme
-	confirm  *confirmAskState
-	err      *ask.Dialog
-	activity *controller.ActivityHandler
-	composer overlayComposer
-	hooks    ShellHooks
+	theme     components.Theme
+	confirm   *confirmAskState
+	err       *ask.Dialog
+	modelPick *ask.Dialog
+	models    []string
+	activity  *controller.ActivityHandler
+	composer  overlayComposer
+	hooks     ShellHooks
 }
 
-// NewOverlays builds overlay state handlers.
+// NewOverlays builds overlay state handlers. models is the same switchable set
+// the settings palette uses.
 func NewOverlays(
 	theme components.Theme,
 	activity *controller.ActivityHandler,
 	composer overlayComposer,
 	hooks ShellHooks,
+	models []string,
 ) *Overlays {
 	return &Overlays{
 		theme:    theme,
 		activity: activity,
 		composer: composer,
 		hooks:    hooks,
+		models:   slices.Clone(models),
 	}
 }
 
@@ -54,7 +64,7 @@ func (o *Overlays) SetTheme(th components.Theme) {
 
 // Active reports whether a modal overlay is showing.
 func (o *Overlays) Active() bool {
-	return o.confirm != nil || o.err != nil
+	return o.confirm != nil || o.err != nil || o.modelPick != nil
 }
 
 // BlocksComposer reports whether composer input should be disabled.
@@ -65,7 +75,7 @@ func (o *Overlays) BlocksComposer() bool {
 // BlocksSessionSwitch reports modal blockers independent of activity. Extension
 // confirmations use ActivityAwaitingApproval, including its expiry handling.
 func (o *Overlays) BlocksSessionSwitch() bool {
-	return o.err != nil
+	return o.err != nil || o.modelPick != nil
 }
 
 // Apply routes overlay bus messages by Kind.
@@ -84,7 +94,7 @@ func (o *Overlays) Apply(msg controller.OverlayMsg) {
 
 // HandleKey routes keys in the same priority order as DrawBottom.
 func (o *Overlays) HandleKey(ctx *components.EventContext, e xui.KeyEvent) bool {
-	return o.handleConfirmKey(ctx, e) || o.handleErrorKey(ctx, e)
+	return o.handleConfirmKey(ctx, e) || o.handleModelPickKey(ctx, e) || o.handleErrorKey(ctx, e)
 }
 
 // Cancel resolves pending dialogs with empty replies so waiting callers resume.
@@ -98,6 +108,9 @@ func (o *Overlays) PreferredBottomHeight(width int, method xui.WidthMethod) (hei
 	if o.confirm != nil {
 		return o.confirm.preferredAskHeight(), true
 	}
+	if o.modelPick != nil {
+		return o.modelPick.PreferredHeight(width, method), true
+	}
 	if o.err != nil {
 		return o.err.PreferredHeight(width, method), true
 	}
@@ -108,6 +121,9 @@ func (o *Overlays) PreferredBottomHeight(width int, method xui.WidthMethod) (hei
 func (o *Overlays) DrawBottom(ctx components.DrawContext, width, height int) (components.Surface, bool) {
 	if o.confirm != nil {
 		return o.drawExtConfirm(ctx, width, height), true
+	}
+	if o.modelPick != nil {
+		return o.modelPick.Draw(o.theme, chrome.DecisionPrimary(o.theme), width, height, ctx.Method), true
 	}
 	if o.err != nil {
 		return o.err.Draw(o.theme, o.theme.Destructive, width, height, ctx.Method), true

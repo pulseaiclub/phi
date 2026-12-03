@@ -16,7 +16,11 @@ import (
 
 func TestThemeCommand_Submenu(t *testing.T) {
 	var got string
-	cmd := buildThemePalette(func(name string) { got = name }, "Dark")
+	var saved []string
+	cmd := buildThemePalette(func(name string) { got = name }, func(name string) bool {
+		saved = append(saved, name)
+		return name != "Terminal"
+	}, "Dark")
 	assert.Equal(t, "settings", cmd.Noun)
 	assert.Equal(t, "theme", cmd.Verb)
 	assert.Equal(t, "Select Theme", cmd.SubmenuTitle)
@@ -26,6 +30,16 @@ func TestThemeCommand_Submenu(t *testing.T) {
 
 	cmd.Submenu[2].Run()
 	assert.Equal(t, "Pink", got)
+	assert.Empty(t, saved, "Run applies without saving")
+
+	// Ctrl+S reports the save's outcome so the picker knows whether to close.
+	assert.True(t, cmd.Submenu[2].OnSave())
+	assert.False(t, cmd.Submenu[3].OnSave())
+	assert.Equal(t, []string{"Pink", "Terminal"}, saved)
+
+	// Without a save hook the rows offer no Ctrl+S at all.
+	bare := buildThemePalette(nil, nil, "")
+	assert.Nil(t, bare.Submenu[0].OnSave)
 }
 
 func TestAgentsCommand_Toggle(t *testing.T) {

@@ -15,7 +15,8 @@
 <p align="center">
   <a href="README.md">English</a> |
   <a href="README.zh-CN.md">简体中文</a> |
-  <a href="README.tr.md">Türkçe</a>
+  <a href="README.tr.md">Türkçe</a> |
+  <a href="README.ru.md">Русский</a>
 </p>
 
 - 15 MB · ~31 ms  · sub-agents · anchored sloppy edits · progressive MCP · PXB extensions · native diff review & code selection · OpenAI / Anthropic / Gemini
@@ -198,6 +199,7 @@ models:
     think_level: high       # optional: off | minimal | low | medium | high | …
 
 skill_path: ~/.phi/skills # where SKILL.md files are loaded from; "~/…" is expanded
+theme: dark               # built-in TUI theme: dark (default) | darcula | pink | terminal
 
 agents:
   enabled: true           # default; set false to disable agent_* sub-agent tools
@@ -271,8 +273,10 @@ The editor supports:
 | `Shift+Enter`  | Insert a newline in the composer |
 | `Ctrl+Shift+C` | Copy the selected transcript text |
 
-Themes: `Dark` (default), `Darcula`, `Pink`, and `Terminal`, switchable from
-the palette under settings → theme.
+Themes: `Dark` (default), `Darcula`, `Pink`, and `Terminal`. The startup theme
+is the `theme:` key in `~/.phi/config.yaml` (Appearance in `phi config`); the
+palette under settings → theme switches live, and `Ctrl+S` there also saves the
+highlighted theme as the startup theme.
 
 ## Diff review
 

@@ -21,7 +21,6 @@ import (
 	"github.com/pulseaiclub/phi/internal/job"
 	"github.com/pulseaiclub/phi/internal/mcp"
 	"github.com/pulseaiclub/phi/internal/project"
-	"github.com/pulseaiclub/phi/internal/project/model"
 	"github.com/pulseaiclub/phi/internal/session"
 	"github.com/pulseaiclub/phi/internal/tools"
 	"github.com/pulseaiclub/phi/internal/tools/tooldef"
@@ -100,25 +99,29 @@ func runHeadless(opts runOptions) error {
 		mcpPool = pool
 		defer func() { _ = pool.Close() }()
 	}
-	cfg := agent.EngineConfig{MCP: mcpPool}
+	// --tools narrows the built-in set; agent_* and extension tools are still
+	// appended on top of it.
+	var builtin []tooldef.Tool
 	if opts.builtinTools != "" {
 		selected, err := selectBuiltinTools(opts.builtinTools, mcpPool, bs.Config.SkillPaths...)
 		if err != nil {
 			fmt.Fprintln(os.Stderr, "phi run:", err)
 			return exitCode(ExitUsage)
 		}
-		cfg.Tools = selected
+		builtin = selected
 	}
 	primary, err := resolveRunModel(bs.Config, opts.model)
 	if err != nil {
 		fmt.Fprintln(os.Stderr, "phi run:", err)
 		return exitCode(ExitUsage)
 	}
-	cfg.Hooks = model.HooksForConfig(primary)
 
+	// Jobs read extensions through the getter below (live reload reaches
+	// sub-agents too), so they hold a late-bound runner: load it before the first
+	// spawn, and drain jobs before closing it.
 	var extRunner *core.Runner
-	// Jobs share the runner, so drain them before closing it.
 	defer func() { extRunner.Close() }()
+	var jobs *job.Manager
 	if bs.Config.Agents.Enabled {
 		roleModels := make(map[job.Role]domain.ModelConfig, 3)
 		for _, role := range []job.Role{job.RoleExplore, job.RoleReview, job.RoleWorker} {
@@ -130,7 +133,8 @@ func runHeadless(opts runOptions) error {
 			}
 			roleModels[role] = cfg
 		}
-		jobs, jobErr := agent.NewJobManager(bs.Proj.JobsDir(), roleModels, func() extension.Extensions {
+		var jobErr error
+		jobs, jobErr = agent.NewJobManager(bs.Proj.JobsDir(), roleModels, func() extension.Extensions {
 			return extRunner
 		})
 		if jobErr != nil {
@@ -138,7 +142,6 @@ func runHeadless(opts runOptions) error {
 			return exitCode(ExitUsage)
 		}
 		defer func() { _ = jobs.Close(context.Background()) }()
-		cfg.Jobs = jobs
 	}
 
 	sessionOpts := []agent.SessionOption{
@@ -157,12 +160,12 @@ func runHeadless(opts runOptions) error {
 		return exitCode(ExitUsage)
 	}
 
+	rt := agent.Runtime{MCP: mcpPool, Jobs: jobs}
 	extRunner = loadRunExtensions(bs, core.HostConfig{
 		Host:      ext.HostOpts{Cwd: sess.Cwd(), SessionID: sess.ID()},
-		BaseTools: cfg.CoreTools(sess, primary.SkillPaths...),
+		BaseTools: rt.CoreTools(sess, builtin, primary.SkillPaths...),
 	})
-	cfg.Extensions = extRunner
-	engine, err := cfg.NewEngine(primary, sess)
+	engine, err := rt.NewEngine(primary, sess, extRunner, builtin)
 	if err != nil {
 		fmt.Fprintln(os.Stderr, "phi run:", err)
 		return exitCode(ExitUsage)
@@ -186,9 +189,6 @@ func runHeadless(opts runOptions) error {
 // loadRunExtensions discovers user + project extensions for headless `phi run`.
 // Failures are non-fatal (fail-open). Warnings go to stderr as a one-line hint.
 func loadRunExtensions(bs *runBootstrap, host core.HostConfig) *core.Runner {
-	if bs == nil || bs.Proj == nil {
-		return nil
-	}
 	r, warns, err := extension.LoadWithHost(bs.Proj.Global().ExtensionsDir(), bs.Proj.ExtensionsDir(), host)
 	if err != nil {
 		fmt.Fprintln(os.Stderr, "warning: extensions:", err)
@@ -312,7 +312,7 @@ type jsonlEncoder struct {
 }
 
 func (enc *jsonlEncoder) emit(v any) {
-	if enc == nil || !enc.enabled {
+	if !enc.enabled {
 		return
 	}
 	data, err := json.Marshal(v)

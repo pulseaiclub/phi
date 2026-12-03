@@ -13,7 +13,10 @@ import (
 
 // ConfigDoc preserves absent keys when the config editor saves ~/.phi/config.yaml.
 type ConfigDoc struct {
-	Models    []ModelDoc `yaml:"models"`
+	Models []ModelDoc `yaml:"models"`
+	// Theme names the built-in TUI palette to start with (components.ThemeNames;
+	// aliases and any case are accepted). Empty keeps the product default.
+	Theme     string     `yaml:"theme,omitempty"`
 	SkillPath *string    `yaml:"skill_path,omitempty"`
 	Agents    *AgentsDoc `yaml:"agents,omitempty"`
 }
@@ -126,7 +129,27 @@ func (d *ConfigDoc) Validate() error {
 	if defaults == 0 && strings.TrimSpace(d.Models[0].APIKey) == "" {
 		return fmt.Errorf("model %q is used by default and is missing api_key", strings.TrimSpace(d.Models[0].Name))
 	}
+	if _, err := ResolveThemeName(d.Theme); err != nil {
+		return err
+	}
 	return nil
+}
+
+// SetTheme persists the built-in theme the TUI starts with, leaving every
+// other key as the file has it. The name is canonicalized first, and the file
+// is re-read from disk so environment overrides never get persisted.
+func SetTheme(global GlobalLayout, name string) error {
+	canonical, err := ResolveThemeName(name)
+	if err != nil {
+		return err
+	}
+	path := global.ConfigFile()
+	doc, err := ReadConfigDoc(path)
+	if err != nil {
+		return err
+	}
+	doc.Theme = canonical
+	return doc.Save(path)
 }
 
 // Save writes doc to path as YAML, keeping the previous file as path+".bak" so

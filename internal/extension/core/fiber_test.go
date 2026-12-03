@@ -9,6 +9,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"github.com/pulseaiclub/phi/ext/go/pxb"
 	"github.com/pulseaiclub/phi/internal/extension/loader"
 )
 
@@ -63,11 +64,6 @@ func TestFiberLifecycleThroughTransportFactory(t *testing.T) {
 	assert.NotNil(t, f.API())
 	assert.Equal(t, env.LogDir, envs[0].LogDir, "the factory sees the start env")
 
-	// A transport that closed on its own flips an active fiber to failed.
-	require.NoError(t, started[0].Close())
-	assert.Equal(t, FiberFailed, f.State())
-	assert.Error(t, f.Error())
-
 	// Reload starts the replacement first, then closes the old transport.
 	require.NoError(t, f.Reload(t.Context(), env))
 	require.Len(t, started, 2)
@@ -81,6 +77,40 @@ func TestFiberLifecycleThroughTransportFactory(t *testing.T) {
 	assert.Nil(t, f.API())
 	assert.True(t, started[1].Closed())
 	assert.Equal(t, FiberDisposed, f.State())
+}
+
+func TestFiberReportsClosedTransport(t *testing.T) {
+	tr := newFakeTransport()
+	factory := TransportFactoryFn(func(context.Context, loader.Discovered, StartEnv) (Transport, error) {
+		return tr, nil
+	})
+	f := NewFiber("fake", loader.Discovered{Manifest: loader.Manifest{Name: "fake", Transport: "fake"}})
+	require.NoError(t, f.Load(t.Context(), StartEnv{Transports: TransportSet{"fake": factory}}))
+	require.NoError(t, tr.Close())
+	assert.Equal(t, FiberFailed, f.State())
+	assert.Error(t, f.Error())
+}
+
+func TestFiberReloadRejectsNilTransport(t *testing.T) {
+	old := newFakeTransport()
+	old.tools = []pxb.RegisterTool{{Name: "ping"}}
+	var next Transport = old
+	factory := TransportFactoryFn(func(context.Context, loader.Discovered, StartEnv) (Transport, error) {
+		return next, nil
+	})
+	f := NewFiber("fake", loader.Discovered{Manifest: loader.Manifest{Name: "fake", Transport: "fake"}})
+	env := StartEnv{Transports: TransportSet{"fake": factory}}
+	require.NoError(t, f.Load(t.Context(), env))
+
+	next = nil
+	require.ErrorContains(t, f.Reload(t.Context(), env), "nil transport")
+	assert.Equal(t, FiberActive, f.State())
+	assert.Same(t, old, f.Transport())
+	tools := f.API().Tools()
+	require.Len(t, tools, 1)
+	result, err := tools[0].Execute(t.Context(), nil)
+	require.NoError(t, err)
+	assert.Equal(t, "fake:ping", result.Content)
 }
 
 func TestFiberLoadRejectsBadTransport(t *testing.T) {

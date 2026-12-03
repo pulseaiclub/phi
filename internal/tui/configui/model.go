@@ -6,6 +6,7 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/pulseaiclub/phi/internal/components"
 	"github.com/pulseaiclub/phi/internal/core"
 	"github.com/pulseaiclub/phi/internal/project"
 	"github.com/pulseaiclub/phi/internal/project/model"
@@ -15,6 +16,7 @@ import (
 // fields by key, never by row index, so a rebuild may reorder rows freely.
 const (
 	keySkillPath = "skill_path"
+	keyTheme     = "theme"
 
 	keyAgentsEnabled = "agents.enabled"
 	keyAgentsExplore = "agents.models.explore"
@@ -191,6 +193,18 @@ func (e *ConfigEditor) build() {
 			key: role.key, label: role.label, kind: kindChoice, options: e.modelRefOptions(),
 		}))
 	}
+	e.addSection("Appearance", "")
+	e.addField(e.fieldRow(fieldSpec{key: keyTheme, label: "theme", kind: kindChoice, options: themeOptions()}))
+}
+
+// themeOptions lists the built-in palettes behind an absent-key row that means
+// "the product default", so cycling never has to write `theme: Dark` by hand.
+func themeOptions() []option {
+	out := []option{opt("", "default", components.DefaultThemeName()+" — the product default")}
+	for _, name := range components.ThemeNames() {
+		out = append(out, opt(name, name, "built-in palette"))
+	}
+	return out
 }
 
 func (e *ConfigEditor) buildModels() {
@@ -379,6 +393,12 @@ func (e *ConfigEditor) rawFor(key string) string {
 	switch key {
 	case keySkillPath:
 		return stringValue(e.doc.SkillPath)
+	case keyTheme:
+		// Show the canonical spelling so an alias typed by hand marks the same row.
+		if name, ok := components.CanonicalThemeName(e.doc.Theme); ok {
+			return name
+		}
+		return e.doc.Theme
 	case keyAgentsEnabled:
 		return triString(agentsBool(e.doc, func(a *project.AgentsDoc) *bool { return a.Enabled }))
 	case keyAgentsExplore, keyAgentsReview, keyAgentsWorker:
@@ -405,6 +425,20 @@ func (e *ConfigEditor) apply(key, value string) error {
 	switch key {
 	case keySkillPath:
 		e.doc.SkillPath = optionalString(strings.TrimSpace(value))
+	case keyTheme:
+		if value == "" {
+			e.doc.Theme = ""
+			e.theme = components.DefaultTheme()
+			return nil
+		}
+		canonical, err := project.ResolveThemeName(value)
+		if err != nil {
+			return err
+		}
+		e.doc.Theme = canonical
+		// The form wears the theme it edits, so stepping through the choices
+		// previews each palette live.
+		e.theme, _ = components.ThemeByName(canonical)
 	case keyAgentsEnabled:
 		on, err := parseTri(value)
 		if err != nil {

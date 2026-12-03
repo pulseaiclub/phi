@@ -15,7 +15,8 @@
 <p align="center">
   <a href="README.md">English</a> |
   <a href="README.zh-CN.md">简体中文</a> |
-  <a href="README.tr.md">Türkçe</a>
+  <a href="README.tr.md">Türkçe</a> |
+  <a href="README.ru.md">Русский</a>
 </p>
 
 - 15 MB · ~31 ms · sub-agent · 锚点编辑 · 渐进式 MCP · PXB 插件 · 全屏审阅 & 代码选中 · OpenAI / Anthropic / Gemini
@@ -187,6 +188,7 @@ models:
     think_level: high       # 可选：off | minimal | low | medium | high | …
 
 skill_path: ~/.phi/skills # SKILL.md 文件的加载目录；`~/…` 会被展开
+theme: dark               # 内置 TUI 主题：dark（默认）| darcula | pink | terminal
 
 agents:
   enabled: true           # 默认；设为 false 可禁用 agent_* 子代理工具
@@ -253,8 +255,9 @@ agents:
 | `Shift+Enter` | 在输入框内换行 |
 | `Ctrl+Shift+C` | 复制选中的对话文本 |
 
-主题：`Dark`（默认）、`Darcula`、`Pink` 和 `Terminal`，可在面板的
-设置 → 主题中切换。
+主题：`Dark`（默认）、`Darcula`、`Pink` 和 `Terminal`。启动主题由 `~/.phi/config.yaml`
+的 `theme:` 决定（也可在 `phi config` 的 Appearance 一节修改）；面板的设置 → 主题
+可实时切换，在那里按 `Ctrl+S` 还会把高亮的主题保存为启动主题。
 
 ## Diff 审阅
 

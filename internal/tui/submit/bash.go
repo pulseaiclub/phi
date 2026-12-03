@@ -224,9 +224,6 @@ func (b *BashRunner) Cancel() bool {
 
 // SyncBorder paints the composer border for bash mode when text starts with "!".
 func (b *BashRunner) SyncBorder(text string) {
-	if b.composer == nil {
-		return
-	}
 	bash := strings.HasPrefix(strings.TrimLeft(text, " \t"), "!")
 	b.composer.SetBashBorderActive(bash)
 }

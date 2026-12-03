@@ -175,9 +175,6 @@ func snapshotNativeInput(req *AnthropicRequest) *AnthropicRequest {
 }
 
 func nativeState(input *AnthropicRequest, cfg core.ModelConfig) *core.ProviderState {
-	if input == nil {
-		return nil
-	}
 	var prefix nativePrefix
 	sum := prefix.sum(input)
 	if sum == "" {

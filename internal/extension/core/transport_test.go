@@ -121,12 +121,14 @@ func TestTransportSetSelectsByManifest(t *testing.T) {
 
 	// No transport named and no set: the PXB subprocess, which here fails on
 	// the missing exec — proof the default still funnels into StartProc.
-	_, err := TransportSet(nil).Start(t.Context(), d, StartEnv{})
+	tr, err := TransportSet(nil).Start(t.Context(), d, StartEnv{})
 	require.ErrorContains(t, err, "empty exec")
+	assert.Equal(t, Transport(nil), tr, "a failed start must return a nil interface")
 
 	d.Manifest.Transport = TransportPXB
-	_, err = TransportSet(nil).Start(t.Context(), d, StartEnv{})
+	tr, err = TransportSet(nil).Start(t.Context(), d, StartEnv{})
 	require.ErrorContains(t, err, "empty exec")
+	assert.Equal(t, Transport(nil), tr, "a failed start must return a nil interface")
 
 	fake := newFakeTransport()
 	factory := TransportFactoryFn(

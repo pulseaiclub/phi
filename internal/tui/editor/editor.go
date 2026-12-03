@@ -116,7 +116,7 @@ func NewEditor(
 	}
 	e.transcript = transcript.NewTranscriptPane(theme, e.spin, "Phi "+version.Version)
 	e.syncStatusSlot()
-	e.overlays = overlays.NewOverlays(theme, e.activity, e.composer, e)
+	e.overlays = overlays.NewOverlays(theme, e.activity, e.composer, e, modelNames)
 	e.transcript.SetCopyHandlers(e.bus, e.copyToClipboard)
 	e.diff = pane.NewDiff(e.theme, cwd,
 		e.publishSubmit,
@@ -144,6 +144,9 @@ func NewEditor(
 		cmdCtx,
 		e.overlays,
 	)
+	// The theme picker marks the built-in the UI started with; a custom palette
+	// has no name, so nothing is marked until the first switch.
+	themeName, _ := components.ThemeNameOf(theme)
 	builtins := commands.NewBuiltinRegistry(
 		registry,
 		cmdCtx,
@@ -154,6 +157,7 @@ func NewEditor(
 		e.cwd,
 		modelNames,
 		skillPaths,
+		themeName,
 		e,
 		e.submitter,
 	)
@@ -541,10 +545,30 @@ func (e *Editor) copyToClipboard(text string) bool {
 	return e.vx.CopyToClipboard(text) == nil
 }
 
+// ModelName reports the active session model to the overlay hooks.
+func (e *Editor) ModelName() string {
+	return e.ctrl.ModelName()
+}
+
 // ResolveErrorReply performs the error dialog's Retry/Copy side effects
 // (ShellHooks). It runs on the UI goroutine as the overlay resolves.
 func (e *Editor) ResolveErrorReply(r controller.ErrorReply, text string) {
 	switch {
+	case r.Retry && r.Model != "":
+		ok, err := e.ctrl.RetryLastPromptWithModel(r.Model)
+		if err != nil {
+			e.activity.Apply(controller.ActivityIdle)
+			e.toast.Show(err.Error(), toast.ToastError, 4*time.Second)
+			return
+		}
+		e.composer.SetModelLabel(e.ctrl.ModelName(), string(e.ctrl.ThinkLevel()))
+		e.syncStatusSlot()
+		if !ok {
+			e.activity.Apply(controller.ActivityIdle)
+			e.toast.Show("Nothing to retry", toast.ToastWarning, 2*time.Second)
+			return
+		}
+		e.activity.Apply(controller.ActivityWaiting)
 	case r.Retry:
 		e.activity.Apply(controller.ActivityWaiting)
 		if !e.ctrl.RetryLastPrompt() {

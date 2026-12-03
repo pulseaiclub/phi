@@ -272,9 +272,6 @@ func (engine *Engine) compactNow(
 	yield func(session.Event, error) bool,
 	reason string,
 ) (bool, error) {
-	if engine.client == nil {
-		return false, nil
-	}
 	prep, err := engine.prepareCompaction(compaction.DefaultSettings())
 	if err != nil {
 		return false, err
