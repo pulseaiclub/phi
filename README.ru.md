@@ -192,6 +192,7 @@ models:
     think_level: high       # optional: off | minimal | low | medium | high | …
 
 skill_path: ~/.phi/skills # where SKILL.md files are loaded from; "~/…" is expanded
+theme: dark               # built-in TUI theme: dark (default) | darcula | pink | terminal
 
 agents:
   enabled: true           # default; set false to disable agent_* sub-agent tools
@@ -260,7 +261,7 @@ agents:
 | `Shift+Enter`  | Вставить перенос строки |
 | `Ctrl+Shift+C` | Скопировать выделенный текст переписки |
 
-Темы `Dark` (по умолчанию), `Darcula`, `Pink` и `Terminal` переключаются в палитре через settings → theme.
+Темы `Dark` (по умолчанию), `Darcula`, `Pink` и `Terminal` переключаются в палитре через settings → theme. Стартовая тема задаётся ключом `theme` в `~/.phi/config.yaml` (раздел Appearance в `phi config`); Ctrl+S, затем Y/Enter в списке тем сохраняет выбранную тему как стартовую.
 
 <a id="diff-review"></a>
 

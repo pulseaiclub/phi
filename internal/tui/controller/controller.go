@@ -587,6 +587,11 @@ func (c *EngineController) SaveDefaultModel(name string) error {
 	return project.SetDefaultModel(c.proj.Global(), name)
 }
 
+// SaveTheme persists the built-in theme the TUI starts with next time.
+func (c *EngineController) SaveTheme(name string) error {
+	return project.SetTheme(c.proj.Global(), name)
+}
+
 func (c *EngineController) SetModel(name string) error {
 	_, err := c.setModel(name)
 	return err

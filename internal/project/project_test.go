@@ -9,6 +9,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"github.com/pulseaiclub/phi/internal/components"
 	"github.com/pulseaiclub/phi/internal/core"
 	"github.com/pulseaiclub/phi/internal/job"
 )
@@ -110,6 +111,37 @@ models:
 	assert.Equal(t, p.Global().SkillsDir(), cfg.SkillPaths[0])
 	// Model() carries the roots for agent.NewEngine.
 	assert.Equal(t, cfg.SkillPaths, cfg.Model().SkillPaths)
+}
+
+// The theme key is optional: absent means the default, aliases canonicalize,
+// and a typo is refused instead of quietly loading another palette.
+func TestLoadConfigTheme(t *testing.T) {
+	for _, tc := range []struct {
+		name, theme, want string
+		wantErr           string
+	}{
+		{name: "absent", theme: "", want: components.DefaultThemeName()},
+		{name: "display name", theme: "theme: Darcula\n", want: "Darcula"},
+		{name: "alias in any case", theme: "theme: SAKURA\n", want: "Pink"},
+		{name: "unknown", theme: "theme: neon\n", wantErr: `theme: unknown theme "neon"; use one of: dark, darcula, pink, terminal`},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			p := discoverInTempHome(t)
+			config := "models:\n  - name: m\n    api_key: k\n" + tc.theme
+			require.NoError(t, os.WriteFile(p.Global().ConfigFile(), []byte(config), 0o644))
+
+			err := p.LoadConfig()
+			if tc.wantErr != "" {
+				require.ErrorContains(t, err, tc.wantErr)
+				return
+			}
+			require.NoError(t, err)
+			assert.Equal(t, tc.want, p.Config().ThemeName)
+			th, ok := components.ThemeByName(tc.want)
+			require.True(t, ok)
+			assert.Equal(t, th, p.Config().Theme())
+		})
+	}
 }
 
 func TestLoadConfigEnvOverrides(t *testing.T) {

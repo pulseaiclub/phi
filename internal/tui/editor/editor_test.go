@@ -590,6 +590,7 @@ func branchEditor(t *testing.T) *Editor {
 		dir,
 		nil,
 		nil,
+		"",
 		e,
 		nil,
 	)
@@ -1300,6 +1301,7 @@ Do the work.
 		dir,
 		nil,
 		[]string{filepath.Join(dir, "skills")},
+		"",
 		e,
 		nil,
 	)

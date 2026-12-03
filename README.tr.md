@@ -188,6 +188,7 @@ models:
     think_level: high       # isteğe bağlı: off | minimal | low | medium | high | …
 
 skill_path: ~/.phi/skills # SKILL.md dosyalarının yüklendiği yer; "~/…" genişletilir
+theme: dark               # yerleşik TUI teması: dark (varsayılan) | darcula | pink | terminal
 
 agents:
   enabled: true           # varsayılan; agent_* alt ajan araçlarını devre dışı bırakmak için false yapın
@@ -254,7 +255,7 @@ Düzenleyici şunları destekler:
 | `Shift+Enter`  | İsteme yeni satır ekle          |
 | `Ctrl+Shift+C` | Seçili döküm metnini kopyala    |
 
-Temalar: `Dark` (varsayılan), `Darcula`, `Pink` ve `Terminal`; paletten settings → theme altından değiştirilebilir.
+Temalar: `Dark` (varsayılan), `Darcula`, `Pink` ve `Terminal`; paletten settings → theme altından değiştirilebilir. Başlangıç teması `~/.phi/config.yaml` içindeki `theme:` anahtarıyla (`phi config` içindeki Appearance bölümü) seçilir; tema listesinde Ctrl+S ve ardından Y/Enter, vurgulanan temayı başlangıç teması olarak kaydeder.
 
 ## Diff inceleme
 

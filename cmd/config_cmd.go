@@ -18,7 +18,7 @@ var configCommand = cli.Command{
 	Name: "config",
 	Desc: "edit the meta config in a terminal UI",
 	Long: `Edit the meta config in a full-screen terminal UI (models, skills,
-sub-agents). Changes are written only on save; the previous file
+sub-agents, theme). Changes are written only on save; the previous file
 is kept next to it as config.yaml.bak.`,
 }
 
@@ -43,6 +43,13 @@ func runConfigEditor() error {
 		return err
 	}
 
+	// The form opens in the theme the file selects; its Appearance row re-colors
+	// the form live while cycling.
+	theme := components.DefaultTheme()
+	if th, ok := components.ThemeByName(doc.Theme); ok {
+		theme = th
+	}
+
 	vx, err := xui.New(xui.Options{Mouse: true, BracketedPaste: true})
 	if err != nil {
 		fmt.Fprintln(os.Stderr, "phi: terminal UI:", err)
@@ -59,7 +66,7 @@ func runConfigEditor() error {
 		doc,
 		path,
 		proj.Global().SkillsDir(),
-		components.DefaultTheme(),
+		theme,
 		fetchModels,
 		application.RequestRedraw,
 	)
