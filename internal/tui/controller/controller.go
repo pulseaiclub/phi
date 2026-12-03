@@ -77,10 +77,8 @@ type EngineController struct {
 
 	bus *Bus
 
-	sessionDir string
-	cwd        string
-	modelMu    sync.RWMutex // Protect engine/session/model snapshots read by background jobs and local bash.
-	modelCfg   coretypes.ModelConfig
+	modelMu  sync.RWMutex // Protect engine/session/model snapshots read by background jobs and local bash.
+	modelCfg coretypes.ModelConfig
 	// roleModels maps sub-agent role → model name. Empty → inherit modelCfg.
 	roleModels map[job.Role]string
 	jobs       *job.Manager
@@ -101,16 +99,12 @@ func NewController(bus *Bus, proj *project.Project) (controller *EngineControlle
 		return nil, err
 	}
 	config := proj.Config()
-	cwd := proj.Root()
-	sessionDir := proj.SessionDir()
 	modelCfg := config.Model()
 	roleModels := config.Agents.Models.RoleOverrides()
 
 	c := &EngineController{
 		bus:           bus,
 		proj:          proj,
-		cwd:           cwd,
-		sessionDir:    sessionDir,
 		askTimeoutSec: defaultAskTimeoutSec,
 		modelCfg:      modelCfg,
 		roleModels:    roleModels,
@@ -118,8 +112,8 @@ func NewController(bus *Bus, proj *project.Project) (controller *EngineControlle
 	c.agentsEnabled.Store(config.Agents.Enabled)
 
 	sessOpts := []agent.SessionOption{
-		agent.WithCwd(cwd),
-		agent.WithSessionDir(sessionDir),
+		agent.WithCwd(proj.Root()),
+		agent.WithSessionDir(proj.SessionDir()),
 		agent.WithPersist(true),
 		agent.WithModel(modelCfg.Name),
 	}
@@ -706,7 +700,10 @@ func (c *EngineController) AppendUserBash(sessionID, command, output string, exi
 }
 
 func (c *EngineController) SessionDir() string {
-	return c.sessionDir
+	if c.proj == nil {
+		return ""
+	}
+	return c.proj.SessionDir()
 }
 
 func (c *EngineController) SessionFile() string {
@@ -728,8 +725,8 @@ func (c *EngineController) Resume(id string) (cwdWarning string, err error) {
 	}
 
 	sessOpts := []agent.SessionOption{
-		agent.WithCwd(c.cwd),
-		agent.WithSessionDir(c.sessionDir),
+		agent.WithCwd(c.proj.Root()),
+		agent.WithSessionDir(c.proj.SessionDir()),
 		agent.WithPersist(true),
 		agent.WithModel(cfg.Name),
 		agent.WithResumeID(id),
@@ -753,8 +750,8 @@ func (c *EngineController) Resume(id string) (cwdWarning string, err error) {
 	}
 	c.commitSessionSwitch("resume", id)
 	c.swapExtensionRunner(extRunner)
-	if sessCwd := sess.Cwd(); sessCwd != "" && c.cwd != "" && sessCwd != c.cwd {
-		cwdWarning = fmt.Sprintf("cwd %s ≠ %s", filepath.Base(sessCwd), filepath.Base(c.cwd))
+	if sessCwd := sess.Cwd(); sessCwd != "" && c.proj.Root() != "" && sessCwd != c.proj.Root() {
+		cwdWarning = fmt.Sprintf("cwd %s ≠ %s", filepath.Base(sessCwd), filepath.Base(c.proj.Root()))
 	}
 	c.activateSession(eng, sess, cfg, "resume", prevID)
 	return cwdWarning, nil
@@ -772,8 +769,8 @@ func (c *EngineController) NewSession() error {
 		return err
 	}
 	sessOpts := []agent.SessionOption{
-		agent.WithCwd(c.cwd),
-		agent.WithSessionDir(c.sessionDir),
+		agent.WithCwd(c.proj.Root()),
+		agent.WithSessionDir(c.proj.SessionDir()),
 		agent.WithPersist(true),
 		agent.WithModel(cfg.Name),
 	}
@@ -845,7 +842,7 @@ func (c *EngineController) installEngine(eng *agent.Engine, sess *agent.Session,
 // discardFork drops a fork the controller never switched to, so a failed switch
 // does not leave an unreachable session in the session list.
 func (c *EngineController) discardFork(id string) {
-	if _, err := session.DeleteSession(c.sessionDir, id); err != nil {
+	if _, err := session.DeleteSession(c.proj.SessionDir(), id); err != nil {
 		debuglog.Logf("session: drop unused fork %s: %v", id, err)
 	}
 }
@@ -853,7 +850,7 @@ func (c *EngineController) discardFork(id string) {
 // preflightSessionSwitch asks extensions whether a switch may happen. Nothing
 // is mutated yet: a denial leaves the current session untouched.
 func (c *EngineController) preflightSessionSwitch(reason, targetID string) (prevID string, err error) {
-	if c.sessionDir == "" {
+	if c.SessionDir() == "" {
 		return "", errors.New("session directory not configured")
 	}
 	prevID = c.SessionID()
