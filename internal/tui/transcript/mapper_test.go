@@ -263,3 +263,62 @@ func TestMapperToolExpandedFromRun(t *testing.T) {
 	assert.True(t, tb.Expanded)
 	assert.Equal(t, "# steps\n1. a", tb.Output)
 }
+
+// An edit row is a DiffBlock: its unified diff renders as a diff, and a run
+// that changes in place (streaming, then done) patches the same block.
+func TestMapperEditToolRendersDiffBlock(t *testing.T) {
+	m := transcript.NewMapper(components.DefaultTheme(), nil, nil)
+	patch := "x.go\n--- a/x.go\n+++ b/x.go\n@@ -1 +1 @@\n-a\n+b\n"
+	snap := session.Snapshot{
+		Messages: []session.Message{{
+			ID: "a1", Role: session.RoleAssistant, State: session.StateComplete,
+			Content: []session.ContentBlock{{Type: session.BlockToolUse, ID: "t1", Name: "edit"}},
+		}},
+		Tools: map[string]session.ToolRun{
+			"t1": {
+				ToolUseID: "t1", Name: "edit", Status: session.ToolInProgress,
+				Detail: "x.go", Output: patch,
+			},
+		},
+	}
+	entries, ids, _ := m.Sync(nil, nil, snap)
+	require.Len(t, entries, 1)
+	db, ok := entries[0].(*block.DiffBlock)
+	require.True(t, ok, "expected *block.DiffBlock, got %T", entries[0])
+	assert.Equal(t, patch, db.Output)
+	assert.True(t, db.Expanded, "an edit row opens on its patch")
+
+	// A finished run without Result.Expanded (a reloaded session, say) still
+	// opens: the policy is the mapper's, not the live tool's.
+	snap.Tools["t1"] = session.ToolRun{
+		ToolUseID: "t1", Name: "edit", Status: session.ToolDone, Detail: "x.go", Output: patch,
+	}
+	entries, ids, dirty := m.Sync(entries, ids, snap)
+	require.Len(t, entries, 1)
+	db, ok = entries[0].(*block.DiffBlock)
+	require.True(t, ok, "the same block must be patched in place")
+	assert.Equal(t, status.ToolDone, db.Status)
+	assert.True(t, db.Expanded)
+	assert.Equal(t, []int{0}, dirty, "the status changed the row")
+
+	// The user's collapse outlives later patches of the same run.
+	db.OnToggle(false)
+	snap.Tools["t1"] = session.ToolRun{
+		ToolUseID: "t1", Name: "edit", Status: session.ToolDone, Detail: "x.go, y.go", Output: patch,
+	}
+	entries, _, _ = m.Sync(entries, ids, snap)
+	db, ok = entries[0].(*block.DiffBlock)
+	require.True(t, ok)
+	assert.False(t, db.Expanded, "a user toggle beats the open-by-default policy")
+	assert.Equal(t, "x.go, y.go", db.Detail)
+
+	// A tool that merely shares the name but returns no diff still gets the
+	// DiffBlock, which falls back to the plain body.
+	snap.Tools["t1"] = session.ToolRun{
+		ToolUseID: "t1", Name: "edit", Status: session.ToolDone, Detail: "x.go", Output: "nothing to edit",
+	}
+	entries, _, _ = m.Sync(entries, ids, snap)
+	db, ok = entries[0].(*block.DiffBlock)
+	require.True(t, ok)
+	assert.Equal(t, "nothing to edit", db.Output)
+}

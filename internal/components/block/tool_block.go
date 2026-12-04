@@ -27,10 +27,7 @@ type ToolBlock struct {
 }
 
 func (toolBlock *ToolBlock) theme() components.Theme {
-	if toolBlock.Theme.Success.Fg.Kind == 0 && toolBlock.Theme.Foreground.Fg.Kind == 0 {
-		return components.DefaultTheme()
-	}
-	return toolBlock.Theme
+	return themeOr(toolBlock.Theme)
 }
 
 func (toolBlock *ToolBlock) hasBody() bool {
@@ -111,22 +108,7 @@ func (toolBlock *ToolBlock) Draw(ctx components.DrawContext) components.Surface 
 
 	var bodyLines []components.RichLine
 	if toolBlock.Expanded && toolBlock.hasBody() {
-		bodyW := w
-		if bodyW > 2 {
-			bodyW -= 2
-		}
-		if err := strings.TrimSpace(toolBlock.Error); err != "" {
-			bodyLines = append(bodyLines, components.WrapSpans([]components.Span{
-				{Text: "Error: " + err, Style: th.Destructive},
-			}, bodyW, ctx.Method)...)
-		}
-		if out := strings.TrimSpace(toolBlock.Output); out != "" {
-			fg := th.Foreground
-			fg.Dim = true
-			bodyLines = append(bodyLines, components.WrapSpans([]components.Span{
-				{Text: out, Style: fg},
-			}, bodyW, ctx.Method)...)
-		}
+		bodyLines = toolBodyLines(toolBlock.Error, toolBlock.Output, th, w, ctx.Method)
 	}
 
 	h := len(titleLines) + len(bodyLines)
