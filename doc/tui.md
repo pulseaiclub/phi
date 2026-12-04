@@ -54,7 +54,7 @@ internal/tui/
 | `controller` | `Controller` runs `agent.Engine`; publishes `Msg` to the bus only |
 | `transcript` | Projects `session.Event` → message list; sub-agent rows; copy selection |
 | `composer` | Keyboard routing for chat, `/` slash, `?` shortcuts, `@` mention, `!` shell completion, Ctrl+K palette |
-| `footer` | Status label helpers and bottom footer row renderer |
+| `footer` | Bottom row renderer: extension status and update hint |
 | `overlays` | Modal ext-confirm / error panels; replaces composer when active |
 | `components/pane` | Full-screen source viewer (`/code`) and Git diff review (`/diff`) |
 | `submit` | User submit path: agent prompt, slash commands, `!bash`, cancel |
