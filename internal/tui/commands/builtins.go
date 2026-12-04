@@ -15,6 +15,7 @@ type BuiltinComposer interface {
 	SetModelLabel(name, thinkLevel string)
 	AddPendingSkill(name string)
 	SetPaletteCommands([]palette.PaletteCommand)
+	PushPalette(title string, cmds []palette.PaletteCommand)
 	ShowList(items []listpicker.Item, cfg listpicker.ShowConfig, onAccept, onDelete func(listpicker.Item))
 	ShowSessionList(items []session.SessionMeta, currentID string, onAccept, onDelete func(id string))
 	RefreshSessionList(items []session.SessionMeta)

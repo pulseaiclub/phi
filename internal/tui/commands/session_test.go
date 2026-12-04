@@ -77,7 +77,7 @@ func TestSessionCommands_ForkRejectsArguments(t *testing.T) {
 
 	reg := NewCommandRegistry()
 	s.Register(reg)
-	assert.True(t, reg.DispatchSlash("/fork now", NewContext(bus, nil)))
+	assert.True(t, reg.DispatchSlash("/fork now", NewContext(bus)))
 	assert.Contains(t, drainToast(t, bus), "Usage: /fork", "arguments must not fall through to a prompt")
 }
 

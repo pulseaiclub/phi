@@ -50,6 +50,8 @@ func (s *stubBuiltinComposer) SetPaletteCommands(cmds []palette.PaletteCommand) 
 	s.pal = cmds
 }
 
+func (*stubBuiltinComposer) PushPalette(string, []palette.PaletteCommand) {}
+
 func (s *stubBuiltinComposer) ShowList(
 	items []listpicker.Item,
 	_ listpicker.ShowConfig,
@@ -132,7 +134,7 @@ func TestNewBuiltinRegistry_RegistersDomains(t *testing.T) {
 
 	b := NewBuiltinRegistry(
 		r,
-		NewContext(bus, nil),
+		NewContext(bus),
 		bus,
 		nil,
 		comp,
@@ -155,7 +157,7 @@ func TestNewBuiltinRegistry_RegistersDomains(t *testing.T) {
 	assert.Equal(t, "/compact", b.Registry.LookupInsert("compact"))
 	assert.Equal(t, "/diff ", b.Registry.LookupInsert("diff"))
 
-	ctx := NewContext(bus, nil)
+	ctx := NewContext(bus)
 	paletteCmds := b.Registry.BuildPalette(ctx)
 	ids := make(map[string]bool, len(paletteCmds))
 	for _, c := range paletteCmds {

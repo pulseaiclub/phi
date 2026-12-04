@@ -29,6 +29,7 @@ type Submitter struct {
 	activity   *controller.ActivityHandler
 	composer   composer.Input
 	bash       *BashRunner
+	busy       *Busy
 
 	commandContext commands.Context
 
@@ -38,7 +39,8 @@ type Submitter struct {
 }
 
 // NewSubmitter builds a Submitter from explicit collaborators (no *Editor back-pointer).
-// BashRunner is composed internally from transcript/composer/bus.
+// BashRunner is composed internally from transcript/composer/bus. busy is the
+// run-state cell the composer also reads; it must be non-nil.
 func NewSubmitter(
 	ctrl *controller.EngineController,
 	commands *commands.CommandRegistry,
@@ -48,23 +50,23 @@ func NewSubmitter(
 	bus *controller.Bus,
 	commandContext commands.Context,
 	overlays OverlayGuard,
+	busy *Busy,
 ) *Submitter {
+	if busy == nil {
+		panic("submit.NewSubmitter: busy is nil; pass the *Busy shared with the composer")
+	}
 	return &Submitter{
 		ctrl:           ctrl,
 		commands:       commands,
 		transcript:     transcript,
 		activity:       activity,
 		composer:       composer,
-		bash:           newBashRunner(transcript, composer, bus, ctrl),
+		bash:           newBashRunner(transcript, composer, bus, ctrl, busy),
+		busy:           busy,
 		commandContext: commandContext,
 		bus:            bus,
 		overlays:       overlays,
 	}
-}
-
-// SyncBashBorder updates composer chrome for "!cmd" prefix.
-func (s *Submitter) SyncBashBorder(text string) {
-	s.bash.SyncBorder(text)
 }
 
 // Submit handles a user prompt from the composer (agent, slash, or bash).
@@ -79,14 +81,14 @@ func (s *Submitter) Submit(text string) {
 		if insert, ok := s.commands.IncompleteSlash(text); ok {
 			s.composer.HideCompleters()
 			s.composer.SetInput(insert)
-			s.composer.SyncBashBorder("")
+			s.composer.SetBashBorderActive(false)
 			return
 		}
 		if s.commandContext != nil && s.commands.DispatchSlash(text, s.commandContext) {
 			s.composer.HideCompleters()
 			s.composer.ClearInput()
 			s.composer.ClearPendingImages()
-			s.composer.SyncBashBorder("")
+			s.composer.SetBashBorderActive(false)
 			return
 		}
 	}
@@ -192,13 +194,13 @@ func (s *Submitter) Cancel() {
 
 // RunningBash reports whether a local "!cmd" is in flight.
 func (s *Submitter) RunningBash() bool {
-	return s.bash.Running()
+	return s.busy.RunningBash()
 }
 
 // IsBusy reports agent stream, the pre-token window of a request in flight, or
 // local bash activity.
 func (s *Submitter) IsBusy() bool {
-	return s.transcript.IsStreaming() || s.bash.Running() || s.activity.TurnPending()
+	return s.busy.IsBusy()
 }
 
 // StreamActive reports whether user input should be blocked for stream/overlays.

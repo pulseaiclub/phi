@@ -104,22 +104,35 @@ func NewEditor(
 		bus:      bus,
 		ctrl:     ctrl,
 		toast:    toast.Toast{Theme: theme},
-		composer: composer.NewComposerPane(theme, modelLabel, cwd),
 		footer:   footer.NewFooterChrome(theme),
 		spin:     status.NewSpinner(theme.ToolName),
 		activity: controller.NewActivityHandler(),
 	}
 	e.activity.SetOnChange(e.onActivityChange)
-	e.composer.SetBashPredictor(composer.NewBashPredictor(cwd))
-	// Prompt recall is opt-in: it persists what the user typed under the home
-	// directory, so it stays off until PHI_PROMPT_HISTORY turns it on.
-	if dir := ctrl.SessionDir(); dir != "" && shellhist.PromptsEnabled() {
-		e.composer.SetPromptHistory(shellhist.NewPromptHistory(dir))
-	}
 	e.transcript = transcript.NewTranscriptPane(theme, e.spin, "Phi "+version.Version)
+	e.transcript.SetCopyHandlers(e.bus, e.copyToClipboard)
+
+	// Assembly is a straight line: every pane is built after the things it
+	// reads. The composer comes before overlays and the submitter because it
+	// needs neither — it reads run state from the shared Busy cell, and the
+	// editor routes overlay keys before the composer sees them.
+	busy := submit.NewBusy(e.transcript, e.activity)
+	registry := commands.NewCommandRegistry()
+	cmdCtx := commands.NewContext(e.bus)
+	e.composer = composer.NewComposerPane(theme, modelLabel, cwd, composer.Deps{
+		Bus:        e.bus,
+		Transcript: e.transcript,
+		Busy:       busy,
+		Commands:   registry,
+		CommandCtx: cmdCtx,
+		Focus:      e.App,
+		Engine:     e.ctrl,
+		Redraw:     queueRefresh(vx),
+		History:    promptHistory(ctrl),
+		Predictor:  composer.NewBashPredictor(cwd),
+	})
 	e.syncStatusSlot()
 	e.overlays = overlays.NewOverlays(theme, e.activity, e.composer, e, modelNames)
-	e.transcript.SetCopyHandlers(e.bus, e.copyToClipboard)
 	e.diff = pane.NewDiff(e.theme, cwd,
 		e.publishSubmit,
 		e.copyToClipboard,
@@ -131,11 +144,6 @@ func NewEditor(
 		e.publishToast,
 	)
 
-	// Assembly order matters once: the registry has no domain deps, the
-	// submitter needs that registry, the domains need the submitter. Every
-	// collaborator lands in a constructor — no late Bind, no setter callbacks.
-	registry := commands.NewCommandRegistry()
-	cmdCtx := commands.NewContext(e.bus, e.composer.PushPalette)
 	e.submitter = submit.NewSubmitter(
 		e.ctrl,
 		registry,
@@ -145,6 +153,7 @@ func NewEditor(
 		e.bus,
 		cmdCtx,
 		e.overlays,
+		busy,
 	)
 	// The theme picker marks the built-in the UI started with; a custom palette
 	// has no name, so nothing is marked until the first switch.
@@ -166,22 +175,6 @@ func NewEditor(
 	e.commands = builtins.Registry
 	e.extCmds = builtins.Ext
 
-	e.composer.Wire(composer.WireDeps{
-		Transcript:            e.transcript,
-		Submitter:             e.submitter,
-		Commands:              e.commands,
-		CommandCtx:            cmdCtx,
-		Bus:                   e.bus,
-		DrainBus:              e.drainBus,
-		OnRedraw:              e.vx.QueueRefresh,
-		ImageEnabled:          e.ctrl.ImageEnabled,
-		OverlayBlocksComposer: e.blocksComposer,
-		HandleOverlayKey:      e.overlays.HandleKey,
-		HandleCopyKey:         e.handleCopyKey,
-		RequestFocusEditor:    e.FocusEditor,
-		RequestFocus:          e.App.RequestFocus,
-		CtrlClose:             e.ctrl.Close,
-	})
 	// The palette draws inside the transcript area, so the draft below stays
 	// clickable; keep it from taking the keyboard while the palette is open.
 	e.App.ModalInput = e.composer.PaletteOpen
@@ -389,14 +382,24 @@ func (e *Editor) applyFooterMessage(msg controller.FooterMsg) {
 	}
 }
 
-func (e *Editor) blocksComposer() bool {
-	if e.overlays.BlocksComposer() {
-		return true
+// queueRefresh is the composer's repaint hook; a headless editor (nil vx) has
+// no screen to refresh.
+func queueRefresh(vx *xui.XUI) func() {
+	if vx == nil {
+		return nil
 	}
-	if e.diff.Active() {
-		return true
+	return vx.QueueRefresh
+}
+
+// promptHistory returns the prompt recall ring, or nil when recall is off. It
+// persists what the user typed under the home directory, so it stays opt-in
+// behind PHI_PROMPT_HISTORY.
+func promptHistory(ctrl *controller.EngineController) composer.PromptHistory {
+	dir := ctrl.SessionDir()
+	if dir == "" || !shellhist.PromptsEnabled() {
+		return nil
 	}
-	return e.code.Active()
+	return shellhist.NewPromptHistory(dir)
 }
 
 // OpenDiff and OpenCode each close the other: two full-screen overlays cannot
@@ -529,11 +532,20 @@ func (e *Editor) Handle(ctx *components.EventContext, ev xui.Event) {
 		}
 		return
 	}
+	// Modal overlays replace the composer slot, so they get keys first: the
+	// composer never has to ask whether an overlay is blocking it.
+	switch ev := ev.(type) {
+	case xui.FocusEvent:
+		if e.overlays.Active() {
+			e.FocusEditor()
+			return
+		}
+	case xui.KeyEvent:
+		if e.overlays.HandleKey(ctx, ev) {
+			return
+		}
+	}
 	e.composer.Handle(ctx, ev)
-}
-
-func (e *Editor) handleCopyKey(ctx *components.EventContext, ke xui.KeyEvent) bool {
-	return e.transcript.HandleCopyKey(ctx, ke)
 }
 
 // FocusEditor returns keyboard focus to the editor itself; full-screen

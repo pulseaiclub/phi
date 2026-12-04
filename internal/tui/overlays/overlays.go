@@ -72,11 +72,6 @@ func (o *Overlays) Active() bool {
 	return o.confirm != nil || o.selectUI != nil || o.inputUI != nil || o.err != nil || o.modelPick != nil
 }
 
-// BlocksComposer reports whether composer input should be disabled.
-func (o *Overlays) BlocksComposer() bool {
-	return o.Active()
-}
-
 // BlocksSessionSwitch reports modal blockers independent of activity. Extension
 // confirmations use ActivityAwaitingApproval, including its expiry handling.
 func (o *Overlays) BlocksSessionSwitch() bool {

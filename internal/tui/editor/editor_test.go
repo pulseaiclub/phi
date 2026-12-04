@@ -47,6 +47,8 @@ func (r *recordingComposer) SetPaletteCommands(cmds []palette.PaletteCommand) {
 	r.last = cmds
 }
 
+func (*recordingComposer) PushPalette(string, []palette.PaletteCommand) {}
+
 // Extensions can change underneath the palette (a reload, an extension unloading
 // itself). The palette has to be re-derived, or it keeps advertising commands
 // whose process is already gone.
@@ -186,20 +188,8 @@ func TestActivityChangeRestartsSpinnerPace(t *testing.T) {
 
 func diffEditor(t *testing.T, dir string) *Editor {
 	t.Helper()
-	e := NewEditor(app.NewApp(nil), controller.NewBus(nil), &controller.EngineController{}, nil,
+	return NewEditor(app.NewApp(nil), controller.NewBus(nil), &controller.EngineController{}, nil,
 		components.DefaultTheme(), dir, "", nil, nil)
-	// Keep the real focus/blocking wiring without a terminal redraw callback.
-	e.composer.Wire(composer.WireDeps{
-		Transcript:            e.transcript,
-		Submitter:             e.submitter,
-		Commands:              e.commands,
-		Bus:                   e.bus,
-		DrainBus:              e.drainBus,
-		OverlayBlocksComposer: e.blocksComposer,
-		RequestFocusEditor:    func() { e.App.RequestFocus(e) },
-		RequestFocus:          e.App.RequestFocus,
-	})
-	return e
 }
 
 func diffKey(e *Editor, code xui.KeyCode, r rune) *components.EventContext {
@@ -224,7 +214,7 @@ func TestDiffPickerCombinesFilesAndReturnsToSelection(t *testing.T) {
 	writeDiffFile(t, dir, "new.txt", "untracked-line\n")
 	e := diffEditor(t, dir)
 
-	require.True(t, e.commands.DispatchSlash("/diff", commands.NewContext(e.bus, nil)))
+	require.True(t, e.commands.DispatchSlash("/diff", commands.NewContext(e.bus)))
 	assert.False(t, e.diff.Active())
 	text := branchOverlay(t, e)
 	assert.Contains(t, text, "Changes")
@@ -250,7 +240,7 @@ func TestDiffPickerCombinesFilesAndReturnsToSelection(t *testing.T) {
 	diffKey(e, xui.KeyEscape, 0)
 	_, open := e.composer.ListOverlay(components.DrawContext{})
 	assert.False(t, open)
-	assert.False(t, e.blocksComposer())
+	assert.False(t, overlayOwnsKeyboard(e), "nothing may keep the keyboard from the composer")
 }
 
 func TestDiffPickerEmptyAndGitError(t *testing.T) {
@@ -308,7 +298,7 @@ func TestDiffPickerClearsBranchDeleteHandler(t *testing.T) {
 	dir := gitFixtureRepo(t)
 	writeDiffFile(t, dir, "new.txt", "content\n")
 	e := diffEditor(t, dir)
-	require.True(t, e.commands.DispatchSlash("/branch", commands.NewContext(e.bus, nil)))
+	require.True(t, e.commands.DispatchSlash("/branch", commands.NewContext(e.bus)))
 	e.OpenDiff(nil)
 	e.Handle(&components.EventContext{}, xui.KeyEvent{Press: true, Code: xui.KeyRune, Rune: 'x', Mods: xui.ModCtrl})
 	assert.NotContains(t, branchOverlay(t, e), "Delete")
@@ -352,10 +342,10 @@ func TestCodeCommandOpensPane(t *testing.T) {
 	e := newTestEditor(t)
 	require.NotNil(t, e.code, "NewEditor must construct the code pane")
 
-	require.True(t, e.commands.DispatchSlash("/code a.go", commands.NewContext(e.bus, nil)))
+	require.True(t, e.commands.DispatchSlash("/code a.go", commands.NewContext(e.bus)))
 
 	require.True(t, e.code.Active())
-	assert.True(t, e.blocksComposer(), "the overlay owns the keyboard")
+	assert.True(t, overlayOwnsKeyboard(e), "the overlay owns the keyboard")
 
 	surf := frame(t, e)
 	require.NotNil(t, surf.Widget, "an overlay surface must point back at the Editor")
@@ -365,7 +355,7 @@ func TestCodeCommandOpensPane(t *testing.T) {
 
 func TestCodeCommandAcceptsLineSuffix(t *testing.T) {
 	e := newTestEditor(t)
-	require.True(t, e.commands.DispatchSlash("/code a.go:3", commands.NewContext(e.bus, nil)))
+	require.True(t, e.commands.DispatchSlash("/code a.go:3", commands.NewContext(e.bus)))
 	require.True(t, e.code.Active())
 
 	// Line 3 is `func main() {}`; the caret sits on the code, not in column 0.
@@ -375,7 +365,7 @@ func TestCodeCommandAcceptsLineSuffix(t *testing.T) {
 // An @ prefix is expanded to ./ so the shell can complete the path.
 func TestCodeCommandExpandsAtPrefix(t *testing.T) {
 	e := newTestEditor(t)
-	require.True(t, e.commands.DispatchSlash("/code @a.go", commands.NewContext(e.bus, nil)))
+	require.True(t, e.commands.DispatchSlash("/code @a.go", commands.NewContext(e.bus)))
 	require.True(t, e.code.Active())
 	assert.Contains(t, components.SurfaceText(frame(t, e)), "a.go")
 }
@@ -389,7 +379,7 @@ func TestCodeCommandWithoutPathOpensPicker(t *testing.T) {
 	writeDiffFile(t, dir, "a.go", "root file\n")
 	writeDiffFile(t, dir, "internal/a.go", "nested file\n")
 	e := diffEditor(t, dir)
-	require.True(t, e.commands.DispatchSlash("/code", commands.NewContext(e.bus, nil)))
+	require.True(t, e.commands.DispatchSlash("/code", commands.NewContext(e.bus)))
 	assert.False(t, e.code.Active())
 	text := strings.Join(strings.Fields(branchOverlay(t, e)), " ")
 	assert.Contains(t, text, "Files")
@@ -404,7 +394,7 @@ func TestCodeCommandWithoutPathOpensPicker(t *testing.T) {
 	assert.Contains(t, components.SurfaceText(frame(t, e)), "nested file")
 	diffKey(e, xui.KeyEscape, 0)
 	assert.False(t, e.code.Active())
-	assert.False(t, e.blocksComposer())
+	assert.False(t, overlayOwnsKeyboard(e))
 }
 
 func TestCodePickerEmptyAndCancel(t *testing.T) {
@@ -458,7 +448,7 @@ func TestCodePaneTakesKeysAndReturnsFocus(t *testing.T) {
 
 	e.Handle(&components.EventContext{}, xui.KeyEvent{Press: true, Code: xui.KeyEscape})
 	assert.False(t, e.code.Active())
-	assert.False(t, e.blocksComposer(), "closing the pane hands the keyboard back")
+	assert.False(t, overlayOwnsKeyboard(e), "closing the pane hands the keyboard back")
 }
 
 func TestClosingCodePaneReleasesFocus(t *testing.T) {
@@ -492,7 +482,7 @@ func TestOpeningCodeClosesDiff(t *testing.T) {
 func TestBranchSlashOpensPickerOverRealRepo(t *testing.T) {
 	e := branchEditor(t)
 
-	require.True(t, e.commands.DispatchSlash("/branch", commands.NewContext(e.bus, nil)))
+	require.True(t, e.commands.DispatchSlash("/branch", commands.NewContext(e.bus)))
 
 	text := branchOverlay(t, e)
 	assert.Contains(t, text, "Branches")
@@ -506,7 +496,7 @@ func TestBranchSlashOpensPickerOverRealRepo(t *testing.T) {
 func TestBranchPickerCtrlXDeletesOverRealRepo(t *testing.T) {
 	e := branchEditor(t)
 	gitFixtureRun(t, e.cwd, "branch", "old-work")
-	require.True(t, e.commands.DispatchSlash("/branch", commands.NewContext(e.bus, nil)))
+	require.True(t, e.commands.DispatchSlash("/branch", commands.NewContext(e.bus)))
 	require.Contains(t, branchOverlay(t, e), "old-work")
 
 	key := func(code xui.KeyCode, r rune, mods xui.Modifiers) {
@@ -534,7 +524,7 @@ func TestBranchPickerDeletesUnmergedBranchAfterOneConfirmation(t *testing.T) {
 			gitFixtureRun(t, e.cwd, "add", ".")
 			gitFixtureRun(t, e.cwd, "commit", "-m", "unmerged work")
 			gitFixtureRun(t, e.cwd, "checkout", "main")
-			require.True(t, e.commands.DispatchSlash("/branch", commands.NewContext(e.bus, nil)))
+			require.True(t, e.commands.DispatchSlash("/branch", commands.NewContext(e.bus)))
 			key := func(code xui.KeyCode, r rune, mods xui.Modifiers) {
 				e.composer.Handle(
 					&components.EventContext{},
@@ -572,17 +562,17 @@ func branchEditor(t *testing.T) *Editor {
 	t.Helper()
 	dir := gitFixtureRepo(t)
 	bus := controller.NewBus(nil)
-	e := &Editor{
-		composer: composer.NewComposerPane(components.DefaultTheme(), "m", dir),
-		bus:      bus,
-		cwd:      dir,
-	}
-	e.composer.Wire(composer.WireDeps{})
-
 	registry := commands.NewCommandRegistry()
+	e := &Editor{
+		composer: composer.NewComposerPane(components.DefaultTheme(), "m", dir, composer.Deps{
+			Bus: bus, Commands: registry,
+		}),
+		bus: bus,
+		cwd: dir,
+	}
 	builtins := commands.NewBuiltinRegistry(
 		registry,
-		commands.NewContext(bus, nil),
+		commands.NewContext(bus),
 		bus,
 		nil,
 		e.composer,
@@ -945,7 +935,7 @@ func TestForkSlashSwitchesToANewSession(t *testing.T) {
 	e := forkEditor(t)
 	srcID, srcFile := e.ctrl.SessionID(), e.ctrl.SessionFile()
 
-	require.True(t, e.commands.DispatchSlash("/fork", commands.NewContext(e.bus, nil)))
+	require.True(t, e.commands.DispatchSlash("/fork", commands.NewContext(e.bus)))
 	e.drainBus()
 
 	assert.NotEqual(t, srcID, e.ctrl.SessionID(), "/fork must open the session it created")
@@ -957,7 +947,7 @@ func TestForkSlashRejectsArguments(t *testing.T) {
 	e := forkEditor(t)
 	srcID := e.ctrl.SessionID()
 
-	require.True(t, e.commands.DispatchSlash("/fork now", commands.NewContext(e.bus, nil)))
+	require.True(t, e.commands.DispatchSlash("/fork now", commands.NewContext(e.bus)))
 	e.drainBus()
 
 	assert.Equal(t, srcID, e.ctrl.SessionID(), "arguments must not fork silently")
@@ -1243,7 +1233,7 @@ func TestPaletteStaysUsableOnShortTerminals(t *testing.T) {
 func TestSkillSlashOpensPicker(t *testing.T) {
 	e := skillEditor(t)
 
-	require.True(t, e.commands.DispatchSlash("/skill", commands.NewContext(e.bus, nil)))
+	require.True(t, e.commands.DispatchSlash("/skill", commands.NewContext(e.bus)))
 
 	text := skillOverlay(t, e)
 	assert.Contains(t, text, "Skills")
@@ -1253,7 +1243,7 @@ func TestSkillSlashOpensPicker(t *testing.T) {
 // Accepting a row attaches the skill to the composer and refocuses chat.
 func TestSkillPickerAcceptAttachesSkill(t *testing.T) {
 	e := skillEditor(t)
-	require.True(t, e.commands.DispatchSlash("/skill", commands.NewContext(e.bus, nil)))
+	require.True(t, e.commands.DispatchSlash("/skill", commands.NewContext(e.bus)))
 	_, ok := e.composer.ListOverlay(components.DrawContext{
 		Max:    components.Size{Width: 100, Height: 30},
 		Method: xui.WidthUnicode,
@@ -1283,17 +1273,17 @@ Do the work.
 `), 0o644))
 
 	bus := controller.NewBus(nil)
-	e := &Editor{
-		composer: composer.NewComposerPane(components.DefaultTheme(), "m", dir),
-		bus:      bus,
-		cwd:      dir,
-	}
-	e.composer.Wire(composer.WireDeps{})
-
 	registry := commands.NewCommandRegistry()
+	e := &Editor{
+		composer: composer.NewComposerPane(components.DefaultTheme(), "m", dir, composer.Deps{
+			Bus: bus, Commands: registry,
+		}),
+		bus: bus,
+		cwd: dir,
+	}
 	builtins := commands.NewBuiltinRegistry(
 		registry,
-		commands.NewContext(bus, nil),
+		commands.NewContext(bus),
 		bus,
 		nil,
 		e.composer,
@@ -1318,4 +1308,10 @@ func skillOverlay(t *testing.T, e *Editor) string {
 	})
 	require.True(t, ok, "/skill must open the picker")
 	return components.SurfaceText(overlay.Surface)
+}
+
+// overlayOwnsKeyboard reports whether Editor.Handle routes keys away from the
+// composer: a full-screen pane or a modal in the composer slot is showing.
+func overlayOwnsKeyboard(e *Editor) bool {
+	return e.diff.Active() || e.code.Active() || e.overlays.Active()
 }

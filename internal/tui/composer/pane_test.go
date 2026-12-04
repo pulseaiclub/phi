@@ -23,20 +23,32 @@ import (
 // png1x1Base64 is a 1x1 transparent PNG (same fixture as util/image tests).
 const png1x1Base64 = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg=="
 
+func testDeps() Deps {
+	return Deps{Bus: controller.NewBus(nil), Commands: commands.NewCommandRegistry()}
+}
+
+func TestNewComposerPaneRequiresBusAndCommands(t *testing.T) {
+	th := components.DefaultTheme()
+	require.PanicsWithValue(t, "composer: Bus is required", func() {
+		NewComposerPane(th, "m", "/tmp", Deps{Commands: commands.NewCommandRegistry()})
+	})
+	require.PanicsWithValue(t, "composer: Commands is required", func() {
+		NewComposerPane(th, "m", "/tmp", Deps{Bus: controller.NewBus(nil)})
+	})
+}
+
 func TestTryAttachClipboardImageBlockedWithoutModelSupport(t *testing.T) {
-	c := NewComposerPane(components.DefaultTheme(), "m", "/tmp")
-	bus := controller.NewBus(nil)
-	c.bus = bus
+	c := NewComposerPane(components.DefaultTheme(), "m", "/tmp", testDeps())
 	c.imageEnabled = func() bool { return false }
 
 	ctx := &components.EventContext{}
 	require.True(t, c.tryAttachClipboardImage(ctx))
 	assert.True(t, ctx.Consume)
-	assert.Contains(t, drainToast(t, bus), "does not support images")
+	assert.Contains(t, drainToast(t, c.bus), "does not support images")
 }
 
 func TestTryAttachClipboardImageFallsThroughWhenSupported(t *testing.T) {
-	c := NewComposerPane(components.DefaultTheme(), "m", "/tmp")
+	c := NewComposerPane(components.DefaultTheme(), "m", "/tmp", testDeps())
 	c.imageEnabled = func() bool { return true }
 
 	ctx := &components.EventContext{}
@@ -46,7 +58,7 @@ func TestTryAttachClipboardImageFallsThroughWhenSupported(t *testing.T) {
 }
 
 func TestTryAttachClipboardImageAllowedWithoutModelInfo(t *testing.T) {
-	c := NewComposerPane(components.DefaultTheme(), "m", "/tmp")
+	c := NewComposerPane(components.DefaultTheme(), "m", "/tmp", testDeps())
 
 	ctx := &components.EventContext{}
 	require.False(t, c.tryAttachClipboardImage(ctx))
@@ -59,16 +71,14 @@ func TestAcceptMentionImageBlockedWithoutModelSupport(t *testing.T) {
 	path := filepath.Join(dir, "pixel.png")
 	require.NoError(t, os.WriteFile(path, png, 0o644))
 
-	c := NewComposerPane(components.DefaultTheme(), "m", dir)
-	bus := controller.NewBus(nil)
-	c.bus = bus
+	c := NewComposerPane(components.DefaultTheme(), "m", dir, testDeps())
 	c.imageEnabled = func() bool { return false }
 	c.Chat.Value = "@pixel.png"
 	c.Chat.Cursor = len(c.Chat.Value)
 
 	c.acceptMention(mention.Item{Path: "pixel.png"})
 
-	assert.Contains(t, drainToast(t, bus), "does not support images")
+	assert.Contains(t, drainToast(t, c.bus), "does not support images")
 	assert.Empty(t, c.Chat.PendingImages)
 	assert.Equal(t, "@pixel.png ", c.Chat.Value)
 }
@@ -92,7 +102,7 @@ func TestAcceptMentionImageAttachesWhenSupported(t *testing.T) {
 	path := filepath.Join(dir, "pixel.png")
 	require.NoError(t, os.WriteFile(path, png, 0o644))
 
-	c := NewComposerPane(components.DefaultTheme(), "m", dir)
+	c := NewComposerPane(components.DefaultTheme(), "m", dir, testDeps())
 	c.imageEnabled = func() bool { return true }
 	c.Chat.Value = "@pixel.png"
 	c.Chat.Cursor = len(c.Chat.Value)
@@ -110,8 +120,7 @@ func TestWireKeepsConstructorCwdForMentions(t *testing.T) {
 	require.NoError(t, err)
 	require.NoError(t, os.WriteFile(filepath.Join(dir, "pixel.png"), png, 0o644))
 
-	c := NewComposerPane(components.DefaultTheme(), "m", dir)
-	c.Wire(WireDeps{})
+	c := NewComposerPane(components.DefaultTheme(), "m", dir, testDeps())
 	c.Chat.Value = "@pixel.png"
 	c.Chat.Cursor = len(c.Chat.Value)
 
@@ -123,7 +132,7 @@ func TestWireKeepsConstructorCwdForMentions(t *testing.T) {
 
 func TestTopRightLabelPairsModelLeftOfThink(t *testing.T) {
 	th := components.DefaultTheme()
-	c := NewComposerPane(th, "sonnet", "/tmp")
+	c := NewComposerPane(th, "sonnet", "/tmp", testDeps())
 	assert.Equal(t, "sonnet", c.Chat.TopRightLabel.Text)
 	assert.Equal(t, th.IdentityOrSuccess(), c.Chat.TopRightLabel.Style)
 
@@ -194,12 +203,21 @@ func TestMentionTabCompletesIntoComposer(t *testing.T) {
 // registry: `new` (no args, runs on Enter) and `diff` (needs args).
 func wiredComposer(t *testing.T) (*ComposerPane, *controller.Bus) {
 	t.Helper()
-	c := NewComposerPane(components.DefaultTheme(), "m", t.TempDir())
+	return wiredComposerWith(t, nil)
+}
+
+// wiredComposerWith is wiredComposer with a prompt recall store.
+func wiredComposerWith(t *testing.T, history PromptHistory) (*ComposerPane, *controller.Bus) {
+	t.Helper()
 	bus := controller.NewBus(nil)
 	reg := commands.NewCommandRegistry()
 	reg.Register(commands.Command{Name: "new", Slash: true})
 	reg.Register(commands.Command{Name: "diff", Slash: true, NeedsArgs: true})
-	c.Wire(WireDeps{Commands: reg, Bus: bus})
+	c := NewComposerPane(components.DefaultTheme(), "m", t.TempDir(), Deps{
+		Bus:      bus,
+		Commands: reg,
+		History:  history,
+	})
 	return c, bus
 }
 
@@ -225,7 +243,7 @@ func submittedText(t *testing.T, bus *controller.Bus) string {
 }
 
 func TestShowBranchListDrawsRowsAndRoutesAccept(t *testing.T) {
-	c := NewComposerPane(components.DefaultTheme(), "m", "/repo")
+	c := NewComposerPane(components.DefaultTheme(), "m", "/repo", testDeps())
 	var accepted []string
 	c.ShowBranchList(
 		[]gitx.Branch{
@@ -264,16 +282,13 @@ func TestShowBranchListDrawsRowsAndRoutesAccept(t *testing.T) {
 // matters for the cancel gate.
 type busySubmitter struct{ busy bool }
 
-func (busySubmitter) RunningBash() bool     { return false }
-func (s busySubmitter) IsBusy() bool        { return s.busy }
-func (busySubmitter) SyncBashBorder(string) {}
+func (busySubmitter) RunningBash() bool { return false }
+func (s busySubmitter) IsBusy() bool    { return s.busy }
 
 // Esc has to cancel a turn whose request is still in flight — the stream has
 // not produced a token yet, so the transcript looks idle.
 func TestEscapeCancelsRequestInFlight(t *testing.T) {
-	c := NewComposerPane(components.DefaultTheme(), "m", "/tmp")
-	bus := controller.NewBus(nil)
-	c.bus = bus
+	c := NewComposerPane(components.DefaultTheme(), "m", "/tmp", testDeps())
 	c.submitter = busySubmitter{busy: true}
 
 	ctx := &components.EventContext{}
@@ -281,7 +296,7 @@ func TestEscapeCancelsRequestInFlight(t *testing.T) {
 	assert.True(t, ctx.Consume)
 
 	cancelled := false
-	for _, m := range bus.Drain() {
+	for _, m := range c.bus.Drain() {
 		if _, ok := m.(controller.CancelStreamMsg); ok {
 			cancelled = true
 		}
@@ -292,15 +307,14 @@ func TestEscapeCancelsRequestInFlight(t *testing.T) {
 // Nothing in flight: Esc stays unclaimed so it can fall through to the
 // transcript and its selection handling.
 func TestEscapeUnclaimedWhenIdle(t *testing.T) {
-	c := NewComposerPane(components.DefaultTheme(), "m", "/tmp")
-	c.bus = controller.NewBus(nil)
+	c := NewComposerPane(components.DefaultTheme(), "m", "/tmp", testDeps())
 	c.submitter = busySubmitter{}
 
 	assert.False(t, c.handleEscape(&components.EventContext{}))
 }
 
 func TestSessionPickerKeepsCurrentSelectionWithoutBadge(t *testing.T) {
-	c := NewComposerPane(components.DefaultTheme(), "m", "/repo")
+	c := NewComposerPane(components.DefaultTheme(), "m", "/repo", testDeps())
 	var accepted string
 	c.ShowSessionList([]session.SessionMeta{
 		{ID: "newest", Preview: "recent conversation"},
@@ -311,7 +325,7 @@ func TestSessionPickerKeepsCurrentSelectionWithoutBadge(t *testing.T) {
 }
 
 func TestListAcceptHandlerIsNotSharedBetweenDomains(t *testing.T) {
-	c := NewComposerPane(components.DefaultTheme(), "m", "/repo")
+	c := NewComposerPane(components.DefaultTheme(), "m", "/repo", testDeps())
 	var sessions, branches []string
 	c.ShowList(nil, listpicker.ShowConfig{}, func(item listpicker.Item) { sessions = append(sessions, item.ID) }, nil)
 	c.ShowBranchList([]gitx.Branch{{Name: "main", Current: true}}, nil, func(name string) {
@@ -326,7 +340,7 @@ func TestListAcceptHandlerIsNotSharedBetweenDomains(t *testing.T) {
 }
 
 func TestListDeleteHandlerIsNotSharedBetweenDomains(t *testing.T) {
-	c := NewComposerPane(components.DefaultTheme(), "m", "/repo")
+	c := NewComposerPane(components.DefaultTheme(), "m", "/repo", testDeps())
 	var sessions, branches []string
 	c.ShowSessionList(nil, "", nil, func(id string) { sessions = append(sessions, id) })
 	c.ShowBranchList([]gitx.Branch{{Name: "main", Current: true}}, nil, nil, func(name string) {
@@ -346,7 +360,7 @@ func TestListDeleteHandlerIsNotSharedBetweenDomains(t *testing.T) {
 // A remote row deletes as itself and still accepts as the local branch that
 // tracks it — the two refs are one row, two operations.
 func TestShowBranchListSplitsAcceptAndDeleteIdentities(t *testing.T) {
-	c := NewComposerPane(components.DefaultTheme(), "m", "/repo")
+	c := NewComposerPane(components.DefaultTheme(), "m", "/repo", testDeps())
 	var accepted, deleted []string
 	c.ShowBranchList(
 		[]gitx.Branch{{Name: "feat"}, {Name: "origin/feat", Remote: true}},
@@ -366,7 +380,7 @@ func TestShowBranchListSplitsAcceptAndDeleteIdentities(t *testing.T) {
 }
 
 func TestRefreshBranchListKeepsOpenPickerInPlace(t *testing.T) {
-	c := NewComposerPane(components.DefaultTheme(), "m", "/repo")
+	c := NewComposerPane(components.DefaultTheme(), "m", "/repo", testDeps())
 	c.ShowBranchList([]gitx.Branch{{Name: "main"}, {Name: "fix/x"}}, nil, nil, nil)
 	c.listPicker.SetQuery("fix")
 
@@ -382,7 +396,7 @@ func TestRefreshBranchListKeepsOpenPickerInPlace(t *testing.T) {
 }
 
 func TestShowSessionListRoutesDelete(t *testing.T) {
-	c := NewComposerPane(components.DefaultTheme(), "m", "/repo")
+	c := NewComposerPane(components.DefaultTheme(), "m", "/repo", testDeps())
 	var deleted string
 	c.ShowSessionList([]session.SessionMeta{{ID: "deadbeef"}}, "", nil, func(id string) { deleted = id })
 
@@ -393,7 +407,7 @@ func TestShowSessionListRoutesDelete(t *testing.T) {
 }
 
 func TestRefreshSessionListKeepsOpenPickerInPlace(t *testing.T) {
-	c := NewComposerPane(components.DefaultTheme(), "m", "/repo")
+	c := NewComposerPane(components.DefaultTheme(), "m", "/repo", testDeps())
 	c.ShowSessionList([]session.SessionMeta{{ID: "a"}, {ID: "b"}}, "", nil, nil)
 	c.listPicker.SetQuery("a")
 
@@ -434,9 +448,8 @@ func (f *fakePromptHistory) Append(text string) error {
 }
 
 func TestRememberPromptSkipsCommands(t *testing.T) {
-	c, _ := wiredComposer(t)
 	h := &fakePromptHistory{}
-	c.SetPromptHistory(h)
+	c, _ := wiredComposerWith(t, h)
 
 	c.Chat.OnSubmit("hello")
 	c.Chat.OnSubmit("/new")
@@ -447,12 +460,24 @@ func TestRememberPromptSkipsCommands(t *testing.T) {
 	assert.Equal(t, []string{"hello"}, c.Chat.History, "the recall ring follows the store")
 }
 
-func TestSetPromptHistoryLoadsExisting(t *testing.T) {
-	c, _ := wiredComposer(t)
-	c.SetPromptHistory(&fakePromptHistory{entries: []string{"one", "two"}})
+func TestPromptHistoryLoadsExisting(t *testing.T) {
+	c, _ := wiredComposerWith(t, &fakePromptHistory{entries: []string{"one", "two"}})
 	assert.Equal(t, []string{"one", "two"}, c.Chat.History)
 
-	// A nil store leaves recall untouched (no session directory case).
-	c.SetPromptHistory(nil)
-	assert.Equal(t, []string{"one", "two"}, c.Chat.History)
+	// No store (no session directory, or recall disabled) means no recall.
+	c, _ = wiredComposer(t)
+	assert.Empty(t, c.Chat.History)
+}
+
+// The "!" border is the composer's own chrome: it follows the draft without a
+// round trip through the submit side.
+func TestSyncBashBorderFollowsPrefix(t *testing.T) {
+	c := NewComposerPane(components.DefaultTheme(), "m", "/tmp", testDeps())
+	th := components.DefaultTheme()
+
+	c.SyncBashBorder("  !ls")
+	assert.Equal(t, th.ToolName, c.Chat.BorderStyle)
+
+	c.SyncBashBorder("ls")
+	assert.Equal(t, th.Border, c.Chat.BorderStyle)
 }

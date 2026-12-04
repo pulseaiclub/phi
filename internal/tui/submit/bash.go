@@ -6,7 +6,6 @@ import (
 	"os"
 	"strings"
 	"sync"
-	"sync/atomic"
 	"time"
 
 	"github.com/pulseaiclub/phi/internal/components/toast"
@@ -24,10 +23,12 @@ type BashRunner struct {
 	composer   composer.Input
 	bus        *controller.Bus
 	ctrl       *controller.EngineController
+	// busy carries the in-flight flag so the composer reads the same state
+	// without holding this runner.
+	busy *Busy
 
-	running atomic.Bool
-	mu      sync.Mutex
-	cancel  context.CancelFunc
+	mu     sync.Mutex
+	cancel context.CancelFunc
 }
 
 func newBashRunner(
@@ -35,18 +36,20 @@ func newBashRunner(
 	composer composer.Input,
 	bus *controller.Bus,
 	ctrl *controller.EngineController,
+	busy *Busy,
 ) *BashRunner {
 	return &BashRunner{
 		transcript: transcript,
 		composer:   composer,
 		bus:        bus,
 		ctrl:       ctrl,
+		busy:       busy,
 	}
 }
 
 // Running reports whether a local bash command is in flight.
 func (b *BashRunner) Running() bool {
-	return b.running.Load()
+	return b.busy.RunningBash()
 }
 
 // HandleSubmit runs a user "!cmd". Returns true when the input was consumed.
@@ -60,7 +63,7 @@ func (b *BashRunner) HandleSubmit(text string) bool {
 		return true
 	}
 	b.mu.Lock()
-	if b.running.Load() {
+	if b.busy.RunningBash() {
 		b.mu.Unlock()
 		b.showToast(
 			"A bash command is already running. Press Esc to cancel it first.",
@@ -70,7 +73,7 @@ func (b *BashRunner) HandleSubmit(text string) bool {
 	}
 	ctx, cancel := context.WithCancel(context.Background())
 	b.cancel = cancel
-	b.running.Store(true)
+	b.busy.SetBash(true)
 	b.mu.Unlock()
 	started := time.Now()
 	if cwd, err := os.Getwd(); err == nil {
@@ -78,7 +81,7 @@ func (b *BashRunner) HandleSubmit(text string) bool {
 	}
 	b.composer.HideCompleters()
 	b.composer.ClearInput()
-	b.SyncBorder("")
+	b.composer.SetBashBorderActive(false)
 
 	id := fmt.Sprintf("bash-%d", started.UnixNano())
 	b.transcript.ApplySession(session.LocalBashStart{ID: id, Command: command, InContext: includeInContext})
@@ -115,7 +118,7 @@ func (b *BashRunner) run(ctx context.Context, id, command string, includeInConte
 		b.mu.Lock()
 		b.cancel()
 		b.cancel = nil
-		b.running.Store(false)
+		b.busy.SetBash(false)
 		b.mu.Unlock()
 	}()
 	const bashPublishInterval = 100 * time.Millisecond
@@ -220,12 +223,6 @@ func (b *BashRunner) Cancel() bool {
 	}
 	b.cancel()
 	return true
-}
-
-// SyncBorder paints the composer border for bash mode when text starts with "!".
-func (b *BashRunner) SyncBorder(text string) {
-	bash := strings.HasPrefix(strings.TrimLeft(text, " \t"), "!")
-	b.composer.SetBashBorderActive(bash)
 }
 
 // bashLiveOutput publishes a bounded live tail immediately, then at most once
