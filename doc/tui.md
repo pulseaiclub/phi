@@ -40,7 +40,7 @@ internal/tui/
 ├── editor/                 # Editor root: layout, dispatch, branch watch, command bridge
 ├── controller/             # Engine lifecycle, Bus/Msg, activity
 ├── transcript/             # Mapper, SubagentStore, TranscriptPane
-├── composer/               # ComposerPane, Wire(), Input iface
+├── composer/               # ComposerPane, Deps, Input iface
 ├── footer/                 # FooterChrome, token label helpers
 ├── overlays/               # ext-confirm + error panels
 ├── submit/                 # Submitter, BashRunner
@@ -83,14 +83,27 @@ ui.StartBranchWatch()
 app.Run(ui)
 ```
 
-Inside `NewEditor`, panes are built first, then the collaborators assemble in
-dependency order: registry → command Context → `Submitter` →
-`commands.NewBuiltinRegistry`, which wires the domain handlers (`SessionCommands`,
-`BranchCommands`, `ExtCommands`, settings/skills/diff) completely at construction —
-no late `Bind` pass, no post-construction callback fields. Shell callbacks
-aggregate in `commands.HostUI` (implemented by `Editor`), composer callbacks in
-`BuiltinComposer` and the per-domain composer interfaces; overlay hooks in
-`overlays.ShellHooks`. `ComposerPane.Wire(...)` connects the keyboard path last.
+Inside `NewEditor`, assembly is one straight line — each piece is built after
+everything it reads, so nothing is wired after construction:
+transcript → `submit.Busy` → registry → command Context (bus only) →
+`ComposerPane` → `Overlays` → `Submitter` → `commands.NewBuiltinRegistry`, which
+wires the domain handlers (`SessionCommands`, `BranchCommands`, `ExtCommands`,
+settings/skills/diff) completely at construction.
+
+Two choices keep that line free of cycles:
+
+- **Run state is a shared cell.** `submit.Busy` (stream / pending turn / local
+  bash) is written by the `Submitter` and read by the composer, so the composer
+  never holds the `Submitter`.
+- **Overlays are routed, not asked.** `Editor.Handle` gives keys and paste to
+  full-screen panes and modal overlays before the composer, so the composer has
+  no "am I blocked?" or overlay-key hooks. A modal claims the frame and the
+  keyboard from a full-screen pane, which closes.
+
+Shell callbacks aggregate in `commands.HostUI` (implemented by `Editor`), composer
+callbacks in `BuiltinComposer` and the per-domain composer interfaces; overlay
+hooks in `overlays.ShellHooks`. A palette submenu is opened through the
+composer's own `PushPalette`, not through `commands.Context`.
 
 `Editor` does **not** call `project.GetDefaultProject` or construct `Controller`.
 It does **not** own command side effects — those live in `internal/tui/commands`.
@@ -101,11 +114,12 @@ It does **not** own command side effects — those live in `internal/tui/command
 
 ```text
 xui event
-  └─ Editor.Handle → full-screen overlay (DiffPane / CodePane, when active)
+  └─ Editor.Handle
+       ├─ full-screen overlay (DiffPane / CodePane, when active)
+       ├─ modal overlay keys and paste → Overlays (when active)
        └─ ComposerPane.Handle (keys, paste, focus)
-            ├─ overlay keys → Overlays (when active)
             ├─ copy keys    → TranscriptPane
-            └─ submit       → bus.Publish(SubmitMsg)
+            └─ submit       → bus.Publish(SubmitMsg), applied by the next Draw
 
 app frame
   └─ Editor.Draw
@@ -239,7 +253,9 @@ Extension requests confirmation
   → OverlayMsg dismiss Kind on timeout/cancel
 ```
 
-Composer input is blocked while an overlay is active (`OverlayBlocksComposer`).
+While an overlay is active the editor routes keys, paste, and mouse focus to it,
+and a full-screen pane gives up the frame, so the composer never has to ask
+whether it is blocked.
 
 ### 5. Slash / palette / extensions
 

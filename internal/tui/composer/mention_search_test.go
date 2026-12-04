@@ -15,10 +15,7 @@ import (
 // keystroke leaves an fd process walking the tree, and on a large tree they
 // pile up faster than they finish.
 func TestScheduleMentionSearchCancelsPrevious(t *testing.T) {
-	c := NewComposerPane(components.DefaultTheme(), "m", t.TempDir())
-	// The superseded search publishes after the debounce; give it a real bus
-	// instead of relying on nil tolerance.
-	c.bus = controller.NewBus(nil)
+	c := NewComposerPane(components.DefaultTheme(), "m", t.TempDir(), testDeps())
 
 	c.scheduleMentionSearch("a")
 	require.NotNil(t, c.mentionCancel, "a search must be cancellable")
@@ -41,9 +38,7 @@ func TestScheduleMentionSearchCancelsPrevious(t *testing.T) {
 // A superseded search must not publish, or a stale list can overwrite a newer
 // one between the generation check and the update.
 func TestSupersededSearchDoesNotPublish(t *testing.T) {
-	c := NewComposerPane(components.DefaultTheme(), "m", t.TempDir())
-	bus := controller.NewBus(nil)
-	c.bus = bus
+	c := NewComposerPane(components.DefaultTheme(), "m", t.TempDir(), testDeps())
 
 	// Cancelled well inside mentionSearchDebounce, so no work should start.
 	c.scheduleMentionSearch("first")
@@ -52,7 +47,7 @@ func TestSupersededSearchDoesNotPublish(t *testing.T) {
 	time.Sleep(mentionSearchDebounce * 5)
 
 	var queries []string
-	for _, m := range bus.Drain() {
+	for _, m := range c.bus.Drain() {
 		if res, ok := m.(controller.MentionResultsMsg); ok {
 			queries = append(queries, res.Query)
 		}
@@ -63,7 +58,7 @@ func TestSupersededSearchDoesNotPublish(t *testing.T) {
 // A truncated result must say so. Otherwise a missing file reads as "not
 // there" when it is really "past the limit".
 func TestApplyMentionResultsReportsTruncation(t *testing.T) {
-	c := NewComposerPane(components.DefaultTheme(), "m", t.TempDir())
+	c := NewComposerPane(components.DefaultTheme(), "m", t.TempDir(), testDeps())
 	c.mention.Show()
 
 	paths := make([]string, mentionSearchLimit)
@@ -80,7 +75,7 @@ func TestApplyMentionResultsReportsTruncation(t *testing.T) {
 
 // A complete list must not claim to be partial.
 func TestApplyMentionResultsQuietWhenComplete(t *testing.T) {
-	c := NewComposerPane(components.DefaultTheme(), "m", t.TempDir())
+	c := NewComposerPane(components.DefaultTheme(), "m", t.TempDir(), testDeps())
 	c.mention.Show()
 
 	c.ApplyMentionResults(controller.MentionResultsMsg{
@@ -93,7 +88,7 @@ func TestApplyMentionResultsQuietWhenComplete(t *testing.T) {
 
 // Canceling the picker must stop the search, not leave it running.
 func TestHideCompletersCancelsSearch(t *testing.T) {
-	c := NewComposerPane(components.DefaultTheme(), "m", t.TempDir())
+	c := NewComposerPane(components.DefaultTheme(), "m", t.TempDir(), testDeps())
 
 	c.scheduleMentionSearch("q")
 	require.NotNil(t, c.mentionCancel)
@@ -112,7 +107,7 @@ func TestHideCompletersCancelsSearch(t *testing.T) {
 }
 
 func TestApplyMentionResultsEmpty(t *testing.T) {
-	c := NewComposerPane(components.DefaultTheme(), "m", t.TempDir())
+	c := NewComposerPane(components.DefaultTheme(), "m", t.TempDir(), testDeps())
 	c.mention.Show()
 
 	c.ApplyMentionResults(controller.MentionResultsMsg{Gen: c.mentionGen})
@@ -123,7 +118,7 @@ func TestApplyMentionResultsEmpty(t *testing.T) {
 // The picker shows this text, so it must describe the search, not the child
 // process. "fd: signal: killed" is not something a user can act on.
 func TestTimeoutTextIsActionable(t *testing.T) {
-	c := NewComposerPane(components.DefaultTheme(), "m", t.TempDir())
+	c := NewComposerPane(components.DefaultTheme(), "m", t.TempDir(), testDeps())
 	c.mention.Show()
 
 	c.ApplyMentionResults(controller.MentionResultsMsg{

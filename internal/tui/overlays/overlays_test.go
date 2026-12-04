@@ -17,6 +17,21 @@ func testOverlays(activity *controller.ActivityHandler) *Overlays {
 	return NewOverlays(components.DefaultTheme(), activity, nil, nil, nil)
 }
 
+// A dialog must reach the user even when a full-screen pane was open: it claims
+// the frame and the keyboard from the pane on every entry point.
+func TestEveryModalTakesTheFrameFromFullScreenPanes(t *testing.T) {
+	replies, texts := []controller.ErrorReply{}, []string{}
+	hooks := &recordingHooks{replies: &replies, texts: &texts}
+	o := NewOverlays(components.DefaultTheme(), controller.NewActivityHandler(), nil, hooks, nil)
+
+	o.beginExtConfirm(controller.OverlayMsg{Kind: controller.OverlayExtConfirm})
+	o.beginExtSelect(controller.OverlayMsg{Kind: controller.OverlayExtSelect})
+	o.beginExtInput(controller.OverlayMsg{Kind: controller.OverlayExtInput})
+	o.beginErrorAsk(controller.OverlayMsg{Kind: controller.OverlayErrorAsk, ErrorText: "boom"})
+
+	require.Equal(t, 4, hooks.closed, "confirm, select, input and error each close the panes")
+}
+
 func TestConfirmRestoresPreviousActivity(t *testing.T) {
 	for _, previous := range []controller.Activity{controller.ActivityIdle, controller.ActivityTools} {
 		activity := controller.NewActivityHandler()

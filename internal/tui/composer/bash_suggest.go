@@ -65,13 +65,6 @@ func newBashSuggest(pane *ComposerPane, theme components.Theme) bashSuggest {
 	}
 }
 
-// SetBashPredictor installs the "!" completion source. Until one is set — or if
-// none is ever set, on a build without a predictor — the picker stays closed and
-// the composer behaves exactly as before.
-func (c *ComposerPane) SetBashPredictor(predictor BashPredictor) {
-	c.bash.predictor = predictor
-}
-
 // onChange reacts to the composer text entering or leaving "!" mode.
 //
 // Two rules keep the picker from getting in the way of running a command:

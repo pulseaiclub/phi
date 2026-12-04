@@ -187,7 +187,7 @@ func TestCommandRegistry_DispatchSlash(t *testing.T) {
 	r := NewCommandRegistry()
 	var sessions, started int
 	bus := controller.NewBus(nil)
-	ctx := NewContext(bus, nil)
+	ctx := NewContext(bus)
 
 	r.Register(Command{
 		Name:  "sessions",
@@ -233,9 +233,7 @@ func TestCommandRegistry_BuildPalette(t *testing.T) {
 	var model string
 	var pushed bool
 	bus := controller.NewBus(nil)
-	ctx := NewContext(bus, func(string, []palette.PaletteCommand) {
-		pushed = true
-	})
+	ctx := NewContext(bus)
 
 	r.Register(Command{
 		Name: "settings-model",
@@ -352,7 +350,7 @@ func TestCodeCommandPickerAndExplicitPath(t *testing.T) {
 	_, incomplete := r.IncompleteSlash("/code")
 	assert.False(t, incomplete, "a bare /code opens the file picker")
 
-	ctx := NewContext(controller.NewBus(nil), nil)
+	ctx := NewContext(controller.NewBus(nil))
 	assert.True(t, r.DispatchSlash("/code", ctx))
 	assert.True(t, r.DispatchSlash("/code internal/tui/editor/editor.go:42", ctx))
 	require.Len(t, host.opened, 2)

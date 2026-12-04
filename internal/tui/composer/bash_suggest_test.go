@@ -54,11 +54,9 @@ func (f *fakeBashPredictor) asked() []string {
 
 func newBashPane(t *testing.T, predictor BashPredictor) (*ComposerPane, *controller.Bus) {
 	t.Helper()
-	c := NewComposerPane(components.DefaultTheme(), "m", t.TempDir())
-	bus := controller.NewBus(nil)
-	c.bus = bus
-	c.SetBashPredictor(predictor)
-	return c, bus
+	deps := testDeps()
+	deps.Predictor = predictor
+	return NewComposerPane(components.DefaultTheme(), "m", t.TempDir(), deps), deps.Bus
 }
 
 // drainBash waits for one prediction to land on the bus and returns it.
@@ -120,7 +118,7 @@ func TestAcceptBashReplacesTheTypedCommand(t *testing.T) {
 	// Wired like the app: the accept path runs through ReplaceRange, whose
 	// change notification is exactly what must not reopen the picker.
 	c, bus := wiredComposer(t)
-	c.SetBashPredictor(&fakeBashPredictor{})
+	c.bash.predictor = &fakeBashPredictor{}
 	c.Chat.Value, c.Chat.Cursor = "!git s", len("!git s")
 	c.bash.onChange(true, "git s")
 	c.bash.picker.SetResults([]mention.Item{{Path: "git status", Description: "0.90"}}, "")
@@ -352,7 +350,7 @@ func TestHideCompletersCancelsThePrediction(t *testing.T) {
 // Enter, or "!cmd⏎" would need two presses.
 func TestEnterRunsTheCommandBeforeAnyRankingArrives(t *testing.T) {
 	c, bus := wiredComposer(t)
-	c.SetBashPredictor(&fakeBashPredictor{waitForCancel: true})
+	c.bash.predictor = &fakeBashPredictor{waitForCancel: true}
 	pressText(t, c, "!git status")
 	require.False(t, c.bash.picker.Open, "nothing to show, nothing on screen")
 	require.Empty(t, c.bash.picker.Items)
@@ -366,7 +364,7 @@ func TestEnterRunsTheCommandBeforeAnyRankingArrives(t *testing.T) {
 // rewrite the composer with itself; Enter keeps its usual meaning.
 func TestEnterRunsTheCommandWhenTheRowIsAlreadyTyped(t *testing.T) {
 	c, bus := wiredComposer(t)
-	c.SetBashPredictor(&fakeBashPredictor{})
+	c.bash.predictor = &fakeBashPredictor{}
 	c.Chat.Value, c.Chat.Cursor = "!git status", len("!git status")
 	c.bash.onChange(true, "git status")
 	c.bash.picker.SetResults([]mention.Item{{Path: "git status"}, {Path: "git stash"}}, "")
@@ -380,7 +378,7 @@ func TestEnterRunsTheCommandWhenTheRowIsAlreadyTyped(t *testing.T) {
 
 func TestEnterAcceptsTrailingSpaceCompletion(t *testing.T) {
 	c, bus := wiredComposer(t)
-	c.SetBashPredictor(&fakeBashPredictor{})
+	c.bash.predictor = &fakeBashPredictor{}
 	c.Chat.Value, c.Chat.Cursor = "!git", len("!git")
 	c.bash.picker.SetResults([]mention.Item{{Path: "git "}}, "")
 	c.bash.show()
@@ -393,7 +391,7 @@ func TestEnterAcceptsTrailingSpaceCompletion(t *testing.T) {
 
 func TestEnterAcceptsARowThatDiffersFromWhatWasTyped(t *testing.T) {
 	c, bus := wiredComposer(t)
-	c.SetBashPredictor(&fakeBashPredictor{})
+	c.bash.predictor = &fakeBashPredictor{}
 	c.Chat.Value, c.Chat.Cursor = "!git s", len("!git s")
 	c.bash.onChange(true, "git s")
 	c.bash.picker.SetResults([]mention.Item{{Path: "git stash"}}, "")
@@ -407,7 +405,7 @@ func TestEnterAcceptsARowThatDiffersFromWhatWasTyped(t *testing.T) {
 
 func TestNavigationKeysStayWithTheComposerUntilThereAreRows(t *testing.T) {
 	c, _ := wiredComposer(t)
-	c.SetBashPredictor(&fakeBashPredictor{waitForCancel: true})
+	c.bash.predictor = &fakeBashPredictor{waitForCancel: true}
 	// Editing a multi-line command needs the cursor keys, so a picker with no
 	// rows must not hold them.
 	pressText(t, c, "!for f in *; do\necho done")
@@ -425,13 +423,13 @@ func TestNavigationKeysStayWithTheComposerUntilThereAreRows(t *testing.T) {
 // press to run the command.
 func TestEnterRunsTheCommandWhileARerankIsInFlight(t *testing.T) {
 	c, bus := wiredComposer(t)
-	c.SetBashPredictor(&fakeBashPredictor{items: []controller.BashSuggestion{{Command: "git stash", Score: 0.9}}})
+	c.bash.predictor = &fakeBashPredictor{items: []controller.BashSuggestion{{Command: "git stash", Score: 0.9}}}
 	c.Chat.Value, c.Chat.Cursor = "!git s", len("!git s")
 	c.bash.onChange(true, "git s")
 	c.ApplyBashSuggestions(drainBash(t, bus))
 	require.True(t, c.Chat.BashOpen)
 
-	c.SetBashPredictor(&fakeBashPredictor{waitForCancel: true})
+	c.bash.predictor = &fakeBashPredictor{waitForCancel: true}
 	pressKey(t, c, xui.KeyEvent{Code: xui.KeyRune, Rune: 't', Press: true})
 	require.False(t, c.bash.picker.Open, "the dropped rows take the picker with them")
 	require.Empty(t, c.bash.picker.Items)
@@ -447,7 +445,7 @@ func TestEnterRunsTheCommandWhileARerankIsInFlight(t *testing.T) {
 // something to navigate, so Enter still has to run the typed command.
 func TestEnterRunsTheCommandAfterAFailedRanking(t *testing.T) {
 	c, bus := wiredComposer(t)
-	c.SetBashPredictor(&fakeBashPredictor{items: []controller.BashSuggestion{{Command: "git stash", Score: 0.9}}})
+	c.bash.predictor = &fakeBashPredictor{items: []controller.BashSuggestion{{Command: "git stash", Score: 0.9}}}
 	c.Chat.Value, c.Chat.Cursor = "!git s", len("!git s")
 	c.bash.onChange(true, "git s")
 	c.ApplyBashSuggestions(drainBash(t, bus))
@@ -471,10 +469,10 @@ func TestEnterRunsTheCommandAfterAFailedRanking(t *testing.T) {
 // on — never runs it.
 func TestBashPickerNavigatesTheRankedRows(t *testing.T) {
 	c, bus := wiredComposer(t)
-	c.SetBashPredictor(&fakeBashPredictor{items: []controller.BashSuggestion{
+	c.bash.predictor = &fakeBashPredictor{items: []controller.BashSuggestion{
 		{Command: "git stash", Score: 0.8, IsPrefix: true},
 		{Command: "git status", Score: 0.5, IsPrefix: true},
-	}})
+	}}
 	c.Chat.Value, c.Chat.Cursor = "!git st", len("!git st")
 	c.bash.onChange(true, "git st")
 	c.ApplyBashSuggestions(drainBash(t, bus))
@@ -490,7 +488,7 @@ func TestBashPickerNavigatesTheRankedRows(t *testing.T) {
 }
 
 func TestSetThemeRestylesTheBashPicker(t *testing.T) {
-	c := NewComposerPane(components.DefaultTheme(), "m", t.TempDir())
+	c := NewComposerPane(components.DefaultTheme(), "m", t.TempDir(), testDeps())
 	th := components.DefaultTheme()
 	th.Border = xui.Style{Reverse: true}
 
@@ -523,7 +521,7 @@ func TestRepeatedQueryIsNotAskedTwice(t *testing.T) {
 func TestEscapeDropsAJudgementThatHasNotDrawnAnything(t *testing.T) {
 	c, bus := wiredComposer(t)
 	predictor := &fakeBashPredictor{waitForCancel: true}
-	c.SetBashPredictor(predictor)
+	c.bash.predictor = predictor
 
 	pressText(t, c, "!git status")
 	waitFor(t, func() bool { return len(predictor.asked()) == 1 })

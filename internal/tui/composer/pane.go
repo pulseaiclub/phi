@@ -51,35 +51,69 @@ type ComposerPane struct {
 	// mentionCancel stops the search in flight; nil before the first search.
 	mentionCancel context.CancelFunc
 	commands      *commands.CommandRegistry
-	// paletteCtx re-derives the Ctrl+K surface on open; nil until Wire.
+	// paletteCtx re-derives the Ctrl+K surface on open.
 	paletteCtx commands.Context
 
 	transcript *transcript.TranscriptPane
 	submitter  BusyChecker
 
 	bus      *controller.Bus
-	drainBus func()
 	onRedraw func()
 
-	overlayBlocksComposer func() bool
-	handleOverlayKey      WireKeyHandler
-	handleCopyKey         WireKeyHandler
-	requestFocusEditor    func()
-	requestFocus          func(components.Widget)
-	ctrlClose             func()
-	imageEnabled          func() bool
+	requestFocus func(components.Widget)
+	ctrlClose    func()
+	imageEnabled func() bool
 
 	// promptHistory is the per-project recall ring behind Up/Down; nil when
 	// the session directory is unavailable.
 	promptHistory PromptHistory
 }
 
-// NewComposerPane builds composer widgets; call Wire before use.
-func NewComposerPane(theme components.Theme, modelLabel, cwd string) *ComposerPane {
+// Deps are the composer's collaborators. All of them exist before the pane, so
+// the pane is complete when NewComposerPane returns. Overlays and full-screen
+// viewers are deliberately absent: the editor routes keys to them before the
+// composer ever sees an event, so the pane does not ask whether it is blocked.
+type Deps struct {
+	// Bus and Commands are required for submit and slash input.
+	Bus      *controller.Bus
+	Commands *commands.CommandRegistry
+
+	Transcript *transcript.TranscriptPane
+	// Busy reports work in flight; Esc cancels it.
+	Busy BusyChecker
+	// CommandCtx re-derives the Ctrl+K surface; nil leaves the palette without
+	// command rows.
+	CommandCtx commands.Context
+	// Focus moves keyboard focus between the chat and its pickers.
+	Focus Focuser
+	// Engine gates image paste and closes the session on Ctrl+C.
+	Engine Engine
+	// Redraw queues a full repaint for changes that land outside a key event.
+	Redraw func()
+	// History is the prompt recall store; nil disables recall.
+	History PromptHistory
+	// Predictor feeds "!" completions; nil keeps the picker closed.
+	Predictor BashPredictor
+}
+
+// NewComposerPane panics if deps.Bus or deps.Commands is nil.
+func NewComposerPane(theme components.Theme, modelLabel, cwd string, deps Deps) *ComposerPane {
+	if deps.Bus == nil {
+		panic("composer: Bus is required")
+	}
+	if deps.Commands == nil {
+		panic("composer: Commands is required")
+	}
 	c := &ComposerPane{
-		theme: theme,
-		cwd:   cwd,
-		Chat:  newChatInput(theme, modelLabel, cwd),
+		theme:      theme,
+		cwd:        cwd,
+		Chat:       newChatInput(theme, modelLabel, cwd),
+		commands:   deps.Commands,
+		paletteCtx: deps.CommandCtx,
+		transcript: deps.Transcript,
+		submitter:  deps.Busy,
+		bus:        deps.Bus,
+		onRedraw:   deps.Redraw,
 		mention: mention.Picker{
 			Theme: theme,
 		},
@@ -98,53 +132,24 @@ func NewComposerPane(theme components.Theme, modelLabel, cwd string) *ComposerPa
 			Theme: theme,
 		},
 	}
+	if deps.Focus != nil {
+		c.requestFocus = deps.Focus.RequestFocus
+	}
+	if deps.Engine != nil {
+		c.imageEnabled = deps.Engine.ImageEnabled
+		c.ctrlClose = deps.Engine.Close
+	}
 	c.bash = newBashSuggest(c, theme)
-	return c
-}
-
-// WireDeps holds the collaborators Wire binds after Editor assembly.
-type WireDeps struct {
-	Transcript            *transcript.TranscriptPane
-	Submitter             BusyChecker
-	Commands              *commands.CommandRegistry
-	CommandCtx            commands.Context
-	Bus                   *controller.Bus
-	DrainBus              func()
-	OnRedraw              func()
-	ImageEnabled          func() bool
-	OverlayBlocksComposer func() bool
-	HandleOverlayKey      WireKeyHandler
-	HandleCopyKey         WireKeyHandler
-	RequestFocusEditor    func()
-	RequestFocus          func(components.Widget)
-	CtrlClose             func()
-}
-
-// Wire binds bus, transcript, and editor overlay hooks after Editor assembly.
-func (c *ComposerPane) Wire(deps WireDeps) {
-	c.commands = deps.Commands
-	c.paletteCtx = deps.CommandCtx
-	c.transcript = deps.Transcript
-	c.submitter = deps.Submitter
-	c.bus = deps.Bus
-	c.drainBus = deps.DrainBus
-	c.onRedraw = deps.OnRedraw
-	c.imageEnabled = deps.ImageEnabled
-	c.overlayBlocksComposer = deps.OverlayBlocksComposer
-	c.handleOverlayKey = deps.HandleOverlayKey
-	c.handleCopyKey = deps.HandleCopyKey
-	c.requestFocusEditor = deps.RequestFocusEditor
-	c.requestFocus = deps.RequestFocus
-	c.ctrlClose = deps.CtrlClose
+	c.bash.predictor = deps.Predictor
+	c.usePromptHistory(deps.History)
 
 	c.palette.Picker.FocusReturn = &c.Chat
 	c.listPicker.FocusReturn = &c.Chat
+	// The submit lands on the bus and is applied by the next Draw, which runs
+	// before anything paints: draining here would only reorder the same frame.
 	c.Chat.OnSubmit = func(text string) {
 		c.rememberPrompt(text)
 		c.bus.Publish(controller.SubmitMsg{Text: text})
-		if c.drainBus != nil {
-			c.drainBus()
-		}
 	}
 	c.Chat.OnChange = func(text string) {
 		c.SyncBashBorder(text)
@@ -164,6 +169,7 @@ func (c *ComposerPane) Wire(deps WireDeps) {
 	// Tab must never run a command, so slash gets a fill-only completer.
 	// mention/question edit the composer already: accept is the fallback.
 	c.slash.OnComplete = c.completeSlash
+	return c
 }
 
 // HideCompleters closes mention, slash, question, @, and "!" pickers.
@@ -189,7 +195,7 @@ func (c *ComposerPane) HidePalette() {
 // before it opens. Extension reloads write the same registry, so both paths
 // rebuild from one source instead of the pane holding an outward callback.
 func (c *ComposerPane) refreshRootCommands() {
-	if c.commands == nil || c.paletteCtx == nil {
+	if c.paletteCtx == nil {
 		return
 	}
 	c.SetPaletteCommands(c.commands.BuildPalette(c.paletteCtx))
@@ -316,9 +322,9 @@ func (c *ComposerPane) ListOverlay(ctx components.DrawContext) (components.SubSu
 	}, true
 }
 
-// SetPromptHistory installs the per-project recall ring and loads what is
+// usePromptHistory installs the per-project recall ring and loads what is
 // already stored. A nil store leaves the composer without recall.
-func (c *ComposerPane) SetPromptHistory(h PromptHistory) {
+func (c *ComposerPane) usePromptHistory(h PromptHistory) {
 	c.promptHistory = h
 	if h != nil {
 		c.Chat.History = h.Entries()
@@ -394,9 +400,7 @@ func (c *ComposerPane) ClearPendingRefs() {
 
 // SyncBashBorder updates composer chrome for "!cmd" prefix.
 func (c *ComposerPane) SyncBashBorder(text string) {
-	if c.submitter != nil {
-		c.submitter.SyncBashBorder(text)
-	}
+	c.SetBashBorderActive(strings.HasPrefix(strings.TrimLeft(text, " \t"), "!"))
 }
 
 // SetBashBorderActive toggles bash-mode border styling.
@@ -621,11 +625,7 @@ func (c *ComposerPane) PaletteOverlay(ctx components.DrawContext) (components.Su
 func (c *ComposerPane) Handle(ctx *components.EventContext, ev xui.Event) {
 	switch ev := ev.(type) {
 	case xui.FocusEvent:
-		if c.overlayBlocksComposer != nil && c.overlayBlocksComposer() {
-			if c.requestFocusEditor != nil {
-				c.requestFocusEditor()
-			}
-		} else if c.listPicker.Open {
+		if c.listPicker.Open {
 			if c.requestFocus != nil {
 				c.requestFocus(&c.listPicker)
 			}
@@ -644,10 +644,9 @@ func (c *ComposerPane) Handle(ctx *components.EventContext, ev xui.Event) {
 			ctx.Quit = true
 			return
 		}
-		if c.handleOverlayKey != nil && c.handleOverlayKey(ctx, ev) {
-			return
-		}
-		if c.handleCopyKey != nil && c.handleCopyKey(ctx, ev) {
+		// Copy chords belong to the transcript, which the pane already holds:
+		// an editor-supplied indirection here would only reach this field.
+		if c.transcript != nil && c.transcript.HandleCopyKey(ctx, ev) {
 			return
 		}
 		if ev.Press && ev.Code == xui.KeyEscape {
@@ -813,9 +812,6 @@ func (c *ComposerPane) handleEscape(ctx *components.EventContext) bool {
 	}
 	if c.submitter != nil && (c.submitter.RunningBash() || c.submitter.IsBusy()) {
 		c.bus.Publish(controller.CancelStreamMsg{})
-		if c.drainBus != nil {
-			c.drainBus()
-		}
 		ctx.ConsumeAndRedraw()
 		return true
 	}
@@ -1052,9 +1048,6 @@ func (c *ComposerPane) acceptSlash(item mention.Item) {
 	c.Chat.SlashOpen = false
 	if !strings.HasSuffix(insert, " ") {
 		c.bus.Publish(controller.SubmitMsg{Text: strings.TrimSpace(insert)})
-		if c.drainBus != nil {
-			c.drainBus()
-		}
 	}
 }
 

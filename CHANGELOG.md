@@ -39,6 +39,7 @@ This project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.htm
 
 ### Fixed
 
+- Extension dialogs and the error dialog now close an open `/diff` or `/code` viewer, so the dialog is visible and answers keys. Pasting into an extension input dialog fills that field (masked for password prompts) instead of the chat draft; other dialogs ignore pasted text.
 - Extension choice lists no longer skip an option on terminals that report key releases.
 - Extension reload keeps the running extension available when a transport factory returns no replacement.
 - `/diff` now shows a short, user-friendly toast outside a Git repository

@@ -18,9 +18,12 @@ type recordingHooks struct {
 	replies *[]controller.ErrorReply
 	texts   *[]string
 	current string
+	closed  int
 }
 
 func (*recordingHooks) FocusEditor() {}
+
+func (h *recordingHooks) CloseFullScreen() { h.closed++ }
 
 func (h *recordingHooks) ModelName() string { return h.current }
 
