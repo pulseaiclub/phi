@@ -21,12 +21,15 @@ type Metadata struct {
 	CommitID   string
 }
 
-// File is one diff --git section.
+// File is one diff --git section, or one bare "--- a/x" / "+++ b/x" section.
 type File struct {
 	Preamble []string
 	Header   []string
 	OldName  string
 	NewName  string
+	// Path is the path the producer announced ahead of a bare section (the
+	// edit tool writes it); empty for git sections, whose names are complete.
+	Path     string
 	Hunks    []Hunk
 	Metadata Metadata
 }
@@ -61,7 +64,9 @@ const (
 
 var hunkHeader = regexp.MustCompile(`^@@ -(\d+)(?:,(\d+))? \+(\d+)(?:,(\d+))? @@`)
 
-// Parse reads a unified diff (optionally with git-show commit headers).
+// Parse reads a unified diff: `git diff` / `git show` output with its
+// "diff --git" headers and commit preamble, or a bare "--- a/x" / "+++ b/x"
+// file section as diff(1) and the edit tool write it.
 func Parse(input string) (Document, error) {
 	var doc Document
 	var currentFile *File
@@ -89,6 +94,18 @@ func Parse(input string) (Document, error) {
 			}
 		}
 
+		// Every header of a section precedes its first hunk, so a plain line
+		// after a finished hunk belongs to whatever comes next: the next
+		// hunk of the same file, a new section, or the edit tool's next
+		// "path" line. Only the "\ No newline" marker still belongs to the
+		// hunk just closed.
+		if currentHunk != nil && hunkComplete(*currentHunk, oldLine, newLine) && !strings.HasPrefix(line, `\`) {
+			currentHunk = nil
+			if !hunkHeader.MatchString(line) {
+				currentFile = nil
+			}
+		}
+
 		if strings.HasPrefix(line, "diff --git ") {
 			doc.Files = append(doc.Files, File{
 				Preamble: pendingPreamble,
@@ -102,6 +119,26 @@ func Parse(input string) (Document, error) {
 		}
 
 		if currentFile == nil {
+			if rest, ok := strings.CutPrefix(line, "--- "); ok {
+				// A bare "--- a/x" with no "diff --git" ahead of it opens a
+				// file: diff(1), `git diff --no-index`, and the edit tool all
+				// write this shape.
+				path, preamble := announcedPath(pendingPreamble)
+				if len(doc.Files) == 0 {
+					path, preamble = announcedPath(doc.Preamble)
+					doc.Preamble = preamble
+				}
+				doc.Files = append(doc.Files, File{
+					Preamble: preamble,
+					Header:   []string{line},
+					OldName:  rest,
+					Path:     path,
+					Metadata: pendingMetadata,
+				})
+				pendingPreamble = nil
+				currentFile = &doc.Files[len(doc.Files)-1]
+				continue
+			}
 			if len(doc.Files) == 0 {
 				doc.Preamble = append(doc.Preamble, line)
 			} else {
@@ -120,10 +157,6 @@ func Parse(input string) (Document, error) {
 			oldLine = currentHunk.OldStart
 			newLine = currentHunk.NewStart
 			continue
-		}
-
-		if currentHunk != nil && hunkComplete(*currentHunk, oldLine, newLine) && !strings.HasPrefix(line, `\`) {
-			currentHunk = nil
 		}
 
 		if currentHunk == nil {
@@ -174,6 +207,21 @@ func Parse(input string) (Document, error) {
 	}
 
 	return doc, nil
+}
+
+// announcedPath returns the path the producer named on the line before a
+// bare section — the edit tool writes the real path there, while the header
+// that follows carries only a basename — beside the preamble without it. A
+// last line with whitespace is commit prose or a stat, not a path, and stays.
+func announcedPath(preamble []string) (string, []string) {
+	if len(preamble) == 0 {
+		return "", nil
+	}
+	last := preamble[len(preamble)-1]
+	if strings.TrimSpace(last) == "" || strings.ContainsAny(last, " \t") {
+		return "", preamble
+	}
+	return last, preamble[:len(preamble)-1]
 }
 
 func metadataFromCommitHeader(line string) (Metadata, bool) {
@@ -251,6 +299,9 @@ func rowKind(kind LineKind) RowKind {
 }
 
 func fileName(file File) string {
+	if file.Path != "" {
+		return file.Path
+	}
 	oldName := displayFileName(file.OldName)
 	newName := displayFileName(file.NewName)
 	switch {
