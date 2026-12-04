@@ -18,11 +18,6 @@ This project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.htm
   and show the backing path in the `@file` header for shell commands.
 - `phi run` now forwards extension toasts to stderr (`ext <level>: <message>`)
   instead of dropping them. Confirms stay refused in headless mode.
-- `/code` and `/diff` take their body and syntax colors from a per-view `Styles`
-  value (`codeview.Styles`, `diffview.Styles`, both built by `ThemeStyles`) instead
-  of reading theme roles at paint time, so a view can be retuned in code without
-  redefining the shared theme. Token classes are mapped once in
-  `internal/components/syntax`.
 
 ### Added
 
@@ -47,9 +42,6 @@ This project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.htm
 - Extension dialogs and the error dialog now close an open `/diff` or `/code` viewer, so the dialog is visible and answers keys. Pasting into an extension input dialog fills that field (masked for password prompts) instead of the chat draft; other dialogs ignore pasted text.
 - Extension choice lists no longer skip an option on terminals that report key releases.
 - Extension reload keeps the running extension available when a transport factory returns no replacement.
-- Syntax highlighting in `/code` and `/diff` matches token sub-categories, so
-  numbers and dates no longer paint as strings and builtin names no longer paint
-  as function names.
 - `/diff` now shows a short, user-friendly toast outside a Git repository
   instead of exposing Git's raw error output.
 - `/branch` now requires a Git worktree and shows a short, actionable message
