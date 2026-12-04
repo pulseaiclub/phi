@@ -29,7 +29,6 @@ func (stubComposer) PendingRefs() []chat.Ref               { return nil }
 func (stubComposer) ClearPendingSkills()                   {}
 func (stubComposer) ClearPendingImages()                   {}
 func (stubComposer) ClearPendingRefs()                     {}
-func (stubComposer) SyncBashBorder(string)                 {}
 func (stubComposer) SetBashBorderActive(bool)              {}
 
 // newTestSubmitter wires a Submitter over a zero EngineController: SessionDir
@@ -53,9 +52,16 @@ func newTestSubmitter(
 		activity,
 		composer,
 		nil,
-		commands.NewContext(nil, nil),
+		commands.NewContext(nil),
 		nil,
+		NewBusy(tp, activity),
 	)
+}
+
+func TestNewSubmitterRejectsNilBusy(t *testing.T) {
+	assert.PanicsWithValue(t, "submit.NewSubmitter: busy is nil; pass the *Busy shared with the composer", func() {
+		NewSubmitter(&controller.EngineController{}, nil, nil, nil, &stubComposer{}, nil, nil, nil, nil)
+	})
 }
 
 // Tests driving Submit all the way into the agent hop were removed with the

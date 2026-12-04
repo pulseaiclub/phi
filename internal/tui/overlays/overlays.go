@@ -19,11 +19,14 @@ type overlayComposer interface {
 }
 
 // ShellHooks is the editor surface overlays drive: keyboard focus back to the
-// shell, the active model name, and the error dialog's Retry/Copy side effects.
-// *editor.Editor implements it; overlay callbacks stay one aggregate instead of
-// loose funcs.
+// shell, full-screen panes out of the way, the active model name, and the error
+// dialog's Retry/Copy side effects. *editor.Editor implements it; overlay
+// callbacks stay one aggregate instead of loose funcs.
 type ShellHooks interface {
 	FocusEditor()
+	// CloseFullScreen drops a full-screen viewer so the dialog is visible and
+	// keyable: a modal replaces the composer slot, not a hidden layer.
+	CloseFullScreen()
 	ModelName() string
 	ResolveErrorReply(reply controller.ErrorReply, text string)
 }
@@ -72,11 +75,6 @@ func (o *Overlays) Active() bool {
 	return o.confirm != nil || o.selectUI != nil || o.inputUI != nil || o.err != nil || o.modelPick != nil
 }
 
-// BlocksComposer reports whether composer input should be disabled.
-func (o *Overlays) BlocksComposer() bool {
-	return o.Active()
-}
-
 // BlocksSessionSwitch reports modal blockers independent of activity. Extension
 // confirmations use ActivityAwaitingApproval, including its expiry handling.
 func (o *Overlays) BlocksSessionSwitch() bool {
@@ -108,6 +106,33 @@ func (o *Overlays) Apply(msg controller.OverlayMsg) {
 func (o *Overlays) HandleKey(ctx *components.EventContext, e xui.KeyEvent) bool {
 	return o.handleConfirmKey(ctx, e) || o.handleExtDialogKey(ctx, e) ||
 		o.handleModelPickKey(ctx, e) || o.handleErrorKey(ctx, e)
+}
+
+// claimShell hides composer popups and any full-screen pane, then moves the
+// keyboard to the editor, so the dialog is the only thing drawing and taking
+// input. Without this a pane keeps eating keys, and an input dialog could be
+// answered empty while its field never receives a paste.
+func (o *Overlays) claimShell() {
+	if o.composer != nil {
+		o.composer.HideCompleters()
+		o.composer.HidePalette()
+	}
+	if o.hooks != nil {
+		o.hooks.CloseFullScreen()
+		o.hooks.FocusEditor()
+	}
+}
+
+// HandlePaste keeps clipboard contents out of the hidden chat draft.
+func (o *Overlays) HandlePaste(ctx *components.EventContext, e xui.PasteEvent) bool {
+	if !o.Active() {
+		return false
+	}
+	if o.inputUI != nil {
+		o.inputUI.Field.Insert(e.Text)
+	}
+	ctx.ConsumeAndRedraw()
+	return true
 }
 
 // Cancel resolves pending dialogs with empty replies so waiting callers resume.

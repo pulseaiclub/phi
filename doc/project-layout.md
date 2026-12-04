@@ -61,9 +61,9 @@
 | `internal/toolmanager/`  | External tool discovery/download               |
 | `internal/tui/editor/`   | TUI root widget (`Editor`), layout, dispatch, branch watch |
 | `internal/tui/transcript/` | Session→widget projection (Mapper, Pane) |
-| `internal/tui/composer/` | Chat input, `/` `?` `@` `!` pickers, palette |
+| `internal/tui/composer/` | Chat input, `/` `?` `@` `!` pickers, palette, frame status readout |
 | `internal/tui/configui/` | Full-screen keyboard form editor behind `phi config` over `~/.phi/config.yaml` |
-| `internal/tui/footer/`   | Activity spinner, token labels, update hint |
+| `internal/tui/footer/`   | Bottom row: extension status + update hint |
 | `internal/tui/overlays/` | Extension confirmation / error panels |
 | `internal/tui/submit/`   | Submit, cancel, slash dispatch, bash runner |
 | `internal/tui/commands/` | Slash/palette registry, session/extension commands |

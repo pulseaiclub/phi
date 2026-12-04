@@ -20,7 +20,7 @@ func TestBranchCommandRegistersSlash(t *testing.T) {
 	b.Register(r)
 
 	assert.Equal(t, "/branch ", r.LookupInsert("branch"))
-	assert.True(t, r.DispatchSlash("/branch", NewContext(controller.NewBus(nil), nil)))
+	assert.True(t, r.DispatchSlash("/branch", NewContext(controller.NewBus(nil))))
 }
 
 func TestBranchShowOpensOverlayWithRows(t *testing.T) {

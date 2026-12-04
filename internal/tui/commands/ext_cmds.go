@@ -17,6 +17,10 @@ import (
 // extComposer updates the palette command list.
 type extComposer interface {
 	SetPaletteCommands([]palette.PaletteCommand)
+	// PushPalette opens a nested page. The extensions row owns a submenu, and
+	// the composer is the only holder of a live palette, so the target comes
+	// from it rather than from a callback parked on commands.Context.
+	PushPalette(title string, cmds []palette.PaletteCommand)
 }
 
 // extSubmitter submits text to the agent and reports busy state.
@@ -134,14 +138,19 @@ func (h *ExtCommands) Apply(msg controller.ExtCommandResultMsg) {
 func (h *ExtCommands) Register(r *CommandRegistry) {
 	r.Register(Command{
 		Name: "extensions",
-		Build: func(ctx Context) palette.PaletteCommand {
-			var push func(string, []palette.PaletteCommand)
-			if ctx != nil {
-				push = ctx.PushSubmenu
-			}
-			return h.buildExtensionsPalette(push)
+		Build: func(Context) palette.PaletteCommand {
+			return h.buildExtensionsPalette(h.pushSubmenu())
 		},
 	})
+}
+
+// pushSubmenu is the palette nesting target, or nil when the shell has no
+// composer (partial test wiring) and there is nowhere to open a page.
+func (h *ExtCommands) pushSubmenu() func(string, []palette.PaletteCommand) {
+	if h.Composer == nil {
+		return nil
+	}
+	return h.Composer.PushPalette
 }
 
 // Reload rescans extensions and refreshes the slash/palette surface.

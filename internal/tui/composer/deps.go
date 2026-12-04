@@ -3,11 +3,8 @@ package composer
 import (
 	"context"
 
-	"github.com/pulseaiclub/xui"
-
 	"github.com/pulseaiclub/phi/internal/components"
 	"github.com/pulseaiclub/phi/internal/components/chat"
-	"github.com/pulseaiclub/phi/internal/components/layout"
 	"github.com/pulseaiclub/phi/internal/components/palette"
 	"github.com/pulseaiclub/phi/internal/tui/controller"
 	imgutil "github.com/pulseaiclub/phi/internal/util/image"
@@ -24,7 +21,6 @@ type Input interface {
 	ClearPendingSkills()
 	ClearPendingImages()
 	ClearPendingRefs()
-	SyncBashBorder(text string)
 	SetBashBorderActive(active bool)
 }
 
@@ -44,11 +40,21 @@ type PromptHistory interface {
 	Append(text string) error
 }
 
-// BusyChecker is the submit side of ComposerPane wiring (avoids composer→submit import).
+// BusyChecker reports work in flight so Esc can cancel it (submit.Busy).
 type BusyChecker interface {
 	RunningBash() bool
 	IsBusy() bool
-	SyncBashBorder(text string)
+}
+
+// Focuser moves keyboard focus; nil means the root widget (*app.App).
+type Focuser interface {
+	RequestFocus(w components.Widget)
+}
+
+// Engine is the session surface the composer needs (*controller.EngineController).
+type Engine interface {
+	ImageEnabled() bool
+	Close()
 }
 
 // OverlayComposer is the composer surface modal overlays need.
@@ -57,17 +63,8 @@ type OverlayComposer interface {
 	HidePalette()
 }
 
-// LabelComposer receives the composer status slot (activity or token labels).
-type LabelComposer interface {
-	SetBottomLeftLabel(layout.BorderLabel)
-	ClearBottomLeftLabel()
-}
-
 // PaletteComposer receives hook and builtin palette updates.
 type PaletteComposer interface {
 	SetPaletteCommands([]palette.PaletteCommand)
 	PushPalette(title string, cmds []palette.PaletteCommand)
 }
-
-// WireKeyHandler handles overlay keyboard input.
-type WireKeyHandler func(ctx *components.EventContext, e xui.KeyEvent) bool

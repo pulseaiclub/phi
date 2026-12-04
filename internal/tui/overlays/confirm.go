@@ -60,18 +60,12 @@ func (o *Overlays) beginExtConfirm(msg controller.OverlayMsg) {
 	if o.err != nil {
 		o.resolveError(controller.ErrorReply{})
 	}
-	if o.composer != nil {
-		o.composer.HideCompleters()
-		o.composer.HidePalette()
-	}
+	o.claimShell()
 	o.confirm = newConfirmAskState(msg)
 	if o.activity != nil {
 		o.confirm.previous = o.activity.Current
 	}
 	o.activity.Apply(controller.ActivityAwaitingApproval)
-	if o.hooks != nil {
-		o.hooks.FocusEditor()
-	}
 }
 
 func (o *Overlays) dismissExtConfirm() {

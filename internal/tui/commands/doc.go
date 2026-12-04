@@ -12,5 +12,6 @@
 //
 // Domain callbacks to the shell aggregate in HostUI (implemented by the
 // editor); composer callbacks in BuiltinComposer and the per-domain composer
-// interfaces.
+// interfaces. Context carries only the bus: palette submenus open on the
+// composer that owns the palette.
 package commands

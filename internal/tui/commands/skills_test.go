@@ -104,7 +104,7 @@ func TestSkillsCommand_LoadsSkillsIntoPicker(t *testing.T) {
 	s.Register(r)
 
 	assert.Equal(t, "/skill", r.LookupInsert("skill"))
-	require.True(t, r.DispatchSlash("/skill", NewContext(bus, nil)))
+	require.True(t, r.DispatchSlash("/skill", NewContext(bus)))
 
 	require.Len(t, comp.items, 1)
 	assert.Equal(t, listpicker.Item{
