@@ -114,17 +114,22 @@ function writeAll(w: Writable, chunk: Buffer): Promise<void> {
     };
     const onDrain = (): void => {
       detach();
-      arm();
-      pump();
+      resolve();
     };
     const arm = (): void => {
       w.once("error", onError);
     };
     const pump = (): void => {
-      if (w.write(chunk)) {
-        detach();
-        resolve();
-      } // else: onDrain resumes; a stream failure fires onError
+      try {
+        if (w.write(chunk)) {
+          detach();
+          resolve();
+        } else {
+          w.once("drain", onDrain);
+        }
+      } catch (e) {
+        onError(e as Error);
+      }
     };
     arm();
     pump();

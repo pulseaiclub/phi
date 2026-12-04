@@ -12,6 +12,33 @@ import (
 	"github.com/pulseaiclub/phi/internal/components/chrome"
 )
 
+func TestInputEditsAndReturnsValue(t *testing.T) {
+	input := &Input{Title: "API key", Placeholder: "secret"}
+	input.SetDefault("abc")
+	input.HandleKey(xui.KeyEvent{Press: true, Code: xui.KeyEnd})
+	input.HandleKey(xui.KeyEvent{Press: true, Code: xui.KeyBackspace})
+	input.HandleKey(xui.KeyEvent{Press: true, Code: xui.KeyRune, Rune: 'z'})
+
+	value := input.Value()
+	done, accept := input.HandleKey(xui.KeyEvent{Press: true, Code: xui.KeyEnter})
+	require.Equal(t, "abz", value)
+	require.True(t, done)
+	require.True(t, accept)
+}
+
+func TestInputEscapeCancelsAndPasswordDrawMasksValue(t *testing.T) {
+	input := &Input{Title: "Token", Password: true}
+	input.SetDefault("secret")
+	done, accept := input.HandleKey(xui.KeyEvent{Press: true, Code: xui.KeyEscape})
+	require.True(t, done)
+	require.False(t, accept)
+
+	surf := input.Draw(components.DefaultTheme(), 40, 8, xui.WidthUnicode)
+	rendered := components.SurfaceText(surf)
+	require.NotContains(t, rendered, "secret")
+	require.Contains(t, rendered, "••••••")
+}
+
 // testDialog mirrors the error wiring: three options with direct hotkeys.
 func testDialog() *Dialog {
 	return &Dialog{

@@ -143,7 +143,7 @@ class Host {
 
   /** Expects the next read to fail (EOF / closed pipe) within the timeout. */
   async expectClose(): Promise<void> {
-    await assert.rejects(this.read(), (e: unknown) => e instanceof Error);
+    await assert.rejects(this.read(), /unexpected EOF/);
   }
 
   /** Expects no frame within a short window (ordering assertions). Checked
@@ -520,9 +520,32 @@ describe("sdk e2e (fake host)", () => {
     }
   });
 
-  it("shutdown during confirm exits without another read", async () => {
+  it("deferred shutdown cancels late dialogs and acks after the command response", async () => {
     const h = Host.spawn("../test/fixtures/probe.ts");
     try {
+      const exited = once(h.child, "exit");
+      await h.handshake();
+      await h.write(TYPE_COMMAND_INVOKED, FLAG_HAS_ID, 7, encodeCommandInvoked({ name: "ui", args: "late dialogs" }));
+      assert.equal((await h.read()).header.type, TYPE_NOTIFY);
+      await h.write(TYPE_SHUTDOWN, 0, 0, Buffer.alloc(0));
+      const response = await h.read();
+      assert.equal(response.header.type, TYPE_COMMAND_RESPONSE);
+      assert.equal(response.header.id, 7);
+      const result = decodeCommandResponse(response.body);
+      assert.equal(result.ok, true, result.error);
+      assert.deepEqual(JSON.parse(result.submit), [{ ok: false, value: "" }, { ok: false, index: 0, value: "" }]);
+      assert.equal((await h.read()).header.type, TYPE_SHUTDOWN_ACK);
+      await h.expectClose();
+      assert.deepEqual(await exited, [0]);
+    } finally {
+      h.kill();
+    }
+  });
+
+  it("shutdown during confirm exits without another dialog or cleanup progress", async () => {
+    const h = Host.spawn("../test/fixtures/probe.ts");
+    try {
+      const exited = once(h.child, "exit");
       await h.handshake();
       await h.write(
         TYPE_COMMAND_INVOKED,
@@ -535,8 +558,88 @@ describe("sdk e2e (fake host)", () => {
       await h.write(TYPE_SHUTDOWN, 0, 0, Buffer.alloc(0));
       assert.equal((await h.read()).header.type, TYPE_SHUTDOWN_ACK);
       await h.expectClose();
-      const [code] = await once(h.child, "exit");
+      const [code] = await exited;
       assert.equal(code, 0);
+    } catch (e) {
+      h.kill();
+      throw e;
+    }
+  });
+
+  for (const { method, arg, accepted, expected, canceled } of [
+    {
+      method: "select",
+      arg: { Title: "Choose", Message: "Pick one", Options: ["small", "large"], Default: 1 },
+      accepted: { OK: true, Index: 0, Value: "small" },
+      expected: { ok: true, index: 0, value: "small" },
+      canceled: { ok: false, index: 0, value: "" },
+    },
+    {
+      method: "input",
+      arg: { Title: "Token", Message: "Enter it", Placeholder: "secret", Default: "old", Password: true },
+      accepted: { OK: true, Value: "" },
+      expected: { ok: true, value: "" },
+      canceled: { ok: false, value: "" },
+    },
+  ]) {
+    it(`${method} handles accepted, canceled and malformed host replies`, async () => {
+      const h = Host.spawn("../test/fixtures/probe.ts");
+      try {
+        await h.handshake();
+        for (const [ok, body, reply] of [
+          [true, JSON.stringify(accepted), expected],
+          [false, "", canceled],
+          [true, JSON.stringify({ ...accepted, OK: false }), canceled],
+          [true, "malformed", canceled],
+        ] as const) {
+          await h.write(TYPE_COMMAND_INVOKED, FLAG_HAS_ID, 41, encodeCommandInvoked({ name: "ui", args: method }));
+          const f = await h.read();
+          assert.equal(f.header.type, TYPE_HOST_REQUEST);
+          assert.equal(f.header.flags, FLAG_HAS_ID);
+          const request = decodeHostRequest(f.body);
+          assert.equal(request.method, method);
+          assert.deepEqual(JSON.parse(request.arg), arg);
+          await h.write(TYPE_HOST_RESULT, FLAG_HAS_ID, f.header.id, encodeHostResult({ ok, error: "", body }));
+          const response = await h.read();
+          assert.equal(response.header.type, TYPE_COMMAND_RESPONSE);
+          assert.equal(response.header.id, 41);
+          const result = decodeCommandResponse(response.body);
+          assert.equal(result.ok, true, result.error);
+          assert.deepEqual(JSON.parse(result.submit), reply);
+        }
+        await h.shutdown();
+      } catch (e) {
+        h.kill();
+        throw e;
+      }
+    });
+  }
+
+  it("progress sends keyed updates and completion without host replies", async () => {
+    const h = Host.spawn("../test/fixtures/probe.ts");
+    try {
+      await h.handshake();
+      await h.write(
+        TYPE_COMMAND_INVOKED,
+        FLAG_HAS_ID,
+        4,
+        encodeCommandInvoked({ name: "ui", args: "progress" }),
+      );
+      for (const current of [1, 2, 3]) {
+        const f = await h.read();
+        assert.equal(f.header.type, TYPE_HOST_REQUEST);
+        assert.equal(f.header.flags, 0);
+        assert.equal(f.header.id, 0);
+        const request = decodeHostRequest(f.body);
+        assert.equal(request.method, "progress");
+        assert.deepEqual(JSON.parse(request.arg), {
+          Key: "build", Label: "Building", Current: current, Total: 3, Done: current === 3,
+        });
+      }
+      const response = await h.read();
+      assert.equal(response.header.type, TYPE_COMMAND_RESPONSE);
+      assert.equal(decodeCommandResponse(response.body).ok, true);
+      await h.shutdown();
     } catch (e) {
       h.kill();
       throw e;
@@ -595,6 +698,7 @@ describe("sdk e2e (fake host)", () => {
   it("deferred queue overflow fails the run like the rust sdk", async () => {
     const h = Host.spawn("../examples/full.ts");
     try {
+      const exited = once(h.child, "exit");
       await h.handshake();
       await h.write(
         TYPE_COMMAND_INVOKED,
@@ -619,13 +723,9 @@ describe("sdk e2e (fake host)", () => {
         confirm.header.id,
         encodeHostResult({ ok: true, error: "", body: "" }),
       );
-      // The waiter wakes with a default reply; the handler still emits its
-      // "Declined." notify (Rust does too), then the run fails: no command
-      // response, EOF, exit 1.
-      const f = await h.read();
-      assert.equal(f.header.type, TYPE_NOTIFY);
+      // The terminal error suppresses the handler's notify and command response.
       await h.expectClose();
-      const [code] = await once(h.child, "exit");
+      const [code] = await exited;
       assert.equal(code, 1);
     } catch (e) {
       h.kill();

@@ -176,14 +176,26 @@ func main() {
 
 Requires `import "github.com/pulseaiclub/phi/ext/go/pxb"` for `SubscribeEvent` payloads.
 
-UI surface today: **toast** (`Notify`), **footer status** (`SetStatus`), **Submit** / **SendUserMessage**,
-**Confirm** / **ConfirmOpts**.
+The host renders the same extension UI for the Go, Rust, and TypeScript SDKs:
+**toast** (`Notify`), keyed **status** (`SetStatus`), **progress** (`Progress`),
+**Confirm**, single-choice **Select**, and single-line **Input**. Modal calls wait for the host reply;
+progress and status updates are fire-and-forget. A headless host rejects modal requests.
 
 ```go
-ok := m.ConfirmOpts(ext.ConfirmRequest{
-	Title: "Delete?", Message: "Remove /tmp/x", Yes: "Delete", No: "Cancel", Danger: true,
-}).OK
+reply := ctx.UI.Select(ext.SelectRequest{
+	Title: "Choose a model", Options: []string{"small", "large"}, Default: 0,
+})
+if reply.OK {
+	ctx.UI.Notify("info", "Selected "+reply.Value)
+}
+secret := ctx.UI.Input(ext.InputRequest{
+	Title: "API token", Placeholder: "sk-…", Password: true,
+})
+ctx.UI.Progress(ext.ProgressRequest{Key: "index", Label: "Indexing", Current: 3, Total: 10})
 ```
+
+The TUI renders Select and Input as keyboard-driven modal panels. Password input is masked while it is entered.
+Progress entries are keyed: update the same key to change the entry, set `Done: true` to clear it. `Total: 0` means indeterminate progress.
 
 Build and install:
 
@@ -515,12 +527,12 @@ them under management.
 |------|-------|------|
 | `internal/extension` | bootstrap | `Load` — discover via `loader`, start via `core` |
 | `internal/extension/core` | kernel | the `Transport` interface (one live connection per extension, carrier chosen per manifest via `TransportSet`), `Proc` — the PXB subprocess behind it (framing, handshake, RPC + timeouts, teardown), the `Fiber` state machine around a transport, and the `Runner` that aggregates fibers into the read model and owns load/unload/reload |
-| `internal/extension/ui` | host UI | `BusUI`: extension toasts / status / confirm → host callbacks |
+| `internal/extension/ui` | host UI | composable `ext.UI`: `Funcs` / `Interceptor` / `Chain` / `Multi` plus the ready-made `MinLevel` / `AutoConfirm` / `Log` layers (see [extension-architecture.md](extension-architecture.md#host-ui)) |
 | `internal/extension/loader` | config | `phi.yaml` (`Manifest`) and directory discovery |
 | `internal/extension/install` | distribution | the extensions dir as a store: install / update / remove / list + install metadata |
 | `internal/extension/create` | scaffolding | `Materialize` (test and example extensions) |
 
-Imports point down only: `extension/ui → core/loader`, `core → loader`,
+Imports point down only: `extension/ui → ext` (SDK types only), `core → loader`,
 `install → loader`; `create` stands alone.
 `agent` and `tui` import the top package for `Load` plus `core` and `ui` directly;
 `cmd` is the sole importer of `install`.

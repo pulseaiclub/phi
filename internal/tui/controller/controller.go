@@ -401,7 +401,7 @@ func loadStartupExtensions(
 ) *core.Runner {
 	rt := agent.Runtime{MCP: mcpPool, Jobs: agentsJobs(jobs, agentsEnabled)}
 	host := ext.HostOpts{
-		UI: ui.BusUI{
+		UI: ui.Funcs{
 			NotifyFn: func(message, kind string) { publishExtNotify(bus, message, kind) },
 			SetStatusFn: func(_, text string) {
 				bus.Publish(ExtSessionEffectsMsg{Status: text, StatusSet: true})
@@ -409,6 +409,13 @@ func loadStartupExtensions(
 			ConfirmFn: func(req ext.ConfirmRequest) ext.ConfirmReply {
 				return askExtConfirm(bus, req, askTimeoutDuration(askTimeoutSec))
 			},
+			SelectFn: func(req ext.SelectRequest) ext.SelectReply {
+				return askExtSelect(bus, req, askTimeoutDuration(askTimeoutSec))
+			},
+			InputFn: func(req ext.InputRequest) ext.InputReply {
+				return askExtInput(bus, req, askTimeoutDuration(askTimeoutSec))
+			},
+			ProgressFn: func(req ext.ProgressRequest) { bus.Publish(ExtProgressMsg{Progress: req}) },
 		},
 		Cwd: sess.Cwd(), SessionID: sess.ID(), HasUI: true,
 		RefreshTools: func() { bus.Publish(ExtTopologyChangedMsg{}) },
@@ -465,8 +472,9 @@ func (c *EngineController) loadSessionExtensions(sess *agent.Session) *core.Runn
 
 func (c *EngineController) loadExtensions(sess *agent.Session) (*core.Runner, []loader.Warning, error) {
 	host := ext.HostOpts{
-		UI: ui.BusUI{
+		UI: ui.Funcs{
 			NotifyFn: c.handleExtNotify, SetStatusFn: c.handleExtStatus, ConfirmFn: c.askExtConfirm,
+			SelectFn: c.askExtSelect, InputFn: c.askExtInput, ProgressFn: c.handleExtProgress,
 		},
 		Cwd: sess.Cwd(), SessionID: sess.ID(), HasUI: true,
 		RefreshTools: c.requestTopologyRefresh,
@@ -554,6 +562,18 @@ func (c *EngineController) askExtConfirm(req ext.ConfirmRequest) ext.ConfirmRepl
 	return askExtConfirm(c.bus, req, c.askTimeout())
 }
 
+func (c *EngineController) askExtSelect(req ext.SelectRequest) ext.SelectReply {
+	return askExtSelect(c.bus, req, c.askTimeout())
+}
+
+func (c *EngineController) askExtInput(req ext.InputRequest) ext.InputReply {
+	return askExtInput(c.bus, req, c.askTimeout())
+}
+
+func (c *EngineController) handleExtProgress(req ext.ProgressRequest) {
+	c.publish(ExtProgressMsg{Progress: req})
+}
+
 func askExtConfirm(bus *Bus, req ext.ConfirmRequest, timeout time.Duration) ext.ConfirmReply {
 	reply := make(chan ExtConfirmReply, 1)
 	bus.Publish(OverlayMsg{
@@ -566,18 +586,45 @@ func askExtConfirm(bus *Bus, req ext.ConfirmRequest, timeout time.Duration) ext.
 		ConfirmReply: reply,
 	})
 	r, _ := waitReply(context.Background(), reply, timeout, func() {
-		bus.Publish(OverlayMsg{Kind: OverlayExtConfirmDismiss})
+		bus.Publish(OverlayMsg{Kind: OverlayExtDialogDismiss})
 	})
 	return ext.ConfirmReply{OK: r.OK}
 }
 
+func askExtSelect(bus *Bus, req ext.SelectRequest, timeout time.Duration) ext.SelectReply {
+	reply := make(chan ext.SelectReply, 1)
+	bus.Publish(OverlayMsg{
+		Kind: OverlayExtSelect, Title: req.Title, Message: req.Message,
+		Options: req.Options, Default: req.Default, SelectReply: reply,
+	})
+	result, _ := waitReply(context.Background(), reply, timeout, func() {
+		bus.Publish(OverlayMsg{Kind: OverlayExtDialogDismiss})
+	})
+	return result
+}
+
+func askExtInput(bus *Bus, req ext.InputRequest, timeout time.Duration) ext.InputReply {
+	reply := make(chan ext.InputReply, 1)
+	bus.Publish(OverlayMsg{
+		Kind: OverlayExtInput, Title: req.Title, Message: req.Message,
+		Placeholder: req.Placeholder, Value: req.Default, Password: req.Password, InputReply: reply,
+	})
+	result, _ := waitReply(context.Background(), reply, timeout, func() {
+		bus.Publish(OverlayMsg{Kind: OverlayExtDialogDismiss})
+	})
+	return result
+}
+
+// publishExtNotify shows an extension toast; unknown levels render as success.
 func publishExtNotify(bus *Bus, message, kind string) {
-	toastKind := toast.ToastSuccess
-	switch strings.ToLower(kind) {
-	case "warning":
+	var toastKind toast.ToastKind
+	switch ui.ParseKind(kind) {
+	case ui.Warning:
 		toastKind = toast.ToastWarning
-	case "error":
+	case ui.Error:
 		toastKind = toast.ToastError
+	default:
+		toastKind = toast.ToastSuccess
 	}
 	bus.Publish(ToastMsg{Message: message, Kind: toastKind, Duration: 3 * time.Second})
 }

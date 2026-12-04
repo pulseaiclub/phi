@@ -11,6 +11,7 @@ import (
 
 	"github.com/pulseaiclub/xui"
 
+	ext "github.com/pulseaiclub/phi/ext/go"
 	"github.com/pulseaiclub/phi/internal/components"
 	"github.com/pulseaiclub/phi/internal/components/app"
 	"github.com/pulseaiclub/phi/internal/components/chat"
@@ -65,11 +66,12 @@ type Editor struct {
 
 	// The TUI redraws at 60fps; the flowing status highlight moves every fourth
 	// frame, matching the ~80ms cadence status.Spinner used to declare.
-	spin       *status.Spinner
-	spinTick   int
-	activity   *controller.ActivityHandler
-	extStatus  string
-	updateHint string
+	spin        *status.Spinner
+	spinTick    int
+	activity    *controller.ActivityHandler
+	extStatus   string
+	extProgress map[string]ext.ProgressRequest
+	updateHint  string
 
 	ctrl *controller.EngineController
 
@@ -247,6 +249,16 @@ func (e *Editor) Update(m controller.Msg) {
 		}
 		if msg.Toast != "" {
 			e.toast.Show(msg.Toast, toast.ToastSuccess, 3*time.Second)
+		}
+	case controller.ExtProgressMsg:
+		if e.extProgress == nil {
+			e.extProgress = make(map[string]ext.ProgressRequest)
+		}
+		key := msg.Progress.Key
+		if msg.Progress.Done {
+			delete(e.extProgress, key)
+		} else {
+			e.extProgress[key] = msg.Progress
 		}
 	case controller.BranchLabelMsg:
 		e.composer.SetBranchLabel(msg.Text)
@@ -653,8 +665,12 @@ func (e *Editor) Draw(ctx components.DrawContext) components.Surface {
 	} else {
 		chatSurf = e.composer.DrawChat(ctx, maxSize.Width, chatH)
 	}
+	statusText := e.extStatus
+	if len(e.extProgress) > 0 {
+		statusText = formatExtProgress(e.extProgress)
+	}
 	footerSurf := e.footer.Draw(ctx, maxSize.Width, footer.State{
-		ExtensionStatus: e.extStatus,
+		ExtensionStatus: statusText,
 		UpdateHint:      e.updateHint,
 	})
 

@@ -33,6 +33,7 @@ import {
   encodeToolResultMsg,
   type CommandResponse,
   type EventNotify,
+  type HostResult,
   type InterceptReq,
   type InterceptResp,
   type ModelInvoke,
@@ -173,6 +174,43 @@ export interface ConfirmRequest {
   danger?: boolean;
 }
 
+/** A single-choice list. `default` is the preselected option index. */
+export interface SelectRequest {
+  title?: string;
+  message?: string;
+  options: readonly string[];
+  default?: number;
+}
+
+export interface SelectReply {
+  ok: boolean;
+  index: number;
+  value: string;
+}
+
+/** A single-line prompt. `password` masks the value while typing. */
+export interface InputRequest {
+  title?: string;
+  message?: string;
+  placeholder?: string;
+  default?: string;
+  password?: boolean;
+}
+
+export interface InputReply {
+  ok: boolean;
+  value: string;
+}
+
+/** Update the same key for one operation; `done` clears it. */
+export interface ProgressRequest {
+  key?: string;
+  label?: string;
+  current?: number;
+  total?: number;
+  done?: boolean;
+}
+
 /** Emitted before each tool invocation. */
 export interface ToolCallEvent {
   toolName: string;
@@ -261,8 +299,8 @@ interface Runtime {
   host: HostInfo;
   pendingSubmit: string | null;
   nextHostId: number;
-  /** In-flight host RPCs (confirm), id → resolver. */
-  pending: Map<number, (r: { ok: boolean } | null) => void>;
+  /** In-flight dialog requests, id → resolver. */
+  pending: Map<number, (r: HostResult | null) => void>;
   /** Work frames deferred while a handler waits on the host. */
   inbox: Frame[];
   inboxBytes: number;
@@ -273,6 +311,8 @@ interface Runtime {
   /** True while the serve loop is inside a dispatch (Rust: the loop is not
    * at a read point, so a shutdown must queue behind the in-flight reply). */
   draining: boolean;
+  /** Stops new host requests even when the ack must wait for a dispatch. */
+  shutdownReceived: boolean;
   /** First terminal condition wins: clean shutdown (`ok`) or a fatal error. */
   terminal: { ok: boolean; error: unknown } | null;
 }
@@ -416,6 +456,7 @@ export class Extension {
       inboxWaiter: null,
       activeStreams: new Map(),
       draining: false,
+      shutdownReceived: false,
       terminal: null,
     };
 
@@ -534,19 +575,18 @@ function route(rt: Runtime, f: Frame): void {
       const resolve = rt.pending.get(id);
       if (resolve) {
         rt.pending.delete(id);
-        let result: { ok: boolean };
         try {
-          result = decodeHostResult(f.body);
+          resolve(decodeHostResult(f.body));
         } catch {
-          result = { ok: false };
+          resolve(null);
         }
-        resolve(result);
       }
     }
     // Unmatched or flagless results are dropped, like the Rust serve loop.
     return;
   }
   if (type === TYPE_SHUTDOWN) {
+    rt.shutdownReceived = true;
     // Mirror the Rust loop's single-threaded ordering: ack immediately when
     // idle or while a confirm wait needs waking, but never ahead of an
     // in-flight dispatch's reply (the host kills us after the ack).
@@ -1059,14 +1099,49 @@ export class Context {
 
   /** {@link confirm} with labels / danger styling. */
   async confirmOpts(req: ConfirmRequest): Promise<ConfirmReply> {
-    if (this.rt.terminal) {
-      return { ok: false };
+    const result = await this.hostCall("confirm", confirmRequestJson(req));
+    return { ok: result?.ok ?? false };
+  }
+
+  /** Waits for a single choice; cancellation or an empty list returns `ok: false`. */
+  async select(req: SelectRequest): Promise<SelectReply> {
+    if (req.options.length) {
+      const body = dialogBody(await this.hostCall("select", JSON.stringify({
+        Title: req.title ?? "", Message: req.message ?? "", Options: req.options, Default: req.default ?? 0,
+      })));
+      if (body && typeof body.Index === "number" && Number.isSafeInteger(body.Index) && typeof body.Value === "string") {
+        return { ok: true, index: body.Index, value: body.Value };
+      }
+    }
+    return { ok: false, index: 0, value: "" };
+  }
+
+  /** Waits for text; an accepted empty string is distinct from cancellation. */
+  async input(req: InputRequest): Promise<InputReply> {
+    const body = dialogBody(await this.hostCall("input", JSON.stringify({
+      Title: req.title ?? "", Message: req.message ?? "", Placeholder: req.placeholder ?? "",
+      Default: req.default ?? "", Password: req.password ?? false,
+    })));
+    return typeof body?.Value === "string" ? { ok: true, value: body.Value } : { ok: false, value: "" };
+  }
+
+  /** Updates the footer without waiting for a reply. A zero total means indeterminate progress. */
+  async progress(req: ProgressRequest): Promise<void> {
+    const arg = JSON.stringify({
+      Key: req.key ?? "", Label: req.label ?? "", Current: req.current ?? 0, Total: req.total ?? 0, Done: req.done ?? false,
+    });
+    await this.push(TYPE_HOST_REQUEST, 0, 0, encodeHostRequest({ method: "progress", arg }));
+  }
+
+  private async hostCall(method: string, arg: string): Promise<HostResult | null> {
+    if (this.rt.shutdownReceived || this.rt.terminal) {
+      return null;
     }
     this.rt.nextHostId = (this.rt.nextHostId + 1) >>> 0; // wrapping add
     const id = this.rt.nextHostId;
     // Register the waiter before the bytes go out: a reply cannot be missed,
     // no matter how fast the host answers.
-    const reply = new Promise<{ ok: boolean } | null>((resolve) => {
+    const reply = new Promise<HostResult | null>((resolve) => {
       this.rt.pending.set(id, resolve);
     });
     try {
@@ -1075,25 +1150,36 @@ export class Context {
         TYPE_HOST_REQUEST,
         FLAG_HAS_ID,
         id,
-        encodeHostRequest({ method: "confirm", arg: confirmRequestJson(req) }),
+        encodeHostRequest({ method, arg }),
       );
     } catch (e) {
       this.rt.pending.delete(id);
       setTerminal(this.rt, { ok: false, error: e });
-      return { ok: false };
+      return null;
     }
     // The pump resolves `reply`; a terminal condition wakes it with null.
-    const result = await reply;
-    return { ok: result?.ok ?? false };
+    return reply;
   }
 
   /** Fire-and-forget frame write; failures end the run quietly. */
   private async push(type: number, flags: number, id: number, body: Uint8Array): Promise<void> {
+    if (this.rt.shutdownReceived || this.rt.terminal) return;
     try {
       await writeFrame(this.rt.out, type, flags, id, Buffer.from(body));
     } catch (e) {
       setTerminal(this.rt, { ok: false, error: e });
     }
+  }
+}
+
+/** Older hosts may refuse the method or return no typed body. */
+function dialogBody(reply: HostResult | null): Record<string, unknown> | null {
+  if (!reply?.ok || !reply.body) return null;
+  try {
+    const body = JSON.parse(reply.body);
+    return body?.OK === true ? body : null;
+  } catch {
+    return null;
   }
 }
 

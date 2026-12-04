@@ -20,7 +20,7 @@
 //! ```
 //!
 //! The run loop is single-threaded. Command handlers receive a [`Context`]
-//! whose methods (`notify`, `confirm`, `submit`, …) forward to the host over
+//! whose methods (`notify`, `confirm`, `select`, `input`, `progress`, `submit`, …) forward to the host over
 //! the same pipe — the borrow checker enforces at compile time what the Go
 //! SDK's mutexes enforce at runtime. Tool `execute` handlers may be async
 //! ([`Tool::new_async`]); the SDK drives them to completion on a
@@ -207,6 +207,58 @@ pub struct ConfirmRequest {
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub struct ConfirmReply {
     pub ok: bool,
+}
+
+/// A host-rendered single-choice list.
+#[derive(Debug, Clone, Default, serde::Serialize)]
+#[serde(rename_all = "PascalCase")]
+pub struct SelectRequest {
+    pub title: String,
+    pub message: String,
+    pub options: Vec<String>,
+    pub default: usize,
+}
+
+/// The selected option, or `ok == false` when cancelled.
+#[derive(Debug, Clone, Default, PartialEq, Eq, serde::Deserialize)]
+#[serde(rename_all = "PascalCase")]
+pub struct SelectReply {
+    pub index: usize,
+    pub value: String,
+    #[serde(rename = "OK")]
+    pub ok: bool,
+}
+
+/// A host-rendered single-line prompt.
+#[derive(Debug, Clone, Default, serde::Serialize)]
+#[serde(rename_all = "PascalCase")]
+pub struct InputRequest {
+    pub title: String,
+    pub message: String,
+    pub placeholder: String,
+    pub default: String,
+    pub password: bool,
+}
+
+/// Entered text, or `ok == false` when cancelled.
+#[derive(Debug, Clone, Default, PartialEq, Eq, serde::Deserialize)]
+#[serde(rename_all = "PascalCase")]
+pub struct InputReply {
+    pub value: String,
+    #[serde(rename = "OK")]
+    pub ok: bool,
+}
+
+/// One keyed host progress indicator. A total of zero means indeterminate;
+/// done clears the key. Updates do not wait for a reply.
+#[derive(Debug, Clone, Default, serde::Serialize)]
+#[serde(rename_all = "PascalCase")]
+pub struct ProgressRequest {
+    pub key: String,
+    pub label: String,
+    pub current: i32,
+    pub total: i32,
+    pub done: bool,
 }
 
 /// Emitted before each tool invocation.
@@ -968,8 +1020,8 @@ fn tool_error(message: impl Into<String>) -> pxb::ToolResultMsg {
 }
 
 /// Interaction surface handed to command handlers. All host traffic goes
-/// over the same PXB pipe the run loop owns — a handler may block the loop
-/// (e.g. [`confirm`](Context::confirm) reads nested frames).
+/// over the same PXB pipe the run loop owns — modal calls may block the loop
+/// while reading nested frames.
 pub struct Context<'a> {
     pub cwd: String,
     pub session_id: String,
@@ -1056,7 +1108,6 @@ impl Context<'_> {
         let Some(id) = self.send_host_request("confirm", &confirm_request_json(&req)) else {
             return ConfirmReply::default();
         };
-        // Replay incoming work only after this command returns: handlers stay serial.
         loop {
             let f = match pxb::read_frame(self.rd) {
                 Ok(frame) => frame,
@@ -1069,6 +1120,94 @@ impl Context<'_> {
                 return reply;
             }
         }
+    }
+
+    /// Shows a single-choice list on the host and waits for the user's choice.
+    pub fn select(&mut self, req: SelectRequest) -> SelectReply {
+        if req.options.is_empty() {
+            return SelectReply::default();
+        }
+        self.nested_request("select", &req)
+    }
+
+    /// Asks the host for one line of text and waits for the user's reply.
+    pub fn input(&mut self, req: InputRequest) -> InputReply {
+        self.nested_request("input", &req)
+    }
+
+    fn nested_request<T: serde::Serialize, R: serde::de::DeserializeOwned + Default>(
+        &mut self,
+        method: &str,
+        req: &T,
+    ) -> R {
+        if self.inbox.terminal.is_some() {
+            return R::default();
+        }
+        let Ok(payload) = serde_json::to_string(req) else {
+            return R::default();
+        };
+        let Some(id) = self.send_host_request(method, &payload) else {
+            return R::default();
+        };
+        self.nested_typed_reply(id)
+    }
+
+    fn nested_typed_reply<T: serde::de::DeserializeOwned + Default>(&mut self, id: u32) -> T {
+        loop {
+            let f = match pxb::read_frame(self.rd) {
+                Ok(frame) => frame,
+                Err(error) => {
+                    self.inbox.terminal = Some(Err(error));
+                    return T::default();
+                }
+            };
+            match pxb::FrameType::from_u16(f.header.typ) {
+                pxb::FrameType::HostResult => {
+                    if f.header.flags & pxb::FLAG_HAS_ID == 0 || f.header.id != id {
+                        continue;
+                    }
+                    let Ok(result) = pxb::HostResult::decode(&f.body) else {
+                        return T::default();
+                    };
+                    if !result.ok || result.body.is_empty() {
+                        return T::default();
+                    }
+                    return serde_json::from_str(&result.body).unwrap_or_default();
+                }
+                pxb::FrameType::Shutdown => {
+                    self.inbox.terminal =
+                        Some(pxb::write_frame(self.wr, pxb::TYPE_SHUTDOWN_ACK, 0, 0, &[]));
+                    return T::default();
+                }
+                pxb::FrameType::CommandInvoked
+                | pxb::FrameType::ToolInvoke
+                | pxb::FrameType::ToolDetailInvoke
+                | pxb::FrameType::Intercept
+                | pxb::FrameType::Event
+                | pxb::FrameType::SessionMeta
+                | pxb::FrameType::ModelInvoke
+                | pxb::FrameType::ModelCancel => {
+                    if let Err(error) = self.inbox.defer(f) {
+                        self.inbox.terminal = Some(Err(error));
+                        return T::default();
+                    }
+                }
+                _ => {}
+            }
+        }
+    }
+
+    /// Updates one keyed progress indicator on the host without waiting.
+    pub fn progress(&mut self, req: ProgressRequest) {
+        let Ok(arg) = serde_json::to_string(&req) else {
+            return;
+        };
+        let body = pxb::HostRequest {
+            method: "progress".into(),
+            arg,
+        }
+        .encode();
+        let _ = pxb::write_frame(self.wr, pxb::TYPE_HOST_REQUEST, 0, 0, &body);
     }
 
     /// Writes a host request carrying a fresh id; returns that id. `None`
@@ -1091,7 +1230,7 @@ impl Context<'_> {
     }
 
     /// Handles one frame read while waiting on a host result. Returns the
-    /// [`ConfirmReply`] that ends the wait (a matching HostResult, Shutdown,
+    /// [`ConfirmReply`] that ends a confirmation wait (a matching HostResult, Shutdown,
     /// or a broken pipe); `None` means the frame was consumed internally.
     fn nested_reply(&mut self, f: pxb::Frame, want_id: u32) -> Option<ConfirmReply> {
         match pxb::FrameType::from_u16(f.header.typ) {
@@ -1186,6 +1325,60 @@ mod tests {
         assert_eq!(
             confirm_request_json(&req),
             r#"{"Title":"Delete?","Message":"Remove /tmp/x","Yes":"Delete","No":"Cancel","Danger":true}"#
+        );
+    }
+
+    #[test]
+    fn select_input_progress_json_matches_go_field_names() {
+        let select = SelectRequest {
+            title: "Model".into(),
+            message: "Choose".into(),
+            options: vec!["small".into(), "large".into()],
+            default: 1,
+        };
+        assert_eq!(
+            serde_json::to_string(&select).unwrap(),
+            r#"{"Title":"Model","Message":"Choose","Options":["small","large"],"Default":1}"#
+        );
+        let input = InputRequest {
+            title: "Token".into(),
+            message: "Enter token".into(),
+            placeholder: "secret".into(),
+            default: String::new(),
+            password: true,
+        };
+        assert_eq!(
+            serde_json::to_string(&input).unwrap(),
+            r#"{"Title":"Token","Message":"Enter token","Placeholder":"secret","Default":"","Password":true}"#
+        );
+        let progress = ProgressRequest {
+            key: "build".into(),
+            label: "Building".into(),
+            current: 2,
+            total: 5,
+            done: false,
+        };
+        assert_eq!(
+            serde_json::to_string(&progress).unwrap(),
+            r#"{"Key":"build","Label":"Building","Current":2,"Total":5,"Done":false}"#
+        );
+        let reply: SelectReply =
+            serde_json::from_str(r#"{"Index":1,"Value":"large","OK":true}"#).unwrap();
+        assert_eq!(
+            reply,
+            SelectReply {
+                index: 1,
+                value: "large".into(),
+                ok: true
+            }
+        );
+        let reply: InputReply = serde_json::from_str(r#"{"Value":"secret","OK":true}"#).unwrap();
+        assert_eq!(
+            reply,
+            InputReply {
+                value: "secret".into(),
+                ok: true
+            }
         );
     }
 

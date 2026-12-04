@@ -56,9 +56,7 @@ func (s *confirmAskState) preferredAskHeight() int {
 }
 
 func (o *Overlays) beginExtConfirm(msg controller.OverlayMsg) {
-	if o.confirm != nil {
-		o.resolveExtConfirm(controller.ExtConfirmReply{})
-	}
+	o.cancelExtDialogs()
 	if o.err != nil {
 		o.resolveError(controller.ErrorReply{})
 	}

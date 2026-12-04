@@ -227,22 +227,74 @@ func (extension *ExtensionAPI) Confirm(title, message string) bool {
 
 // ConfirmOpts is Confirm with labels / danger styling.
 func (extension *ExtensionAPI) ConfirmOpts(req ext.ConfirmRequest) ext.ConfirmReply {
-	if extension.wr == nil || extension.rd == nil || extension.stopped() {
+	payload, _ := json.Marshal(req)
+	res, ok := extension.hostCall("confirm", string(payload))
+	if !ok {
 		return ext.ConfirmReply{}
 	}
+	return ext.ConfirmReply{OK: res.OK}
+}
+
+// Select shows a single-choice list on the host and waits for the answer.
+// Like Confirm, it must be called from a command/tool/intercept handler.
+// The reply is OK=false when the user cancelled, the request had no options,
+// or the host has no surface to show it on.
+func (extension *ExtensionAPI) Select(req ext.SelectRequest) ext.SelectReply {
 	payload, _ := json.Marshal(req)
+	return decodeReply[ext.SelectReply](extension.hostCall("select", string(payload)))
+}
+
+// Input shows a single-line text prompt on the host and waits for the answer.
+// Like Confirm, it must be called from a command/tool/intercept handler.
+func (extension *ExtensionAPI) Input(req ext.InputRequest) ext.InputReply {
+	payload, _ := json.Marshal(req)
+	return decodeReply[ext.InputReply](extension.hostCall("input", string(payload)))
+}
+
+// Progress updates a keyed progress indicator in the host footer. It is
+// fire-and-forget; ext.ProgressRequest explains the key, Total and Done rules.
+func (extension *ExtensionAPI) Progress(req ext.ProgressRequest) {
+	if extension.wr == nil {
+		return
+	}
+	payload, _ := json.Marshal(req)
+	extension.write(pxb.TypeHostRequest, 0, 0, pxb.EncodeHostRequest(pxb.HostRequest{
+		Method: "progress", Arg: string(payload),
+	}))
+}
+
+// decodeReply turns a host result into a typed dialog reply: a missing or
+// negative result is a zero reply, an affirmative one carries its fields in Body.
+func decodeReply[T any](res pxb.HostResult, ok bool) T {
+	var reply T
+	if ok && res.OK && res.Body != "" {
+		_ = json.Unmarshal([]byte(res.Body), &reply)
+	}
+	return reply
+}
+
+// hostCall sends a HostRequest with a fresh id and performs the nested read
+// until the matching HostResult arrives. Work that arrives meanwhile is
+// deferred for the main loop. ok is false when the host is gone or the
+// extension is stopping — the caller returns a zero reply and may panic
+// hostCallStopped when stopped mid-wait. Must be called from a command, tool
+// or intercept handler (nested read on the PXB loop).
+func (extension *ExtensionAPI) hostCall(method, arg string) (res pxb.HostResult, ok bool) {
+	if extension.wr == nil || extension.rd == nil || extension.stopped() {
+		return pxb.HostResult{}, false
+	}
 	id := extension.nextHostID.Add(1)
 	extension.write(pxb.TypeHostRequest, pxb.FlagHasID, id, pxb.EncodeHostRequest(pxb.HostRequest{
-		Method: "confirm", Arg: string(payload),
+		Method: method, Arg: arg,
 	}))
 	if extension.stopped() {
-		panic(confirmStopped{})
+		panic(hostCallStopped{})
 	}
 	for {
 		fr, err := extension.rd.Read()
 		if err != nil {
 			extension.fail(err)
-			panic(confirmStopped{})
+			panic(hostCallStopped{})
 		}
 		body := pxb.CloneBody(fr)
 		switch fr.Type {
@@ -253,27 +305,27 @@ func (extension *ExtensionAPI) ConfirmOpts(req ext.ConfirmRequest) ext.ConfirmRe
 			res, err := pxb.DecodeHostResult(body)
 			if err != nil {
 				extension.fail(err)
-				panic(confirmStopped{})
+				panic(hostCallStopped{})
 			}
-			return ext.ConfirmReply{OK: res.OK}
+			return res, true
 		case pxb.TypeShutdown:
 			extension.write(pxb.TypeShutdownAck, 0, 0, nil)
 			extension.mu.Lock()
 			extension.shutdown = true
 			extension.mu.Unlock()
-			panic(confirmStopped{})
+			panic(hostCallStopped{})
 		case pxb.TypeToolInvoke, pxb.TypeToolDetailInvoke, pxb.TypeCommandInvoked, pxb.TypeIntercept,
 			pxb.TypeEvent, pxb.TypeSessionMeta, pxb.TypeModelInvoke, pxb.TypeModelCancel:
 			if len(extension.deferred) >= maxDeferredFrames || len(body) > maxDeferredBytes-extension.deferredBytes {
-				extension.fail(errors.New("phi: confirmation deferred request queue is full"))
-				panic(confirmStopped{})
+				extension.fail(errors.New("phi: nested host call deferred request queue is full"))
+				panic(hostCallStopped{})
 			}
 			fr.Body = body
 			extension.deferred = append(extension.deferred, fr)
 			extension.deferredBytes += len(body)
 		}
 		if extension.stopped() {
-			panic(confirmStopped{})
+			panic(hostCallStopped{})
 		}
 	}
 }
@@ -288,7 +340,7 @@ func (extension *ExtensionAPI) run(r io.Reader, w io.Writer) (err error) {
 		extension.deferred = nil
 		extension.deferredBytes = 0
 		if v := recover(); v != nil {
-			if _, ok := v.(confirmStopped); !ok {
+			if _, ok := v.(hostCallStopped); !ok {
 				panic(v)
 			}
 			extension.mu.Lock()

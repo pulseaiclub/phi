@@ -11,7 +11,7 @@
 //	extension/            bootstrap: Load (discover + start)          — agent/tui/cmd entry point
 //	├── core/             kernel: Proc (one subprocess) + Fiber (its  — spawn, handshake, RPC,
 //	│                         lifecycle state machine) + Runner       — dispose, topology, read model
-//	├── ui/               BusUI: extension UI effects → host callbacks
+//	├── ui/               composable host UI: Funcs / Interceptor / Chain / Multi
 //	├── loader/           config: phi.yaml manifest + discovery       — which extensions exist
 //	├── install/          distribution: install, update, remove, list — cmd is the only consumer
 //	└── create/           scaffolding: Materialize (dev/test helper)

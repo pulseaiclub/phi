@@ -16,6 +16,8 @@ This project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.htm
 - The skill catalog and `/skill` selections now give the agent `skills://` URLs
   instead of filesystem paths. Skill reads keep the URL in the TUI tool row
   and show the backing path in the `@file` header for shell commands.
+- `phi run` now forwards extension toasts to stderr (`ext <level>: <message>`)
+  instead of dropping them. Confirms stay refused in headless mode.
 
 ### Added
 
@@ -25,11 +27,19 @@ This project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.htm
   Appearance, and `Ctrl+S` in settings → theme now saves the highlighted palette
   as the startup theme.
 - docs: add Russian README translation (`README.ru.md`) and link it from `README.md`, `README.zh-CN.md`, and `README.tr.md`.
-
 - tui: offer a "Switch model & retry" action in the error-recovery dialog when multiple models are configured.
+- Extension UI effects are now composable on the host. `internal/extension/ui`
+  gains `Interceptor` / `Chain` (layered rewriting, dropping, auto-answering),
+  `Multi` (fan-out), a `Kind` level normaliser and the ready-made `MinLevel`,
+  `AutoConfirm` and `Log` layers. `ext.NopUI` is the deny-by-default leaf; the
+  kernel now guarantees a non-nil `ext.UI` for every handler context.
+- Extension handlers can now request a host-rendered choice list or text input,
+  with password masking, and publish keyed progress updates in the Go, Rust, and TypeScript SDKs.
+  Progress renders in the TUI footer; headless mode refuses modal UI requests.
 
 ### Fixed
 
+- Extension choice lists no longer skip an option on terminals that report key releases.
 - Extension reload keeps the running extension available when a transport factory returns no replacement.
 - `/diff` now shows a short, user-friendly toast outside a Git repository
   instead of exposing Git's raw error output.

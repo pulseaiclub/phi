@@ -92,6 +92,10 @@ func TestConfirmReplaysRequestsSerially(t *testing.T) {
 	e.RegisterCommand("confirm", ext.Command{Handler: func(_ string, _ *ext.Context) error {
 		calls = append(calls, "confirm-start")
 		require.True(t, e.Confirm("title", "message"))
+		selection := e.Select(ext.SelectRequest{Title: "Model", Options: []string{"small", "large"}})
+		require.Equal(t, ext.SelectReply{Index: 1, Value: "large", OK: true}, selection)
+		input := e.Input(ext.InputRequest{Title: "Token", Password: true})
+		require.Equal(t, ext.InputReply{Value: "secret", OK: true}, input)
 		calls = append(calls, "confirm-end")
 		return nil
 	}})
@@ -136,6 +140,12 @@ func TestConfirmReplaysRequestsSerially(t *testing.T) {
 	inputFrame(t, &in, pxb.TypeIntercept, 14, pxb.EncodeInterceptReq(pxb.InterceptReq{Event: pxb.EvToolCall}))
 	inputFrame(t, &in, pxb.TypeEvent, 0, pxb.EncodeEventNotify(pxb.EventNotify{Event: pxb.EvTurnStart}))
 	inputFrame(t, &in, pxb.TypeHostResult, 1, pxb.EncodeHostResult(pxb.HostResult{OK: true}))
+	inputFrame(t, &in, pxb.TypeHostResult, 2, pxb.EncodeHostResult(pxb.HostResult{
+		OK: true, Body: `{"Index":1,"Value":"large","OK":true}`,
+	}))
+	inputFrame(t, &in, pxb.TypeHostResult, 3, pxb.EncodeHostResult(pxb.HostResult{
+		OK: true, Body: `{"Value":"secret","OK":true}`,
+	}))
 	inputFrame(t, &in, pxb.TypeShutdown, 0, nil)
 	require.NoError(t, e.run(&in, &out))
 	assert.Equal(
@@ -143,13 +153,26 @@ func TestConfirmReplaysRequestsSerially(t *testing.T) {
 		[]string{"confirm-start", "confirm-end", `"tool"`, `"detail"`, "queued", "intercept", "event"},
 		calls,
 	)
+	frames := outputFrames(t, &out)
 	var ids []uint32
-	for _, f := range outputFrames(t, &out) {
+	var requests []pxb.HostRequest
+	for _, f := range frames {
 		if f.ID >= 10 {
 			ids = append(ids, f.ID)
 		}
+		if f.Type == pxb.TypeHostRequest {
+			req, err := pxb.DecodeHostRequest(f.Body)
+			require.NoError(t, err)
+			requests = append(requests, req)
+		}
 	}
 	assert.Equal(t, []uint32{10, 11, 12, 13, 14}, ids)
+	require.Len(t, requests, 3)
+	assert.Equal(
+		t,
+		[]string{"confirm", "select", "input"},
+		[]string{requests[0].Method, requests[1].Method, requests[2].Method},
+	)
 }
 
 func TestConfirmShutdownAndFailureUnwindHandler(t *testing.T) {

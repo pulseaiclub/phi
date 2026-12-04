@@ -38,7 +38,7 @@ type Dialog struct {
 // option index, or -1 for Esc. Otherwise the selection may have moved and
 // the caller redraws; the dialog consumes every key.
 func (d *Dialog) HandleKey(e xui.KeyEvent) (pick int, chosen bool) {
-	if len(d.Options) == 0 {
+	if !e.Press || len(d.Options) == 0 {
 		return 0, false
 	}
 	switch e.Code {

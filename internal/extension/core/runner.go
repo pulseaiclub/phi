@@ -39,6 +39,11 @@ type HostConfig struct {
 // NewRunnerWithHost returns a runner with its initial host state installed.
 func NewRunnerWithHost(logDir string, cfg HostConfig) *Runner {
 	host := cfg.Host
+	if host.UI == nil {
+		// The kernel never branches on a missing UI: a host without an
+		// interactive surface still gets a deny-by-default one.
+		host.UI = ext.NopUI{}
+	}
 	r := &Runner{
 		fibers:     make(map[string]*Fiber),
 		logDir:     logDir,
@@ -101,7 +106,7 @@ type Runner struct {
 
 	baseTools   []tooldef.Tool
 	activeNames map[string]bool // nil = all active
-	host        ext.HostOpts
+	host        ext.HostOpts    // UI is never nil: the constructor fills in ext.NopUI
 
 	onChange func()
 	onPrompt func(*Runner, string, string)
@@ -201,9 +206,6 @@ type transportSink struct {
 }
 
 func (s transportSink) Notify(n pxb.NotifyMsg) {
-	if s.ui == nil {
-		return
-	}
 	if n.Message != "" {
 		kind := n.Level
 		if kind == "" {
@@ -238,27 +240,65 @@ func (*Runner) handleHostRequest(
 		}
 	case "confirm":
 		go func() {
-			reply := ext.ConfirmReply{}
-			if ui != nil {
-				var cr ext.ConfirmRequest
-				if req.Arg != "" {
-					_ = json.Unmarshal([]byte(req.Arg), &cr)
-				}
-				if cr.Title == "" && cr.Message == "" {
-					cr.Message = req.Arg
-				}
-				reply = ui.ConfirmOpts(cr)
+			var cr ext.ConfirmRequest
+			if req.Arg != "" {
+				_ = json.Unmarshal([]byte(req.Arg), &cr)
 			}
+			if cr.Title == "" && cr.Message == "" {
+				cr.Message = req.Arg
+			}
+			reply := ui.ConfirmOpts(cr)
 			if hasID {
 				tr.ReplyHost(id, pxb.HostResult{OK: reply.OK})
 			}
 		}()
+	case "select":
+		go func() {
+			var sr ext.SelectRequest
+			if err := json.Unmarshal([]byte(req.Arg), &sr); err != nil || len(sr.Options) == 0 {
+				replyHostResult(tr, id, hasID, false, "bad select request", "")
+				return
+			}
+			reply := ui.Select(sr)
+			body, _ := json.Marshal(reply)
+			replyHostResult(tr, id, hasID, reply.OK, "", string(body))
+		}()
+	case "input":
+		go func() {
+			var ir ext.InputRequest
+			if err := json.Unmarshal([]byte(req.Arg), &ir); err != nil {
+				replyHostResult(tr, id, hasID, false, "bad input request", "")
+				return
+			}
+			reply := ui.Input(ir)
+			body, _ := json.Marshal(reply)
+			replyHostResult(tr, id, hasID, reply.OK, "", string(body))
+		}()
+	case "progress":
+		var pr ext.ProgressRequest
+		if err := json.Unmarshal([]byte(req.Arg), &pr); err == nil {
+			ui.Progress(pr)
+		} else {
+			debuglog.Logf("extension: malformed progress request: %v", err)
+		}
+		if hasID {
+			tr.ReplyHost(id, pxb.HostResult{OK: true})
+		}
 	default:
 		debuglog.Logf("extension: unknown host request %q", req.Method)
 		if hasID {
 			tr.ReplyHost(id, pxb.HostResult{OK: false, Error: "unknown method"})
 		}
 	}
+}
+
+// replyHostResult sends a typed HostRequest result when the extension asked for
+// one. ID-less fire-and-forget notifications have nothing to reply to.
+func replyHostResult(tr Transport, id uint32, hasID, ok bool, errText, body string) {
+	if !hasID {
+		return
+	}
+	tr.ReplyHost(id, pxb.HostResult{OK: ok, Error: errText, Body: body})
 }
 
 // SetMeta updates cwd/session on bound APIs and pushes to every transport.

@@ -3,7 +3,7 @@
 
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
-import { PassThrough } from "node:stream";
+import { PassThrough, Writable } from "node:stream";
 import {
   ByteSource,
   PxbError,
@@ -62,6 +62,33 @@ describe("frames", () => {
       writeFrame(pipe, 1, 0, 0, Buffer.alloc(MAX_PAYLOAD + 1)),
       (e: PxbError) => e.code === "payloadTooLarge",
     );
+  });
+
+  it("waits for drain without resending a backpressured frame", async () => {
+    const writes: Buffer[] = [];
+    const pipe = new Writable({
+      highWaterMark: 1,
+      write(chunk, _encoding, callback) {
+        writes.push(Buffer.from(chunk));
+        callback();
+      },
+    });
+
+    await writeFrame(pipe, 3, 0, 4, Buffer.from("hello"));
+
+    assert.equal(writes.length, 1);
+    assert.deepEqual(decodeHeader(writes[0]!), { type: 3, flags: 0, id: 4, payload: 5 });
+    assert.deepEqual(writes[0]!.subarray(HEADER_SIZE), Buffer.from("hello"));
+  });
+
+  it("rejects a stream write error", async () => {
+    const pipe = new Writable({
+      write(_chunk, _encoding, callback) {
+        callback(new Error("write failed"));
+      },
+    });
+
+    await assert.rejects(writeFrame(pipe, 3, 0, 4, Buffer.from("hello")), (e: PxbError) => e.code === "io");
   });
 
   it("never interleaves concurrent frame writes", async () => {

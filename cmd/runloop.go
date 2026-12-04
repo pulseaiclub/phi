@@ -18,6 +18,7 @@ import (
 	domain "github.com/pulseaiclub/phi/internal/core"
 	"github.com/pulseaiclub/phi/internal/extension"
 	"github.com/pulseaiclub/phi/internal/extension/core"
+	"github.com/pulseaiclub/phi/internal/extension/ui"
 	"github.com/pulseaiclub/phi/internal/job"
 	"github.com/pulseaiclub/phi/internal/mcp"
 	"github.com/pulseaiclub/phi/internal/project"
@@ -162,7 +163,11 @@ func runHeadless(opts runOptions) error {
 
 	rt := agent.Runtime{MCP: mcpPool, Jobs: jobs}
 	extRunner = loadRunExtensions(bs, core.HostConfig{
-		Host:      ext.HostOpts{Cwd: sess.Cwd(), SessionID: sess.ID()},
+		Host: ext.HostOpts{
+			Cwd: sess.Cwd(), SessionID: sess.ID(),
+			// No interactive surface: toasts go to stderr, confirms are refused.
+			UI: ui.Chain(ext.NopUI{}, ui.Log(os.Stderr)),
+		},
 		BaseTools: rt.CoreTools(sess, builtin, primary.SkillPaths...),
 	})
 	engine, err := rt.NewEngine(primary, sess, extRunner, builtin)
