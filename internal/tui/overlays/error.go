@@ -54,10 +54,7 @@ func (o *Overlays) beginErrorAsk(msg controller.OverlayMsg) {
 	// an empty reply, and a stale error (or its model picker) resolves as dismissed.
 	o.cancelExtDialogs()
 	o.resolveError(controller.ErrorReply{})
-	if o.composer != nil {
-		o.composer.HideCompleters()
-		o.composer.HidePalette()
-	}
+	o.claimShell()
 	opts := singleModelOptions
 	if len(o.models) >= 2 {
 		opts = multiModelOptions
@@ -70,9 +67,6 @@ func (o *Overlays) beginErrorAsk(msg controller.OverlayMsg) {
 	}
 	// The turn is over — this dialog is the aftermath, not an in-flight ask.
 	o.activity.Apply(controller.ActivityIdle)
-	if o.hooks != nil {
-		o.hooks.FocusEditor()
-	}
 }
 
 // beginModelPick replaces the error panel with a model list. The error state

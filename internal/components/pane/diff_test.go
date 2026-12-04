@@ -142,6 +142,29 @@ func TestPaneDropsNotesWhenDiffChanges(t *testing.T) {
 	assert.Empty(t, p.drafts)
 }
 
+func TestPaneCloseKeepsUnfinishedNote(t *testing.T) {
+	p := NewDiff(components.DefaultTheme(), t.TempDir(), nil, nil, nil)
+	p.OpenText(sampleDiff, nil)
+	ctx := &components.EventContext{}
+	key := func(r rune) {
+		p.Handle(ctx, xui.KeyEvent{Press: true, Code: xui.KeyRune, Rune: r})
+	}
+	for i := 0; i < 20 && (p.cursor >= len(p.rows) || p.rows[p.cursor].Code != "new"); i++ {
+		key('j')
+	}
+	key('i')
+	require.True(t, p.commentEdit)
+	for _, r := range "half written" {
+		key(r)
+	}
+
+	p.Close()
+
+	assert.False(t, p.Active())
+	require.Len(t, p.drafts, 1)
+	assert.Equal(t, "half written", p.drafts[0].Body)
+}
+
 func TestPaneEscCloses(t *testing.T) {
 	p := NewDiff(components.DefaultTheme(), t.TempDir(), nil, nil, nil)
 	p.OpenText(sampleDiff, nil)

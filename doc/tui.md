@@ -95,9 +95,10 @@ Two choices keep that line free of cycles:
 - **Run state is a shared cell.** `submit.Busy` (stream / pending turn / local
   bash) is written by the `Submitter` and read by the composer, so the composer
   never holds the `Submitter`.
-- **Overlays are routed, not asked.** `Editor.Handle` gives keys to full-screen
-  panes and modal overlays before the composer, so the composer has no
-  "am I blocked?" or overlay-key hooks.
+- **Overlays are routed, not asked.** `Editor.Handle` gives keys and paste to
+  full-screen panes and modal overlays before the composer, so the composer has
+  no "am I blocked?" or overlay-key hooks. A modal claims the frame and the
+  keyboard from a full-screen pane, which closes.
 
 Shell callbacks aggregate in `commands.HostUI` (implemented by `Editor`), composer
 callbacks in `BuiltinComposer` and the per-domain composer interfaces; overlay
@@ -115,7 +116,7 @@ It does **not** own command side effects — those live in `internal/tui/command
 xui event
   └─ Editor.Handle
        ├─ full-screen overlay (DiffPane / CodePane, when active)
-       ├─ modal overlay keys → Overlays (when active)
+       ├─ modal overlay keys and paste → Overlays (when active)
        └─ ComposerPane.Handle (keys, paste, focus)
             ├─ copy keys    → TranscriptPane
             └─ submit       → bus.Publish(SubmitMsg), applied by the next Draw
@@ -252,8 +253,9 @@ Extension requests confirmation
   → OverlayMsg dismiss Kind on timeout/cancel
 ```
 
-While an overlay is active the editor routes keys to it, so the composer never
-has to ask whether it is blocked.
+While an overlay is active the editor routes keys, paste, and mouse focus to it,
+and a full-screen pane gives up the frame, so the composer never has to ask
+whether it is blocked.
 
 ### 5. Slash / palette / extensions
 

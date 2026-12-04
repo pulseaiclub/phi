@@ -55,15 +55,9 @@ func (o *Overlays) prepareExtDialog() {
 	if o.err != nil {
 		o.resolveError(controller.ErrorReply{})
 	}
-	if o.composer != nil {
-		o.composer.HideCompleters()
-		o.composer.HidePalette()
-	}
+	o.claimShell()
 	if o.activity != nil {
 		o.activity.Apply(controller.ActivityAwaitingApproval)
-	}
-	if o.hooks != nil {
-		o.hooks.FocusEditor()
 	}
 }
 

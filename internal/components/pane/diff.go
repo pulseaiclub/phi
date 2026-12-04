@@ -249,8 +249,13 @@ func (p *Diff) openParsed(input, loadErr string, keepNotes bool) {
 	}
 }
 
-// Close hides the overlay.
+// Close hides the overlay. A note still being edited is committed first: a
+// modal dialog can close the pane without a keypress, and the user never
+// cancelled that text.
 func (p *Diff) Close() {
+	if p.commentEdit {
+		p.submitComment()
+	}
 	p.saveChangeNotes()
 	p.returnToList = false
 	p.active = false

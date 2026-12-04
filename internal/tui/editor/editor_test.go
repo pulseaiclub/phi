@@ -762,6 +762,76 @@ func startedGen(bus *controller.Bus) int {
 	return gen
 }
 
+func TestModalPasteStaysOutOfDraft(t *testing.T) {
+	e := newTestEditor(t)
+	e.composer.SetInput("existing draft")
+	reply := make(chan ext.InputReply, 1)
+	e.Update(controller.OverlayMsg{
+		Kind:       controller.OverlayExtInput,
+		Title:      "Token",
+		Password:   true,
+		InputReply: reply,
+	})
+	assert.Contains(t, components.SurfaceText(frame(t, e)), "Token", "the dialog must be what paints")
+	e.Handle(&components.EventContext{}, xui.PasteEvent{Text: "test-secret"})
+	assert.NotContains(t, components.SurfaceText(frame(t, e)), "test-secret")
+	e.Handle(&components.EventContext{}, xui.KeyEvent{Press: true, Code: xui.KeyEnter})
+	require.Len(t, reply, 1)
+	assert.Equal(t, ext.InputReply{Value: "test-secret", OK: true}, <-reply)
+	assert.Equal(t, "existing draft", e.composer.Chat.Value)
+
+	// Every modal swallows paste; only the input dialog has a field for it.
+	for _, msg := range []controller.OverlayMsg{
+		{Kind: controller.OverlayErrorAsk, ErrorText: "test error"},
+		{Kind: controller.OverlayExtSelect, Title: "Pick", Options: []string{"a"}},
+		{Kind: controller.OverlayExtConfirm, Title: "Sure?"},
+	} {
+		e.Update(msg)
+		e.Handle(&components.EventContext{}, xui.PasteEvent{Text: "ignored"})
+		e.Handle(&components.EventContext{}, xui.KeyEvent{Press: true, Code: xui.KeyEscape})
+		assert.Equal(t, "existing draft", e.composer.Chat.Value, "paste under %v must not reach the draft", msg.Kind)
+	}
+	e.Handle(&components.EventContext{}, xui.PasteEvent{Text: " more"})
+	assert.Equal(t, "existing draft more", e.composer.Chat.Value)
+}
+
+// A modal needs the composer slot *and* the keyboard; a full-screen pane keeps
+// both, so the dialog would be invisible and answerable with an empty value.
+func TestModalClosesFullScreenPane(t *testing.T) {
+	e := newTestEditor(t)
+	require.True(t, e.commands.DispatchSlash("/code a.go", commands.NewContext(e.bus)))
+	require.True(t, e.code.Active())
+
+	reply := make(chan ext.InputReply, 1)
+	e.Update(controller.OverlayMsg{
+		Kind:       controller.OverlayExtInput,
+		Title:      "Token",
+		Password:   true,
+		InputReply: reply,
+	})
+	assert.False(t, e.code.Active(), "the pane must give up the frame")
+	assert.Contains(t, components.SurfaceText(frame(t, e)), "Token")
+
+	e.Handle(&components.EventContext{}, xui.PasteEvent{Text: "token-value"})
+	e.Handle(&components.EventContext{}, xui.KeyEvent{Press: true, Code: xui.KeyEnter})
+	require.Len(t, reply, 1)
+	assert.Equal(t, ext.InputReply{Value: "token-value", OK: true}, <-reply)
+	assert.NotContains(t, e.composer.Chat.Value, "token-value")
+}
+
+func TestModalRemovesOpenListFromHitTesting(t *testing.T) {
+	e := newTestEditor(t)
+	e.composer.ShowSessionList(nil, "", nil, nil)
+	list, open := e.composer.ListOverlay(components.DrawContext{})
+	require.True(t, open)
+	require.Same(t, list.Surface.Widget, frame(t, e).HitTest(1, 1))
+
+	e.Update(controller.OverlayMsg{Kind: controller.OverlayExtInput, Password: true})
+	assert.NotSame(t, list.Surface.Widget, frame(t, e).HitTest(1, 1))
+	e.Handle(&components.EventContext{}, xui.KeyEvent{Press: true, Code: xui.KeyEscape})
+	assert.Same(t, list.Surface.Widget, frame(t, e).HitTest(1, 1))
+}
+
 func TestErrorDialogModelPickerSwitchesAndRetries(t *testing.T) {
 	e, _ := failedPromptEditor(t)
 	e.Update(controller.LoopFinishedMsg{Gen: 1, ErrorText: "provider unavailable"})

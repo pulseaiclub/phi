@@ -176,8 +176,8 @@ func NewEditor(
 	e.extCmds = builtins.Ext
 
 	// The palette draws inside the transcript area, so the draft below stays
-	// clickable; keep it from taking the keyboard while the palette is open.
-	e.App.ModalInput = e.composer.PaletteOpen
+	// clickable; keep it from taking the keyboard. Modal dialogs own it too.
+	e.App.ModalInput = func() bool { return e.composer.PaletteOpen() || e.overlays.Active() }
 
 	e.extCmds.Sync()
 	return e
@@ -544,6 +544,10 @@ func (e *Editor) Handle(ctx *components.EventContext, ev xui.Event) {
 		if e.overlays.HandleKey(ctx, ev) {
 			return
 		}
+	case xui.PasteEvent:
+		if e.overlays.HandlePaste(ctx, ev) {
+			return
+		}
 	}
 	e.composer.Handle(ctx, ev)
 }
@@ -551,6 +555,14 @@ func (e *Editor) Handle(ctx *components.EventContext, ev xui.Event) {
 // FocusEditor returns keyboard focus to the editor itself; full-screen
 // overlays keep keys away from the composer while open (ShellHooks).
 func (e *Editor) FocusEditor() { e.App.RequestFocus(e) }
+
+// CloseFullScreen drops a full-screen viewer when a modal dialog arrives: the
+// dialog replaces the composer slot, so a pane left open would keep drawing and
+// eating keys the dialog needs (ShellHooks).
+func (e *Editor) CloseFullScreen() {
+	e.diff.Close()
+	e.code.Close()
+}
 
 // publishSubmit feeds diff-review edits through the normal submit path.
 func (e *Editor) publishSubmit(text string) {
@@ -691,23 +703,22 @@ func (e *Editor) Draw(ctx components.DrawContext) components.Surface {
 		{Origin: components.Point{X: 0, Y: listH}, Surface: chatSurf, Z: 1},
 		{Origin: components.Point{X: 0, Y: maxSize.Height - footerH}, Surface: footerSurf, Z: 2},
 	}
+	// A picker in the painted tree can take focus on click and receive paste
+	// before Editor.Handle, even while a password dialog owns the keyboard.
 	if !e.overlays.Active() {
 		root.Children = append(root.Children, e.composer.PickerOverlays(ctx, listH, maxSize.Width)...)
-	}
-	// The palette may not shrink to an empty box: below this height the picker
-	// draws neither rows nor prompt nor hint, yet keeps eating keys while it
-	// is open. Let it overlap the draft instead — it is a modal, like it was
-	// before it moved into the transcript area.
-	const minPaletteOverlayHeight = 9
-	paletteCtx := ctx.WithConstraints(components.Size{}, components.Size{
-		Width:  maxSize.Width,
-		Height: max(listH, minPaletteOverlayHeight),
-	})
-	if pal, ok := e.composer.PaletteOverlay(paletteCtx); ok {
-		root.Children = append(root.Children, pal)
-	}
-	if list, ok := e.composer.ListOverlay(ctx); ok {
-		root.Children = append(root.Children, list)
+		// Short terminals need the palette to overlap the draft to fit its rows.
+		const minPaletteOverlayHeight = 9
+		paletteCtx := ctx.WithConstraints(components.Size{}, components.Size{
+			Width:  maxSize.Width,
+			Height: max(listH, minPaletteOverlayHeight),
+		})
+		if pal, ok := e.composer.PaletteOverlay(paletteCtx); ok {
+			root.Children = append(root.Children, pal)
+		}
+		if list, ok := e.composer.ListOverlay(ctx); ok {
+			root.Children = append(root.Children, list)
+		}
 	}
 	if e.toast.Visible() {
 		toastSurf := e.toast.Draw(ctx)
