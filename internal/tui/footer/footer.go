@@ -1,3 +1,6 @@
+// Package footer draws the bottom row: an optional extension status on the left
+// and an optional update hint on the right. The composer's status and token
+// readout is not a footer: it belongs to the composer frame (composer.Status).
 package footer
 
 import (
@@ -6,8 +9,6 @@ import (
 	"github.com/pulseaiclub/xui"
 
 	"github.com/pulseaiclub/phi/internal/components"
-	"github.com/pulseaiclub/phi/internal/components/layout"
-	"github.com/pulseaiclub/phi/internal/session"
 )
 
 // FooterChrome only owns drawing configuration. Runtime status is assembled by
@@ -16,23 +17,10 @@ type FooterChrome struct {
 	theme components.Theme
 }
 
-// State contains the ambient text rendered on the bottom footer row.
+// State contains the ambient text rendered on the bottom row.
 type State struct {
 	ExtensionStatus string
 	UpdateHint      string
-}
-
-// StatusInput contains the domain state needed for the composer's status slot.
-type StatusInput struct {
-	Activity      string
-	ShowSpinner   bool
-	Spinner       flowSpinner
-	Usage         session.TokenUsage
-	ContextWindow int
-}
-
-type flowSpinner interface {
-	ForEachFlowCell(string, func(string, bool))
 }
 
 // NewFooterChrome builds footer drawing configuration.
@@ -45,32 +33,7 @@ func (f *FooterChrome) SetTheme(th components.Theme) {
 	f.theme = th
 }
 
-// StatusLabel derives the composer's ambient status label from current state.
-func StatusLabel(th components.Theme, input StatusInput) layout.BorderLabel {
-	if input.Activity != "" {
-		return activityStatusLabel(th, input.ShowSpinner, input.Spinner, input.Activity)
-	}
-	return tokenStatusLabel(th, input.Usage, input.ContextWindow)
-}
-
-func activityStatusLabel(th components.Theme, showSpinner bool, spin flowSpinner, msg string) layout.BorderLabel {
-	dim := ChromeLabelStyle(th)
-	if !showSpinner || spin == nil {
-		return layout.BorderLabel{Text: msg, Style: dim}
-	}
-	on := th.Foreground
-	spans := make([]layout.BorderSpan, 0, len(msg)+1)
-	spin.ForEachFlowCell(msg, func(ch string, lit bool) {
-		st := dim
-		if lit {
-			st = on
-		}
-		spans = append(spans, layout.BorderSpan{Text: ch, Style: st})
-	})
-	return layout.BorderLabel{Spans: spans}
-}
-
-// Draw renders the bottom footer row.
+// Draw renders the bottom row.
 func (f *FooterChrome) Draw(ctx components.DrawContext, width int, state State) components.Surface {
 	footer := components.NewSurface(width, 1, nil)
 	dim := f.theme.Muted

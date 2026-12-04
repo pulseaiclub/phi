@@ -17,7 +17,7 @@ import (
 // ChatInput is a composer: rounded border, edge labels, multiline editor.
 //
 // Color dialect (one frame, few voices):
-//   - Border + ambient labels (path, idle tokens, activity) → ChromeLabelStyle
+//   - Border + ambient labels (path, idle tokens, activity) → chrome.AmbientLabel
 //   - Model name (top-right) → Identity — sole accent on the frame
 //   - Context % → Warning/Destructive only under pressure
 //
