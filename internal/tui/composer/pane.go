@@ -12,6 +12,7 @@ import (
 
 	"github.com/pulseaiclub/phi/internal/components"
 	"github.com/pulseaiclub/phi/internal/components/chat"
+	"github.com/pulseaiclub/phi/internal/components/chrome"
 	"github.com/pulseaiclub/phi/internal/components/layout"
 	"github.com/pulseaiclub/phi/internal/components/listpicker"
 	"github.com/pulseaiclub/phi/internal/components/listrows"
@@ -22,7 +23,6 @@ import (
 	"github.com/pulseaiclub/phi/internal/session"
 	"github.com/pulseaiclub/phi/internal/tui/commands"
 	"github.com/pulseaiclub/phi/internal/tui/controller"
-	"github.com/pulseaiclub/phi/internal/tui/footer"
 	"github.com/pulseaiclub/phi/internal/tui/pathutil"
 	"github.com/pulseaiclub/phi/internal/tui/transcript"
 	"github.com/pulseaiclub/phi/internal/util/clipboard"
@@ -461,19 +461,9 @@ func (c *ComposerPane) SetModelLabel(name, thinkLevel string) {
 	c.Chat.TopRightLabel = layout.BorderLabel{Text: name, Style: id}
 }
 
-// SetBranchLabel updates the path label in the composer footer.
+// SetBranchLabel updates the path label on the composer frame's bottom-right.
 func (c *ComposerPane) SetBranchLabel(text string) {
 	c.Chat.BottomRightLabel.Text = text
-}
-
-// ClearBottomLeftLabel clears the composer status slot (activity or tokens).
-func (c *ComposerPane) ClearBottomLeftLabel() {
-	c.Chat.BottomLeftLabel = layout.BorderLabel{}
-}
-
-// SetBottomLeftLabel sets the composer status slot (activity or tokens).
-func (c *ComposerPane) SetBottomLeftLabel(label layout.BorderLabel) {
-	c.Chat.BottomLeftLabel = label
 }
 
 // SetPaletteCommands replaces Ctrl+K root commands.
@@ -498,7 +488,7 @@ func (c *ComposerPane) SetTheme(th components.Theme) {
 	c.Chat.Theme = th
 	c.Chat.BorderStyle = th.Border
 	c.Chat.TextStyle = th.Foreground
-	c.Chat.BottomRightLabel.Style = footer.PathLabelStyle(th)
+	c.Chat.BottomRightLabel.Style = chrome.AmbientLabel(th)
 	if len(c.Chat.TopRightLabel.Spans) >= 3 {
 		c.SetModelLabel(c.Chat.TopRightLabel.Spans[0].Text, c.Chat.TopRightLabel.Spans[2].Text)
 	} else {
@@ -1094,7 +1084,7 @@ func newChatInput(theme components.Theme, modelLabel, cwd string) chat.ChatInput
 		},
 		BottomRightLabel: layout.BorderLabel{
 			Text:  pathutil.PathWithBranch(cwd),
-			Style: footer.PathLabelStyle(theme),
+			Style: chrome.AmbientLabel(theme),
 		},
 	}
 }

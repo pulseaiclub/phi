@@ -40,8 +40,8 @@ internal/tui/
 ├── editor/                 # Editor root: layout, dispatch, branch watch, command bridge
 ├── controller/             # Engine lifecycle, Bus/Msg, activity
 ├── transcript/             # Mapper, SubagentStore, TranscriptPane
-├── composer/               # ComposerPane, Deps, Input iface
-├── footer/                 # FooterChrome, token label helpers
+├── composer/               # ComposerPane, Deps, Input iface, Status readout
+├── footer/                 # FooterChrome: bottom row (extension status, update hint)
 ├── overlays/               # ext-confirm + error panels
 ├── submit/                 # Submitter, BashRunner
 ├── commands/               # registry, builtins, SessionCommands, BranchCommands, ExtCommands

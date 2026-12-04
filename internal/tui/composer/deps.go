@@ -5,7 +5,6 @@ import (
 
 	"github.com/pulseaiclub/phi/internal/components"
 	"github.com/pulseaiclub/phi/internal/components/chat"
-	"github.com/pulseaiclub/phi/internal/components/layout"
 	"github.com/pulseaiclub/phi/internal/components/palette"
 	"github.com/pulseaiclub/phi/internal/tui/controller"
 	imgutil "github.com/pulseaiclub/phi/internal/util/image"
@@ -62,12 +61,6 @@ type Engine interface {
 type OverlayComposer interface {
 	HideCompleters()
 	HidePalette()
-}
-
-// LabelComposer receives the composer status slot (activity or token labels).
-type LabelComposer interface {
-	SetBottomLeftLabel(layout.BorderLabel)
-	ClearBottomLeftLabel()
 }
 
 // PaletteComposer receives hook and builtin palette updates.

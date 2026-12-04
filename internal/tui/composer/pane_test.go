@@ -469,6 +469,18 @@ func TestPromptHistoryLoadsExisting(t *testing.T) {
 	assert.Empty(t, c.Chat.History)
 }
 
+// The status slot belongs to the frame, so an empty readout must clear it rather
+// than leave the previous turn's numbers behind.
+func TestSetStatusClearsSlotWhenEmpty(t *testing.T) {
+	c := NewComposerPane(components.DefaultTheme(), "m", "/tmp", testDeps())
+	c.SetStatus(Status{Usage: session.TokenUsage{PromptTokens: 1200, TotalTokens: 1200}, Window: 128000})
+	require.True(t, c.Chat.BottomLeftLabel.Visible())
+	require.Contains(t, c.Chat.BottomLeftLabel.Text, "↑1.2k")
+
+	c.SetStatus(Status{})
+	assert.False(t, c.Chat.BottomLeftLabel.Visible())
+}
+
 // The "!" border is the composer's own chrome: it follows the draft without a
 // round trip through the submit side.
 func TestSyncBashBorderFollowsPrefix(t *testing.T) {

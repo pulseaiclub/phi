@@ -135,6 +135,17 @@ func PanelTitle(th components.Theme) xui.Style {
 	return th.TitleOrForeground()
 }
 
+// AmbientLabel is the single muted voice for ambient frame labels: the composer's
+// cwd, its idle token readout, and its activity line. Muted without Dim so the
+// text stays readable on dark borders. Model Identity remains the frame's only
+// accent, and Warning/Destructive escalate only through the caller that owns the
+// escalation rule.
+func AmbientLabel(th components.Theme) xui.Style {
+	st := th.Muted
+	st.Dim = false
+	return st
+}
+
 // OptionLine paints one ▸● /  ○ decision row.
 func OptionLine(
 	th components.Theme,

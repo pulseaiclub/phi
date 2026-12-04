@@ -339,18 +339,13 @@ func (e *Editor) advanceSpinner() {
 }
 
 func (e *Editor) syncStatusSlot() {
-	label := footer.StatusLabel(e.theme, footer.StatusInput{
-		Activity:      e.activity.Label(e.transcript.Snapshot()),
-		ShowSpinner:   e.activity.ShowSpinner(),
-		Spinner:       e.spin,
-		Usage:         e.transcript.Snapshot().LastUsage(),
-		ContextWindow: e.ctrl.ContextWindow(),
+	e.composer.SetStatus(composer.Status{
+		Activity: e.activity.Label(e.transcript.Snapshot()),
+		Animate:  e.activity.ShowSpinner(),
+		Spinner:  e.spin,
+		Usage:    e.transcript.Snapshot().LastUsage(),
+		Window:   e.ctrl.ContextWindow(),
 	})
-	if !label.Visible() {
-		e.composer.ClearBottomLeftLabel()
-		return
-	}
-	e.composer.SetBottomLeftLabel(label)
 }
 
 // ResetActivity drops the footer back to idle after a session switch rewinds
