@@ -20,6 +20,10 @@ import (
 //	Accent     — interactive links / "Show more" only
 //	Success / Warning / Destructive — outcomes and risk only
 //	Selection* / Command — shared selection chrome (lists, transcript, code)
+//
+// Body and syntax colors of the /code and /diff panes are not roles here: each
+// view owns a Styles value derived from this theme (codeview.Styles,
+// diffview.Styles), which is where a view-specific retune belongs.
 type Theme struct {
 	Foreground  xui.Style
 	Muted       xui.Style

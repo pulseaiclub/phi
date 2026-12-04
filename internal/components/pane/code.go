@@ -40,6 +40,7 @@ type Code struct {
 	onToast func(string)
 
 	theme  components.Theme
+	styles codeview.Styles
 	method xui.WidthMethod
 
 	active  bool
@@ -89,6 +90,7 @@ func NewCode(theme components.Theme, cwd string, onRef func(chat.Ref), onToast f
 		onRef:   onRef,
 		onToast: onToast,
 		theme:   theme,
+		styles:  codeview.ThemeStyles(theme),
 		method:  xui.WidthUnicode,
 	}
 }
@@ -101,7 +103,8 @@ func (p *Code) Active() bool {
 // SetTheme updates chrome and syntax colors.
 func (p *Code) SetTheme(th components.Theme) {
 	p.theme = th
-	p.hl = codeview.Highlight(p.abs, p.lines, th)
+	p.styles = codeview.ThemeStyles(th)
+	p.hl = codeview.Highlight(p.abs, p.lines, p.styles)
 }
 
 // Open shows a file from the top. Relative paths resolve against the pane cwd.
@@ -369,7 +372,7 @@ func (p *Code) load(path string, line int) error {
 	p.rel = relPath(p.cwd, abs)
 	p.lines = lines
 	p.lowered = nil // the next search builds its copy from these lines
-	p.hl = codeview.Highlight(abs, lines, p.theme)
+	p.hl = codeview.Highlight(abs, lines, p.styles)
 	p.loadErr = ""
 	p.selecting = false
 	if !p.active {
@@ -682,6 +685,7 @@ func (p *Code) Draw(ctx components.DrawContext) components.Surface {
 func (p *Code) snapshot(ctx components.DrawContext) codeview.Model {
 	m := codeview.Model{
 		Theme:      p.theme,
+		Styles:     p.styles,
 		Title:      "code" + chrome.Sep + p.title(),
 		Status:     p.status(),
 		Hint:       hintLine,

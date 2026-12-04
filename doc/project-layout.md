@@ -24,6 +24,7 @@
 | `internal/components/rendercache/` | Memoizes styled text and layout for a single widget |
 | `internal/components/splash/` | Startup hero screen with an animated sphere |
 | `internal/components/status/` | Small widgets for status rows, spinners, scroll viewports, and tool headers |
+| `internal/components/syntax/` | chroma token classes mapped onto the styles the code and diff viewers paint with |
 | `internal/components/text/` | Text wrapping, highlighting, and markdown helpers |
 | `internal/components/textfield/` | Single-line text buffer shared by the palette, list picker, feedback box, and config form |
 | `internal/components/toast/` | Transient top-overlay notifications |
