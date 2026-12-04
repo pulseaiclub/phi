@@ -13,7 +13,7 @@ import (
 func TestHighlightGoFileReturnsSpans(t *testing.T) {
 	th := components.DefaultTheme()
 	lines := []string{"package main", "", `func main() { println("hi") }`}
-	got := Highlight("internal/app/main.go", lines, th)
+	got := Highlight("internal/app/main.go", lines, ThemeStyles(th))
 	require.NotNil(t, got)
 
 	spans, ok := got[0]
@@ -28,12 +28,12 @@ func TestHighlightGoFileReturnsSpans(t *testing.T) {
 
 func TestHighlightUnknownLanguageIsNil(t *testing.T) {
 	th := components.DefaultTheme()
-	assert.Nil(t, Highlight("notes.zzz", []string{"hello"}, th))
-	assert.Nil(t, Highlight("", []string{"hello"}, th))
+	assert.Nil(t, Highlight("notes.zzz", []string{"hello"}, ThemeStyles(th)))
+	assert.Nil(t, Highlight("", []string{"hello"}, ThemeStyles(th)))
 }
 
 func TestHighlightEmptyInputIsNil(t *testing.T) {
-	assert.Nil(t, Highlight("main.go", nil, components.DefaultTheme()))
+	assert.Nil(t, Highlight("main.go", nil, ThemeStyles(components.DefaultTheme())))
 }
 
 func TestHighlightHugeFileIsNil(t *testing.T) {
@@ -41,8 +41,8 @@ func TestHighlightHugeFileIsNil(t *testing.T) {
 	for i := range lines {
 		lines[i] = "x"
 	}
-	assert.Nil(t, Highlight("main.go", lines, components.DefaultTheme()))
+	assert.Nil(t, Highlight("main.go", lines, ThemeStyles(components.DefaultTheme())))
 
 	atLimit := lines[:highlightRowLimit]
-	assert.NotNil(t, Highlight("main.go", atLimit, components.DefaultTheme()))
+	assert.NotNil(t, Highlight("main.go", atLimit, ThemeStyles(components.DefaultTheme())))
 }

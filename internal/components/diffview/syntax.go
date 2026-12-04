@@ -20,16 +20,17 @@ type syntaxLine struct {
 	kind     diffreview.RowKind
 }
 
-// HighlightRows tokenizes code lines per file side. Large diffs skip highlighting.
-func HighlightRows(rows []diffreview.Row, th components.Theme) map[int][]components.Span {
+// HighlightRows tokenizes code lines per file side, painting each token with st.
+// Large diffs skip highlighting.
+func HighlightRows(rows []diffreview.Row, st Styles) map[int][]components.Span {
 	if len(rows) > highlightRowLimit {
 		return nil
 	}
 	out := make(map[int][]components.Span, len(rows))
 	var oldSide, newSide []syntaxLine
 	flush := func() {
-		highlightSide(oldSide, th, out)
-		highlightSide(newSide, th, out)
+		highlightSide(oldSide, st, out)
+		highlightSide(newSide, st, out)
 		oldSide, newSide = nil, nil
 	}
 	for i, row := range rows {
@@ -57,7 +58,7 @@ func HighlightRows(rows []diffreview.Row, th components.Theme) map[int][]compone
 	return out
 }
 
-func highlightSide(lines []syntaxLine, th components.Theme, out map[int][]components.Span) {
+func highlightSide(lines []syntaxLine, st Styles, out map[int][]components.Span) {
 	if len(lines) == 0 {
 		return
 	}
@@ -80,52 +81,10 @@ func highlightSide(lines []syntaxLine, th components.Theme, out map[int][]compon
 		if i >= len(tokenLines) {
 			continue
 		}
-		spans := tokensToSpans(tokenLines[i], th, rowStyle(th, line.kind))
+		spans := st.Syntax.Spans(tokenLines[i], st.Row(line.kind))
 		if len(spans) > 0 {
 			out[line.rowIndex] = spans
 		}
-	}
-}
-
-func tokensToSpans(tokens []chroma.Token, th components.Theme, base xui.Style) []components.Span {
-	spans := make([]components.Span, 0, len(tokens))
-	for _, tok := range tokens {
-		text := strings.TrimSuffix(tok.Value, "\n")
-		if text == "" {
-			continue
-		}
-		st := chromaStyle(tok.Type, th, base)
-		spans = append(spans, components.Span{Text: text, Style: st})
-	}
-	return spans
-}
-
-func chromaStyle(t chroma.TokenType, th components.Theme, base xui.Style) xui.Style {
-	switch {
-	case t.InCategory(chroma.Comment), t.InCategory(chroma.CommentPreproc):
-		return th.Muted
-	case t.InCategory(chroma.Keyword), t.InCategory(chroma.KeywordType):
-		st := th.ToolName
-		st.Bold = true
-		return st
-	case t.InCategory(chroma.String), t.InCategory(chroma.LiteralString):
-		st := th.Success
-		st.Bold = false
-		return st
-	case t.InCategory(chroma.LiteralNumber), t.InCategory(chroma.LiteralDate):
-		st := th.Identity
-		st.Bold = false
-		return st
-	case t.InCategory(chroma.NameFunction), t.InCategory(chroma.NameClass):
-		st := th.Accent
-		st.Underline = false
-		return st
-	case t.InCategory(chroma.NameBuiltin), t.InCategory(chroma.NameDecorator):
-		return th.TitleOrForeground()
-	case t.InCategory(chroma.Error):
-		return th.Destructive
-	default:
-		return base
 	}
 }
 

@@ -246,6 +246,29 @@ func TestPaintWideGlyphLineRendersContiguous(t *testing.T) {
 	assert.Contains(t, components.SurfaceText(surf), "│ // 日本語テスト")
 }
 
+// A caller that passes its own Styles gets exactly those colors: the palette is
+// the tuning knobs for this pane, not a derived read-only view of the theme.
+func TestPaintUsesCallerStyles(t *testing.T) {
+	styles := ThemeStyles(components.DefaultTheme())
+	styles.Row = xui.Style{Fg: xui.RGBColor(0x11, 0x22, 0x33)}
+	styles.Gutter = xui.Style{Fg: xui.RGBColor(0x44, 0x55, 0x66)}
+
+	surf := Paint(testCtx(6), Model{
+		Theme:  components.DefaultTheme(),
+		Styles: styles,
+		Lines:  []string{"package main"},
+	})
+
+	body := surf.Buffer[1*surf.Size.Width+oneDigitGutter()]
+	assert.Equal(t, styles.Row.Fg, body.Style.Fg, "code text uses the caller's row style")
+	assert.Equal(
+		t,
+		styles.Gutter.Fg,
+		surf.Buffer[1*surf.Size.Width].Style.Fg,
+		"line numbers use the caller's gutter style",
+	)
+}
+
 func TestPaintDoesNotMutateCachedHighlightSpans(t *testing.T) {
 	lines := []string{
 		"package main",
@@ -253,7 +276,7 @@ func TestPaintDoesNotMutateCachedHighlightSpans(t *testing.T) {
 		`func main() { println("hi") }`,
 	}
 	th := components.DefaultTheme()
-	highlighted := Highlight("main.go", lines, th)
+	highlighted := Highlight("main.go", lines, ThemeStyles(th))
 	require.NotEmpty(t, highlighted)
 	cached := highlighted[0]
 	before := append([]components.Span(nil), cached...)
@@ -273,7 +296,7 @@ func TestPaintDoesNotMutateCachedHighlightSpans(t *testing.T) {
 func TestPaintUsesHighlightSpans(t *testing.T) {
 	lines := []string{"package main"}
 	th := components.DefaultTheme()
-	highlighted := Highlight("main.go", lines, th)
+	highlighted := Highlight("main.go", lines, ThemeStyles(th))
 	require.NotEmpty(t, highlighted)
 	surf := Paint(testCtx(8), Model{
 		Theme:     th,

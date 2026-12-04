@@ -30,7 +30,7 @@ func TestPaintUnifiedDiff(t *testing.T) {
 		Title:       "diff · working tree",
 		Rows:        rows,
 		Vis:         vis,
-		Highlighted: HighlightRows(rows, components.DefaultTheme()),
+		Highlighted: HighlightRows(rows, ThemeStyles(components.DefaultTheme())),
 	})
 	text := components.SurfaceText(surf)
 	assert.Contains(t, text, "working tree")
@@ -48,7 +48,7 @@ func TestPaintDoesNotMutateCachedHighlightSpans(t *testing.T) {
 	require.NoError(t, err)
 	rows := doc.Rows()
 	th := components.DefaultTheme()
-	highlighted := HighlightRows(rows, th)
+	highlighted := HighlightRows(rows, ThemeStyles(th))
 	require.NotEmpty(t, highlighted)
 
 	var codeDoc int
@@ -74,6 +74,61 @@ func TestPaintDoesNotMutateCachedHighlightSpans(t *testing.T) {
 	for i := range got {
 		assert.Equal(t, before[i].Style.Bg, got[i].Style.Bg, "span %d bg mutated after cursor moved", i)
 	}
+}
+
+// A caller that passes its own Styles gets exactly those colors: the palette is
+// the tuning knobs for this pane, not a derived read-only view of the theme.
+func TestPaintUsesCallerStyles(t *testing.T) {
+	doc, err := diffreview.Parse(`diff --git a/main.go b/main.go
+--- a/main.go
++++ b/main.go
+@@ -1 +1 @@
+-gone
++kept
+`)
+	require.NoError(t, err)
+	rows := doc.Rows()
+	styles := ThemeStyles(components.DefaultTheme())
+	styles.Delete = xui.Style{Fg: xui.RGBColor(0x11, 0x22, 0x33)}
+	styles.Add = xui.Style{Fg: xui.RGBColor(0x44, 0x55, 0x66)}
+
+	// The two changed rows, in document order: the header rows above them carry
+	// no change color.
+	var changes []int
+	for i, row := range rows {
+		if row.Kind == diffreview.RowDelete || row.Kind == diffreview.RowAdd {
+			changes = append(changes, i)
+		}
+	}
+	require.Len(t, changes, 2)
+
+	vis := make([]Vis, 0, len(rows))
+	for i := range rows {
+		vis = append(vis, Vis{Kind: VisRow, Doc: i})
+	}
+	surf := Paint(components.DrawContext{Max: components.Size{Width: 80, Height: 16}, Method: xui.WidthUnicode}, Model{
+		Theme:  components.DefaultTheme(),
+		Styles: styles,
+		Rows:   rows,
+		Vis:    vis,
+	})
+
+	// Paint draws the viewport from screen row 1, so a document row lands one
+	// screen row lower.
+	var sawDelete, sawAdd bool
+	for _, row := range changes {
+		for x := 0; x < surf.Size.Width; x++ {
+			cell := surf.Buffer[(row+1)*surf.Size.Width+x]
+			switch cell.Style.Fg {
+			case styles.Delete.Fg:
+				sawDelete = true
+			case styles.Add.Fg:
+				sawAdd = true
+			}
+		}
+	}
+	assert.True(t, sawDelete, "the delete row uses the caller's delete color")
+	assert.True(t, sawAdd, "the add row uses the caller's add color")
 }
 
 func TestPaintHelpDoesNotUseSelectionBg(t *testing.T) {

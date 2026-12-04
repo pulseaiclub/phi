@@ -22,8 +22,9 @@ import (
 
 // Diff is a full-screen git diff review overlay.
 type Diff struct {
-	theme components.Theme
-	cwd   string
+	theme  components.Theme
+	styles diffview.Styles
+	cwd    string
 
 	active bool
 	spec   []string
@@ -78,6 +79,7 @@ func NewDiff(
 ) *Diff {
 	p := &Diff{
 		theme:    theme,
+		styles:   diffview.ThemeStyles(theme),
 		cwd:      cwd,
 		onSubmit: onSubmit,
 		onCopy:   onCopy,
@@ -97,8 +99,9 @@ func (p *Diff) ReturnToList() bool { return p.returnToList }
 // SetTheme updates chrome and syntax colors.
 func (p *Diff) SetTheme(th components.Theme) {
 	p.theme = th
+	p.styles = diffview.ThemeStyles(th)
 	p.picker.Theme = th
-	p.highlighted = diffview.HighlightRows(p.rows, th)
+	p.highlighted = diffview.HighlightRows(p.rows, p.styles)
 }
 
 // OpenGit loads a git diff in cwd and shows the overlay.
@@ -230,7 +233,7 @@ func (p *Diff) openParsed(input, loadErr string, keepNotes bool) {
 			}
 		}
 	}
-	p.highlighted = diffview.HighlightRows(p.rows, p.theme)
+	p.highlighted = diffview.HighlightRows(p.rows, p.styles)
 	p.cursor = 0
 	p.scroll = 0
 	p.xScroll = 0
@@ -898,6 +901,7 @@ func (p *Diff) Draw(ctx components.DrawContext) components.Surface {
 	}
 	surf := diffview.Paint(ctx, diffview.Model{
 		Theme:       p.theme,
+		Styles:      p.styles,
 		Title:       "diff · " + p.label,
 		Status:      status,
 		Hint:        hint,

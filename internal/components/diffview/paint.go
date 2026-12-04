@@ -29,6 +29,7 @@ type Vis struct {
 // Model is everything the painter needs for one frame.
 type Model struct {
 	Theme       components.Theme
+	Styles      Styles // zero value → ThemeStyles(Theme)
 	Title       string
 	Status      string
 	Hint        string
@@ -56,6 +57,9 @@ func Paint(ctx components.DrawContext, model Model) components.Surface {
 	}
 	s := components.NewSurface(w, h, nil)
 	th := model.Theme
+	if model.Styles.IsZero() {
+		model.Styles = ThemeStyles(th)
+	}
 	method := ctx.Method
 
 	fillRow(&s, 0, w, th.Title)
@@ -213,7 +217,7 @@ func paintDocRow(
 		diffreview.RowCommitMessage, diffreview.RowCommitTrailer, diffreview.RowPreamble,
 		diffreview.RowDiffStat, diffreview.RowDiffStatSummary, diffreview.RowMeta, diffreview.RowBlank,
 		diffreview.RowNoNewline:
-		st := rowStyle(model.Theme, row.Kind)
+		st := model.Styles.Row(row.Kind)
 		if active {
 			st = withSel(st, model.Theme)
 		}
@@ -239,13 +243,13 @@ func paintCoded(
 	method xui.WidthMethod,
 ) {
 	th := model.Theme
-	base := rowStyle(th, row.Kind)
+	base := model.Styles.Row(row.Kind)
 	if active {
 		base = withSel(base, th)
 		fillRange(s, x, y, width, th.SelectionBg)
 	}
 	gw := xui.StringWidth(gutter, method)
-	s.Print(x, y, gutter, gutterStyle(th, row.Kind), method)
+	s.Print(x, y, gutter, model.Styles.Gutter(row.Kind), method)
 	codeW := width - gw
 	if codeW < 1 {
 		return
@@ -261,7 +265,7 @@ func paintCoded(
 			}
 		}
 	}
-	spans = applyInline(spans, row.Code, row.InlineSpans, inlineStyle(th, row.Kind))
+	spans = applyInline(spans, row.Code, row.InlineSpans, model.Styles.InlineMark(row.Kind))
 	if model.XScroll > 0 {
 		spans = skipCols(spans, model.XScroll, method)
 	}

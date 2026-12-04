@@ -13,6 +13,7 @@ import (
 // Mirror of diffview.Model with a single indexed document instead of diff rows.
 type Model struct {
 	Theme      components.Theme
+	Styles     Styles                    // zero value → ThemeStyles(Theme)
 	Title      string                    // e.g. "src/app.go"
 	Status     string                    // left status text, e.g. "src/app.go:3:1 · 214 lines"
 	Hint       string                    // key hint line, e.g. "esc close · j/k move"
@@ -50,6 +51,10 @@ func Paint(ctx components.DrawContext, m Model) components.Surface {
 	}
 	s := components.NewSurface(w, h, nil)
 	th := m.Theme
+	if m.Styles.IsZero() {
+		m.Styles = ThemeStyles(th)
+	}
+	st := m.Styles
 	method := ctx.Method
 
 	fillRow(&s, 0, w, th.Title)
@@ -78,7 +83,7 @@ func Paint(ctx components.DrawContext, m Model) components.Surface {
 	} else {
 		y := 1
 		for line := scroll; line < len(m.Lines) && y < 1+bodyH && y < h-1; line, y = line+1, y+1 {
-			paintLine(&s, y, w, m, line, gutterW, numW, method)
+			paintLine(&s, y, w, m, st, line, gutterW, numW, method)
 		}
 	}
 
@@ -93,11 +98,17 @@ func Paint(ctx components.DrawContext, m Model) components.Surface {
 	return s
 }
 
-func paintLine(s *components.Surface, y, w int, m Model, line, gutterW, numW int, method xui.WidthMethod) {
-	th := m.Theme
-	base := rowStyle(th, line == m.CursorLine)
+func paintLine(
+	s *components.Surface,
+	y, w int,
+	m Model,
+	st Styles,
+	line, gutterW, numW int,
+	method xui.WidthMethod,
+) {
+	base := st.row(line == m.CursorLine)
 	fillRow(s, y, w, base)
-	paintGutter(s, y, numW, line+1, th, base, method)
+	paintGutter(s, y, numW, line+1, st, base, method)
 	codeW := w - gutterW
 	if codeW < 1 {
 		return
@@ -127,13 +138,13 @@ func paintLine(s *components.Surface, y, w int, m Model, line, gutterW, numW int
 func paintGutter(
 	s *components.Surface,
 	y, numW, num int,
-	th components.Theme,
+	st Styles,
 	row xui.Style,
 	method xui.WidthMethod,
 ) {
 	text := strconv.Itoa(num)
-	s.Print(numW-len(text), y, text, gutterStyle(th, row), method)
-	s.Print(numW, y, gutterRule, ruleStyle(th, row), method)
+	s.Print(numW-len(text), y, text, st.gutter(row), method)
+	s.Print(numW, y, gutterRule, st.rule(row), method)
 }
 
 func paintStatus(s *components.Surface, w, h int, m Model, method xui.WidthMethod) {
