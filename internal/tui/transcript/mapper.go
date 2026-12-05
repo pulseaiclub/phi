@@ -191,35 +191,6 @@ func (m *Mapper) patchTool(w components.Widget, it session.Item) (ok, dirty bool
 		}
 		return true, dirty
 	}
-	if isDiffTool(name) {
-		d, ok := w.(*block.DiffBlock)
-		if !ok {
-			return false, false
-		}
-		st := uiToolStatus(run.Status)
-		detail := m.agentRowDetail(run.Detail)
-		prevExp := d.Expanded
-		dirty = d.Name != run.Name || d.Detail != detail || d.Output != run.Output ||
-			d.Error != run.Error || d.Status != st
-		d.Name = run.Name
-		d.Detail = detail
-		d.Output = run.Output
-		d.Error = run.Error
-		d.Status = st
-		d.Theme = m.theme
-		d.Spinner = m.spinner
-		if exp, ok := m.expanded[it.ID]; ok {
-			d.Expanded = exp
-		} else if rowOpensItself(run) {
-			d.Expanded = true
-		} else if d.Status == status.ToolRunning && d.Output != "" {
-			d.Expanded = true
-		}
-		if d.Expanded != prevExp {
-			dirty = true
-		}
-		return true, dirty
-	}
 	if isAgentTreeTool(name) {
 		a, ok := w.(*block.AgentBlock)
 		if !ok {
@@ -360,24 +331,6 @@ func (m *Mapper) toolWidget(it session.Item, exp bool) components.Widget {
 			},
 		}
 	}
-	if isDiffTool(run.Name) {
-		return &block.DiffBlock{
-			Name:     run.Name,
-			Detail:   m.agentRowDetail(run.Detail),
-			Output:   run.Output,
-			Error:    run.Error,
-			Status:   uiToolStatus(run.Status),
-			Expanded: exp || rowOpensItself(run),
-			Theme:    m.theme,
-			Spinner:  m.spinner,
-			OnToggle: func(expanded bool) {
-				m.expanded[id] = expanded
-				if m.onInvalidate != nil {
-					m.onInvalidate()
-				}
-			},
-		}
-	}
 	if isAgentTreeTool(run.Name) {
 		a := &block.AgentBlock{
 			Theme:   m.theme,
@@ -408,20 +361,6 @@ func (m *Mapper) toolWidget(it session.Item, exp bool) components.Widget {
 			}
 		},
 	}
-}
-
-// isDiffTool names the tools whose output is a unified diff of what they
-// wrote, so the transcript renders it as one.
-func isDiffTool(name string) bool {
-	return strings.EqualFold(name, "edit")
-}
-
-// rowOpensItself reports whether a tool row starts open without the user
-// asking: a tool that requested it through Result.Expanded, or an edit — the
-// patch is the one thing worth reading, so it never starts hidden. The
-// user's own toggle is checked before this and still wins.
-func rowOpensItself(run session.ToolRun) bool {
-	return run.Expanded || isDiffTool(run.Name)
 }
 
 func isAgentTreeTool(name string) bool {

@@ -206,10 +206,9 @@ func rowKindIndex(rows []diffreview.Row, kind diffreview.RowKind) int {
 }
 
 // An added row is one tinted bar: the wash runs under the gutter, the code,
-// and the empty cells out to the right edge. The pane draws no rail — a
-// stripe at the screen edge is noise next to a full-width wash — so the
-// gutter starts at column 0. A context row has neither wash nor rail.
-func TestPaintRowWashWithoutRail(t *testing.T) {
+// and the empty cells out to the right edge, so the gutter starts at column
+// 0. A context row has neither wash.
+func TestPaintRowWashSpansFullRow(t *testing.T) {
 	th := components.DefaultTheme()
 	st := ThemeStyles(th)
 	rows := sampleRows(t)
@@ -223,7 +222,6 @@ func TestPaintRowWashWithoutRail(t *testing.T) {
 	for x := range surf.Size.Width {
 		cell := surf.Buffer[y*surf.Size.Width+x]
 		assert.Equal(t, st.AddWash, cell.Style.Bg, "column %d broke the add wash", x)
-		assert.NotEqual(t, stripe, cell.Char, "column %d grew a rail", x)
 	}
 
 	ctx := rowKindIndex(rows, diffreview.RowContext)
@@ -248,9 +246,10 @@ func TestPaintActiveRowUsesSelectionWash(t *testing.T) {
 		Vis:         []Vis{{Kind: VisRow, Doc: del, Active: true}},
 		Highlighted: highlighted,
 	})
-	// Rail and the trailing fill take the selection; the changed words inside
-	// the line keep their own block on top of it.
+	// The trailing fill takes the selection; the changed words inside the line
+	// keep their own block on top of it.
 	first := surf.Buffer[1*surf.Size.Width]
+
 	assert.Equal(t, th.SelectionBg.Bg, first.Style.Bg)
 	assert.Equal(t, st.Delete.Fg, first.Style.Fg)
 	assert.Equal(t, th.SelectionBg.Bg, surf.Buffer[1*surf.Size.Width+surf.Size.Width-1].Style.Bg)
@@ -319,21 +318,19 @@ func TestPaintHunkHeaderHierarchy(t *testing.T) {
 	assert.Equal(t, st.Hunk.Fg, surf.Buffer[y*surf.Size.Width].Style.Fg)
 }
 
-// The transcript's edit row insets PaintRow and opts into the rail: the wash
-// fills exactly the rect and nothing leaks outside it.
+// An inset caller gets exactly the rect it asked for: the wash fills the rect
+// and nothing leaks outside it.
 func TestPaintRowInsetFillsOnlyRect(t *testing.T) {
 	th := components.DefaultTheme()
 	st := ThemeStyles(th)
 	rows := sampleRows(t)
 	add := rows[rowKindIndex(rows, diffreview.RowAdd)]
 	s := components.NewSurface(40, 1, nil)
-	PaintRow(&s, 2, 0, 30, RowPaint{Row: add, Gutter: "+", Rail: true, Styles: st}, xui.WidthUnicode)
+	PaintRow(&s, 2, 0, 30, RowPaint{Row: add, Gutter: "+", Styles: st}, xui.WidthUnicode)
 	assert.Equal(t, xui.Color{}, s.Buffer[0].Style.Bg, "column before the rect")
 	assert.Equal(t, xui.Color{}, s.Buffer[1].Style.Bg, "column before the rect")
 	assert.Equal(t, st.AddWash, s.Buffer[2].Style.Bg)
-	assert.Equal(t, stripe, s.Buffer[2].Char)
-	assert.Equal(t, " ", s.Buffer[3].Char, "gap between rail and gutter")
-	assert.Equal(t, "+", s.Buffer[4].Char)
+	assert.Equal(t, "+", s.Buffer[2].Char)
 	assert.Equal(t, st.AddWash, s.Buffer[31].Style.Bg, "last column of the rect")
 	assert.Equal(t, xui.Color{}, s.Buffer[32].Style.Bg, "column after the rect")
 }

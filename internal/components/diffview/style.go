@@ -14,9 +14,7 @@ import (
 // a dim tinted wash over every changed row that reaches across the gutter, and
 // a brighter block behind the words that changed inside a replacement line.
 // Foreground color alone left the +/- column as the only signal; the wash
-// makes a hunk visible from across the screen. The rail (RowPaint.Rail) is
-// opt-in: the review pane has no use for a stripe at the screen edge, the
-// transcript's inset edit rows do.
+// makes a hunk visible from across the screen.
 //
 // Washes are the theme's Success / Destructive RGB scaled toward black — a
 // terminal has no alpha, so the pastel is darkened instead. A palette theme
@@ -127,21 +125,6 @@ func (s Styles) RowBg(kind diffreview.RowKind) xui.Color {
 		return s.DeleteWash
 	default:
 		return xui.Color{}
-	}
-}
-
-// Rail is the style of the left-edge stripe of a changed row, and whether
-// the row has one. Only added and deleted rows carry it: the rail's job is to
-// outline the hunk, and a rail on context rows would erase that outline.
-// Painted only when RowPaint.Rail is set.
-func (s Styles) Rail(kind diffreview.RowKind) (xui.Style, bool) {
-	switch kind {
-	case diffreview.RowAdd:
-		return s.Add, true
-	case diffreview.RowDelete:
-		return s.Delete, true
-	default:
-		return xui.Style{}, false
 	}
 }
 
