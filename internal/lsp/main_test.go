@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"io"
 	"os"
+	"path/filepath"
 	"sync"
 	"testing"
 	"time"
@@ -15,11 +16,14 @@ import (
 // phiFakeServerEnv turns this test binary into a canned language server, so
 // Manager tests exercise the real spawn path without installed servers.
 // phiFakeServerCrash makes it answer initialize and then exit, to exercise
-// the Manager's crash-restart bound. phiFakeServerMarker appends a line to
-// the named file on every spawn, so tests can count processes.
+// the Manager's crash-restart bound. phiFakeServerDie makes it exit before
+// answering anything: the spawn succeeds but no handshake ever completes.
+// phiFakeServerMarker appends a line to the named file on every spawn, so
+// tests can count processes.
 const (
 	phiFakeServerEnv    = "PHI_TEST_LSP_FAKE"
 	phiFakeServerCrash  = "PHI_TEST_LSP_FAKE_CRASH"
+	phiFakeServerDie    = "PHI_TEST_LSP_FAKE_DIE"
 	phiFakeServerMarker = "PHI_TEST_LSP_FAKE_MARKER"
 )
 
@@ -31,6 +35,9 @@ func TestMain(m *testing.M) {
 				_, _ = f.WriteString("spawned\n")
 				_ = f.Close()
 			}
+		}
+		if os.Getenv(phiFakeServerDie) != "" {
+			os.Exit(1) // spawn succeeds; the handshake never completes
 		}
 		fs := newFakeServer()
 		if os.Getenv(phiFakeServerCrash) != "" {
@@ -216,7 +223,11 @@ func (fs *fakeServer) serve(in *bufio.Reader, out io.Writer) {
 		if len(msg.ID) > 0 {
 			fs.answer(out, msg.ID, msg.Method, msg.Params)
 			if fs.takeExit() {
-				return // the crash-mode server dies; TestMain exits
+				// The crash-mode server dies only after swallowing the
+				// client's next frame (the initialized notification), so
+				// the handshake always completes before the exit.
+				_, _ = readFrame(in)
+				return
 			}
 			continue
 		}
@@ -349,7 +360,9 @@ func newPipeClient(t *testing.T, tune func(*fakeServer)) (*Client, *fakeServer) 
 // symbol Foo on line 3.
 func writeTestDoc(t *testing.T) string {
 	t.Helper()
-	path := t.TempDir() + "/main.go"
+	// filepath.Join keeps separators native, so paths echoed back by the
+	// fake server compare equal on every platform.
+	path := filepath.Join(t.TempDir(), "main.go")
 	const src = "package main\n\nfunc Foo() {}\n\nfunc main() {\n\tFoo()\n}\n"
 	if err := os.WriteFile(path, []byte(src), 0o644); err != nil {
 		t.Fatalf("write doc: %v", err)

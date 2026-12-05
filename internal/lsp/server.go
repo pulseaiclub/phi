@@ -152,6 +152,7 @@ func binDirs() []string {
 // names skip the search: they are already resolved.
 func lookPathIn(name string, dirs []string) (string, bool) {
 	if filepath.IsAbs(name) {
+		//nolint:gosec // G703: the path comes from the local registry or config, like the argv spawn below
 		if _, err := os.Stat(name); err == nil {
 			return name, true
 		}

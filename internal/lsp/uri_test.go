@@ -35,7 +35,7 @@ func TestURIToPathRejectsNonFileSchemes(t *testing.T) {
 	// from buggy servers before.
 	got, err := uriToPath("/plain/path.go")
 	require.NoError(t, err)
-	assert.Equal(t, "/plain/path.go", got)
+	assert.Equal(t, filepath.FromSlash("/plain/path.go"), got)
 }
 
 func TestURIToPathRejectsGarbage(t *testing.T) {

@@ -3,6 +3,7 @@ package lsp
 import (
 	"os"
 	"path/filepath"
+	"runtime"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -63,10 +64,15 @@ func TestRegistryFor(t *testing.T) {
 func TestLookPathInExtraDir(t *testing.T) {
 	t.Parallel()
 	dir := t.TempDir()
-	bin := filepath.Join(dir, "fake-server-bin")
+	name := "fake-server-bin"
+	if runtime.GOOS == "windows" {
+		// LookPath only considers PATHEXT-suffixed names on Windows.
+		name += ".exe"
+	}
+	bin := filepath.Join(dir, name)
 	require.NoError(t, os.WriteFile(bin, []byte("#!/bin/sh\n"), 0o755))
 
-	got, ok := lookPathIn("fake-server-bin", []string{dir})
+	got, ok := lookPathIn(name, []string{dir})
 	require.True(t, ok)
 	assert.Equal(t, bin, got)
 
@@ -77,7 +83,11 @@ func TestLookPathInExtraDir(t *testing.T) {
 // An already-absolute command is accepted as-is and never re-resolved.
 func TestLookPathInAbsolute(t *testing.T) {
 	t.Parallel()
-	_, ok := lookPathIn("/bin/sh", nil)
+	abs := "/bin/sh"
+	if runtime.GOOS == "windows" {
+		abs = filepath.Join(os.Getenv("SystemRoot"), "System32", "cmd.exe")
+	}
+	_, ok := lookPathIn(abs, nil)
 	assert.True(t, ok, "absolute executables need no search dirs")
 
 	_, ok = lookPathIn("/no/such/binary", nil)

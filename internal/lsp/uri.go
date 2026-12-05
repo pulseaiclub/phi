@@ -30,7 +30,10 @@ func uriToPath(uri string) (string, error) {
 		return "", fmt.Errorf("not a file uri: %s", uri)
 	}
 	p := u.Path
-	if runtime.GOOS == "windows" {
+	// A file URI's leading slash is the drive-letter placeholder on Windows
+	// ("file:///C:/x" -> "C:\x"); a bare path arrives without a scheme and
+	// keeps its own leading slash.
+	if runtime.GOOS == "windows" && u.Scheme == "file" {
 		p = strings.TrimPrefix(p, "/")
 	}
 	return filepath.FromSlash(p), nil

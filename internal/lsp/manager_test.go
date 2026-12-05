@@ -19,8 +19,12 @@ func TestNewManagerDefaultRegistry(t *testing.T) {
 	m := NewManager(t.TempDir())
 	defer m.Close()
 
-	assert.Equal(t, StateMissing, m.Status("x.py").State, "pyright is registered; a missing binary is missing")
 	assert.Equal(t, StateNoServer, m.Status("x.unknownext").State, "nothing claims unknown extensions")
+	if m.defFor("x.py") == nil {
+		// Only asserted when pyright is absent: machines that have it
+		// installed resolve to a startable server instead.
+		assert.Equal(t, StateMissing, m.Status("x.py").State, "registered but not installed is missing")
+	}
 }
 
 // fakeServerDef spawns this test binary in canned language-server mode.
@@ -203,15 +207,15 @@ func TestManagerRestartBound(t *testing.T) {
 }
 
 // Consecutive handshake failures are bounded too, so a broken binary does not
-// get a fresh spawn attempt on every single query. `false` exists everywhere
-// and exits before the handshake completes.
+// get a fresh spawn attempt on every single query. The die-mode fake spawns
+// fine but never answers the handshake.
 func TestManagerStartFailureBound(t *testing.T) {
-	t.Parallel()
-	m := newManager(t.TempDir(), []ServerDef{{
-		Name: "broken", Cmd: []string{"false"},
-		Exts: []string{".go"}, DefaultLang: "go",
-	}})
-	path := t.TempDir() + "/main.go"
+	root := t.TempDir()
+	t.Setenv(phiFakeServerEnv, "1")
+	t.Setenv(phiFakeServerDie, "1")
+	m := newManager(root, []ServerDef{fakeServerDef()})
+	defer m.Close()
+	path := filepath.Join(root, "main.go")
 
 	var lastErr error
 	for range maxStartFailures + 1 {
