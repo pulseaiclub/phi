@@ -205,10 +205,11 @@ func rowKindIndex(rows []diffreview.Row, kind diffreview.RowKind) int {
 	return -1
 }
 
-// An added row is one tinted bar: the wash runs under the rail, the gutter,
-// the code, and the empty cells out to the right edge, and the rail is the
-// solid add color. A context row has neither rail nor wash.
-func TestPaintRowWashAndRail(t *testing.T) {
+// An added row is one tinted bar: the wash runs under the gutter, the code,
+// and the empty cells out to the right edge. The pane draws no rail — a
+// stripe at the screen edge is noise next to a full-width wash — so the
+// gutter starts at column 0. A context row has neither wash nor rail.
+func TestPaintRowWashWithoutRail(t *testing.T) {
 	th := components.DefaultTheme()
 	st := ThemeStyles(th)
 	rows := sampleRows(t)
@@ -217,18 +218,17 @@ func TestPaintRowWashAndRail(t *testing.T) {
 	add := rowKindIndex(rows, diffreview.RowAdd)
 	require.GreaterOrEqual(t, add, 0)
 	y := screen[add]
-	rail := surf.Buffer[y*surf.Size.Width]
-	assert.Equal(t, stripe, rail.Char)
-	assert.Equal(t, st.Add.Fg, rail.Style.Fg)
-	assert.Equal(t, st.AddWash, rail.Style.Bg)
-	for x := 1; x < surf.Size.Width; x++ {
+	assert.Equal(t, " ", surf.Buffer[y*surf.Size.Width].Char, "gutter starts at column 0")
+	assert.Equal(t, "+", surf.Buffer[y*surf.Size.Width+4].Char)
+	for x := range surf.Size.Width {
 		cell := surf.Buffer[y*surf.Size.Width+x]
 		assert.Equal(t, st.AddWash, cell.Style.Bg, "column %d broke the add wash", x)
+		assert.NotEqual(t, stripe, cell.Char, "column %d grew a rail", x)
 	}
 
 	ctx := rowKindIndex(rows, diffreview.RowContext)
 	y = screen[ctx]
-	assert.Equal(t, " ", surf.Buffer[y*surf.Size.Width].Char, "context row grew a rail")
+	assert.Equal(t, "4", surf.Buffer[y*surf.Size.Width].Char, "context gutter also starts at column 0")
 	assert.Equal(t, xui.Color{}, surf.Buffer[y*surf.Size.Width].Style.Bg)
 }
 
@@ -315,19 +315,19 @@ func TestPaintHunkHeaderHierarchy(t *testing.T) {
 	surf, screen := paintAll(t, rows, th)
 	hunk := rowKindIndex(rows, diffreview.RowHunk)
 	y := screen[hunk]
-	assert.Equal(t, "@", surf.Buffer[y*surf.Size.Width+1].Char)
-	assert.Equal(t, st.Hunk.Fg, surf.Buffer[y*surf.Size.Width+1].Style.Fg)
+	assert.Equal(t, "@", surf.Buffer[y*surf.Size.Width].Char)
+	assert.Equal(t, st.Hunk.Fg, surf.Buffer[y*surf.Size.Width].Style.Fg)
 }
 
-// The transcript's edit row insets PaintRow: the wash fills exactly the rect
-// and nothing leaks outside it.
+// The transcript's edit row insets PaintRow and opts into the rail: the wash
+// fills exactly the rect and nothing leaks outside it.
 func TestPaintRowInsetFillsOnlyRect(t *testing.T) {
 	th := components.DefaultTheme()
 	st := ThemeStyles(th)
 	rows := sampleRows(t)
 	add := rows[rowKindIndex(rows, diffreview.RowAdd)]
 	s := components.NewSurface(40, 1, nil)
-	PaintRow(&s, 2, 0, 30, RowPaint{Row: add, Gutter: "+", Styles: st}, xui.WidthUnicode)
+	PaintRow(&s, 2, 0, 30, RowPaint{Row: add, Gutter: "+", Rail: true, Styles: st}, xui.WidthUnicode)
 	assert.Equal(t, xui.Color{}, s.Buffer[0].Style.Bg, "column before the rect")
 	assert.Equal(t, xui.Color{}, s.Buffer[1].Style.Bg, "column before the rect")
 	assert.Equal(t, st.AddWash, s.Buffer[2].Style.Bg)
@@ -338,9 +338,9 @@ func TestPaintRowInsetFillsOnlyRect(t *testing.T) {
 	assert.Equal(t, xui.Color{}, s.Buffer[32].Style.Bg, "column after the rect")
 }
 
-// Side-by-side keeps one rail per cell and the divider between them, so a
+// Side-by-side keeps one gutter per cell and the divider between them, so a
 // paired replacement reads as two tinted half-rows on one line.
-func TestPaintSideBySideRailsAndDivider(t *testing.T) {
+func TestPaintSideBySideWashAndDivider(t *testing.T) {
 	th := components.DefaultTheme()
 	st := ThemeStyles(th)
 	rows := sampleRows(t)
@@ -365,11 +365,11 @@ func TestPaintSideBySideRailsAndDivider(t *testing.T) {
 		SideBySide:  true,
 	})
 	line := func(x int) xui.Cell { return surf.Buffer[surf.Size.Width+x] }
-	assert.Equal(t, stripe, line(0).Char)
+	assert.Equal(t, "5", line(0).Char, "left cell: old line number at column 0")
 	assert.Equal(t, st.Delete.Fg, line(0).Style.Fg)
 	assert.Equal(t, st.DeleteWash, line(0).Style.Bg)
 	assert.Equal(t, "│", line(40).Char)
-	assert.Equal(t, stripe, line(41).Char)
+	assert.Equal(t, "5", line(41).Char, "right cell: new line number at the cell's edge")
 	assert.Equal(t, st.Add.Fg, line(41).Style.Fg)
 	assert.Equal(t, st.AddWash, line(41).Style.Bg)
 	assert.Equal(t, st.AddWash, line(79).Style.Bg, "right cell wash must reach the edge")

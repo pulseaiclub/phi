@@ -195,6 +195,7 @@ func (diffBlock *DiffBlock) Draw(ctx components.DrawContext) components.Surface 
 		diffview.PaintRow(&s, inset, y, bodyW, diffview.RowPaint{
 			Row:         row,
 			Gutter:      row.Gutter,
+			Rail:        true,
 			Styles:      diffBlock.cache.styles,
 			Highlighted: diffBlock.cache.hl[i],
 		}, ctx.Method)

@@ -14,12 +14,11 @@ This project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.htm
 
 - Sub-agent labels now use the theme's bold identity color for better readability.
 - Diffs use a tinted wash instead of a green/red foreground: added
-  and deleted rows sit on a dim tinted wash that spans the gutter, a solid rail
-  marks the hunk's edge, and changed words inside a replacement line get a
-  brighter block rather than reverse video (palette themes keep foreground-only
-  rows and reverse-video marks). File headers show the git status letter with
-  right-aligned `+N -M` totals; hunk headers mute the ranges and highlight the
-  function context.
+  and deleted rows sit on a dim tinted wash that spans the gutter, and changed
+  words inside a replacement line get a brighter block rather than reverse
+  video (palette themes keep foreground-only rows and reverse-video marks).
+  File headers show the git status letter with right-aligned `+N -M` totals;
+  hunk headers mute the ranges and highlight the function context.
 - `edit` tool results render as a real diff in the transcript instead of a dim
   text blob, open by default. Enter collapses the row to a title that still
   carries the `+N -M` line totals; Enter again expands it. Copy still yields

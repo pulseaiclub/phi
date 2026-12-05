@@ -207,6 +207,8 @@ func paintSideCell(
 // wash, the terminal's stand-in for Zed's solid gutter strip.
 const stripe = "▎"
 
+const railWidth = 2 // the stripe and the gap behind it
+
 func paintDocRow(
 	s *components.Surface,
 	y, w int,
@@ -242,8 +244,13 @@ func paintCoded(
 
 // RowPaint is everything PaintRow needs for one document row.
 type RowPaint struct {
-	Row         diffreview.Row
-	Gutter      string // the unified or side-by-side gutter; unused on header rows
+	Row    diffreview.Row
+	Gutter string // the unified or side-by-side gutter; unused on header rows
+	// Rail draws the stripe at the row's left edge. The review pane leaves it
+	// off — the wash already spans the row, and a stripe at the screen edge
+	// is noise — while the transcript's inset edit rows, which have no line
+	// numbers, use it to read as a hunk.
+	Rail        bool
 	Styles      Styles
 	Highlighted []components.Span // syntax spans of the code; nil = the row color
 	Active      bool              // selection wash under the row instead of its change tint
@@ -272,7 +279,11 @@ func PaintRow(s *components.Surface, x, y, width int, p RowPaint, method xui.Wid
 	case diffreview.RowFile:
 		paintFileRow(s, x, y, width, row, st, bg, method)
 	case diffreview.RowHunk:
-		paintSpans(s, x+1, y, width-1, []components.Span{
+		indent := 0
+		if p.Rail {
+			indent = 1
+		}
+		paintSpans(s, x+indent, y, width-indent, []components.Span{
 			{Text: row.Prefix, Style: onBg(st.Hunk, bg)},
 			{Text: row.Code, Style: onBg(st.HunkContext, bg)},
 		}, method)
@@ -284,16 +295,20 @@ func PaintRow(s *components.Surface, x, y, width int, p RowPaint, method xui.Wid
 	}
 }
 
-// paintCodeRow lays the rail, a gap, the gutter, and the code of one hunk
-// body row.
+// paintCodeRow lays the gutter and the code of one hunk body row, with the
+// rail ahead of them when the row asked for one.
 func paintCodeRow(s *components.Surface, x, y, width int, p RowPaint, bg xui.Color, method xui.WidthMethod) {
 	row, st := p.Row, p.Styles
-	if rail, ok := st.Rail(row.Kind); ok {
-		s.SetCell(x, y, xui.Cell{Char: stripe, Width: 1, Style: onBg(rail, bg)})
+	gutterX := x
+	if p.Rail {
+		if rail, ok := st.Rail(row.Kind); ok {
+			s.SetCell(x, y, xui.Cell{Char: stripe, Width: 1, Style: onBg(rail, bg)})
+		}
+		gutterX += railWidth
 	}
 	gw := xui.StringWidth(p.Gutter, method)
-	s.Print(x+2, y, p.Gutter, st.Gutter(row.Kind, bg), method)
-	codeW := width - 2 - gw
+	s.Print(gutterX, y, p.Gutter, st.Gutter(row.Kind, bg), method)
+	codeW := width - (gutterX - x) - gw
 	if codeW < 1 {
 		return
 	}
@@ -307,7 +322,7 @@ func paintCodeRow(s *components.Surface, x, y, width int, p RowPaint, bg xui.Col
 	if p.XScroll > 0 {
 		spans = skipCols(spans, p.XScroll, method)
 	}
-	paintSpans(s, x+2+gw, y, codeW, spans, method)
+	paintSpans(s, gutterX+gw, y, codeW, spans, method)
 }
 
 // paintFileRow is the file header: rail, status letter, path, and the line
