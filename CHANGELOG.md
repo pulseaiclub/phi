@@ -13,17 +13,15 @@ This project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.htm
 ### Changed
 
 - Sub-agent labels now use the theme's bold identity color for better readability.
-- Diffs use a tinted wash instead of a green/red foreground: added
-  and deleted rows sit on a dim tinted wash that spans the gutter, and changed
-  words inside a replacement line get a brighter block rather than reverse
-  video (palette themes keep foreground-only rows and reverse-video marks).
-  File headers show the git status letter with right-aligned `+N -M` totals;
-  hunk headers mute the ranges and highlight the function context.
-- `edit` tool results render as a real diff in the transcript instead of a dim
-  text blob, open by default. Enter collapses the row to a title that still
-  carries the `+N -M` line totals; Enter again expands it. Copy still yields
-  the raw patch. Non-diff output from a tool of that name falls back to the
-  plain body.
+- `/diff` paints diffs with a tinted wash instead of a green/red foreground:
+  added and deleted rows sit on a dim tinted wash that spans the gutter, and
+  changed words inside a replacement line get a brighter block rather than
+  reverse video (palette themes keep foreground-only rows and reverse-video
+  marks). File headers show the git status letter with right-aligned `+N -M`
+  totals; hunk headers mute the ranges and highlight the function context.
+  Bare `--- a/x` / `+++ b/x` sections (diff(1), `git diff --no-index`, the
+  edit tool) now parse, naming the file after the path the producer wrote
+  ahead of it.
 - The skill catalog and `/skill` selections now give the agent `skills://` URLs
   instead of filesystem paths. Skill reads keep the URL in the TUI tool row
   and show the backing path in the `@file` header for shell commands.
@@ -32,10 +30,6 @@ This project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.htm
 
 ### Added
 
-- `diffreview.Parse` accepts bare `--- a/x` / `+++ b/x` sections (diff(1),
-  `git diff --no-index`, the edit tool), naming the file after the path the
-  producer wrote ahead of it; file rows carry a status letter and per-file
-  `+N -M` totals.
 - Config: `theme` key in `~/.phi/config.yaml` selects the built-in theme the TUI
   starts in (`dark`, the default, `darcula`, `pink`, `terminal`; aliases and any
   case accepted, unknown names refused at load). `phi config` exposes it under
