@@ -12,7 +12,7 @@ cmd/main.go
        ├─ FooterChrome     bottom row for extension status and update hints
        ├─ Overlays         ext-confirm, error
        ├─ DiffPane         full-screen git diff review (`/diff`)
-       ├─ CodePane         full-screen source viewer (`/code`)
+       ├─ CodePane         full-screen source viewer/editor (`/code`)
        └─ Submitter        submit / cancel / slash / bash → Controller
 ```
 
@@ -26,7 +26,7 @@ cmd/main.go
 | `FooterChrome` | drawing theme | immutable `State` passed to `Draw` |
 | `Overlays` | `confirmAskState`, `errorAskState` | `activity` ref, reply callbacks |
 | `DiffPane` | review overlay (rows, notes, search) | `cwd`, submit/copy/toast callbacks |
-| `CodePane` | source overlay (lines, caret, selection) | `cwd`, add-to-chat/toast callbacks |
+| `CodePane` | source overlay (buffer, caret, insert mode, save) | `cwd`, add-to-chat/toast callbacks |
 | `Submitter` | `BashRunner` | `Controller`, `Bus`, `CommandRegistry`, pane refs |
 
 **Hard rule:** no `*Editor` back-pointers on handlers. Cross-domain work uses injected refs, callbacks, or `Bus.Publish`. Toast feedback uses `ToastMsg` (Editor owns the overlay); do not inject toast callbacks.
@@ -56,7 +56,7 @@ internal/tui/
 | `composer` | Keyboard routing for chat, `/` slash, `?` shortcuts, `@` mention, `!` shell completion, Ctrl+K palette |
 | `footer` | Bottom row renderer: extension status and update hint |
 | `overlays` | Modal ext-confirm / error panels; replaces composer when active |
-| `components/pane` | Full-screen source viewer (`/code`) and Git diff review (`/diff`) |
+| `components/pane` | Full-screen source viewer/editor (`/code`) and Git diff review (`/diff`) |
 | `submit` | User submit path: agent prompt, slash commands, `!bash`, cancel |
 | `commands` | Slash/palette registry; session load/new; extension command bridge |
 | `pathutil` | Cwd shortening and git branch labels for composer chrome |

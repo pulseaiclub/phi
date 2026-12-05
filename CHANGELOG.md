@@ -30,6 +30,16 @@ This project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.htm
 
 ### Added
 
+- `/code` now edits files, micro-style. `i`/`I`/`A` enter insert mode (`o`/`O`
+  open a fresh line below/above) with auto-indent on Enter, indent-snap
+  Backspace, `Tab` indent, word motion, bracketed paste, undo/redo
+  (`Ctrl+Z`/`Ctrl+R`, `u` from the viewer) and word motions `w`/`b` in the
+  viewer. `Ctrl+S` saves atomically, keeping the file's CRLF endings and
+  missing trailing newline; a file changed on disk since it opened refuses the
+  save until `R` reloads it. Closing with unsaved edits takes a second `Esc`.
+  The viewer's `a` reference now carries live buffer content, edits included.
+  Files over 300 lines refresh their highlighting when insert mode ends
+  instead of on every keystroke.
 - `internal/lsp`: a lean Language Server Protocol client. Language servers
   (gopls, rust-analyzer, pyright, typescript-language-server, clangd, …) are
   discovered on `$PATH` plus common install dirs and spawn lazily per file
