@@ -1,7 +1,7 @@
 package commands
 
 // CodeCommands owns the /code slash command, which opens a file in the
-// full-screen viewer/editor through the shared HostUI surface.
+// full-screen viewer through the shared HostUI surface.
 type CodeCommands struct {
 	ui HostUI
 }
@@ -10,7 +10,7 @@ type CodeCommands struct {
 func (c *CodeCommands) Register(r *CommandRegistry) {
 	r.Register(Command{
 		Name:        "code",
-		Description: "View or edit a file — /code [path[:line]]",
+		Description: "Pick a file to view — /code [path[:line]]",
 		Slash:       true,
 		Insert:      "/code",
 		Run: func(_ Context, args []string) {

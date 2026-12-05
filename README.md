@@ -34,7 +34,7 @@
 - [Configuration](#configuration)
 - [Interactive mode](#interactive-mode)
 - [Diff review](#diff-review)
-- [Code viewer & editor](#code-viewer--editor)
+- [Code viewer](#code-viewer)
 - [Commands](#commands)
 - [Sessions](#sessions)
 - [Headless mode](#headless-mode)
@@ -301,32 +301,18 @@ Slash-picker Enter inserts `/diff` plus a trailing space into the composer; subm
 `?` help, `q` / `Esc` close. Notes live in the overlay's memory only — switching
 diffs drops them and nothing is written to disk.
 
-## Code viewer & editor
+## Code viewer
 
 `/code <path>[:line]` opens a full-screen source viewer: syntax highlighting, a
 CJK-aware caret (`j`/`k`, `h`/`l`, `gg`/`G`), in-file search (`/`, then `n`/`N`),
-`:line` to jump to a line, `w`/`b` word motion, and `v` for lines or `p` for the
-paragraph under the caret, then `a` to hand the selection to the chat input as a
-`path:12-18` reference the model reads — live buffer content, edits included.
-The pane reads files itself and refuses binaries and files over 8 MiB with a
-toast.
-
-It edits too: `i`/`I` start insert mode at the caret or the first non-blank,
-`A` at end of line, `o`/`O` open a fresh line below/above. Insert mode keeps
-the viewer's navigation, adds auto-indent on Enter, indent-snap Backspace,
-`Tab` indent, word motion (`Ctrl`/`Alt` + arrows or `Alt+b`/`Alt+f`), bracketed
-paste, `Ctrl+Z` undo and `Ctrl+R` redo (`u` and `Ctrl+R` from the viewer).
-`Ctrl+S` saves: the file's CRLF endings and missing trailing newline are kept,
-the write is atomic, and a file that changed on disk since it was opened
-refuses the save until `R` reloads it. `Esc` leaves insert mode; closing with
-unsaved edits takes a second `Esc`, and `R` discards them the same way.
-Highlighting refreshes on every keystroke in files up to 300 lines and once
-when insert mode ends beyond that.
+`:line` to jump to a line, and `v` for lines or `p` for the paragraph under the
+caret, then `a` to hand the selection to the chat input as a `path:12-18`
+reference the model reads. The pane reads files itself and refuses sensitive
+paths (`~/.ssh`, `.env`, …), binaries, and files over 8 MiB with a toast.
 
 `Esc` closes, or cancels a search back to where `/` was pressed. The status row
-shows the path, caret and line count, an `edit` chip while typing, a `*` while
-unsaved, the selection size while `v` is active, and the match counter (`2/5`)
-while a search is live.
+shows the path, caret and line count while reading, the selection size while `v`
+is active, and the match counter (`2/5`) while a search is live.
 
 ## Branch switching
 
@@ -362,7 +348,7 @@ cherry-pick, revert, or bisect.
 | `/fork`            | Copy this session at its current point into a new one (TUI) |
 | `/compact`         | Compact this session's context now instead of waiting for the threshold (TUI) |
 | `/diff`            | Full-screen git review — see [Diff review](#diff-review) |
-| `/code`            | Full-screen source viewer & editor — see [Code viewer & editor](#code-viewer--editor) |
+| `/code`            | Full-screen source viewer — see [Code viewer](#code-viewer) |
 | `!command`         | Run a shell command locally, stream output into the transcript; `Esc` cancels it |
 | `!!command`        | Same as `!command`, and also adds the output to the model context |
 

@@ -34,7 +34,7 @@
 - [Yapılandırma](#yapılandırma)
 - [Etkileşimli mod](#etkileşimli-mod)
 - [Diff inceleme](#diff-inceleme)
-- [Kod görüntüleyici ve düzenleyici](#kod-görüntüleyici-ve-düzenleyici)
+- [Kod görüntüleyici](#kod-görüntüleyici)
 - [Komutlar](#komutlar)
 - [Oturumlar](#oturumlar)
 - [Başsız mod](#başsız-mod)
@@ -275,13 +275,11 @@ Temalar: `Dark` (varsayılan), `Darcula`, `Pink` ve `Terminal`; paletten setting
 
 Eğik çizgi seçicide Enter, isteme `/diff` ve ardından bir boşluk ekler; açmak için gönderin. Katman içinde: `s` yan yana, `i` not ekle/düzenle, `x` sil, `a` notları ajana gönder, `?` yardım, `q` / `Esc` kapat. Notlar yalnızca katmanın belleğinde yaşar — diff değiştirmek onları düşürür ve diske hiçbir şey yazılmaz.
 
-## Kod görüntüleyici ve düzenleyici
+## Kod görüntüleyici
 
-`/code <path>[:line]` tam ekran bir kaynak görüntüleyici açar: sözdizimi vurgulama, CJK uyumlu bir imleç (`j`/`k`, `h`/`l`, `gg`/`G`), dosya içi arama (`/`, ardından `n`/`N`), bir satıra atlamak için `:line`, kelime hareketi için `w`/`b`, satırlar için `v` veya imlecin altındaki paragraf için `p`, ardından seçimi modelin okuyacağı bir `path:12-18` başvurusu olarak sohbet girişine teslim etmek için `a` — başvuru, kaydedilmemiş düzenlemeler dahil tamponun canlı içeriğini taşır. Bölme dosyaları kendisi okur ve ikili dosyaları ile 8 MiB üzerindeki dosyaları bir bildirimle reddeder.
+`/code <path>[:line]` tam ekran bir kaynak görüntüleyici açar: sözdizimi vurgulama, CJK uyumlu bir imleç (`j`/`k`, `h`/`l`, `gg`/`G`), dosya içi arama (`/`, ardından `n`/`N`), bir satıra atlamak için `:line`, satırlar için `v` veya imlecin altındaki paragraf için `p`, ardından seçimi modelin okuyacağı bir `path:12-18` başvurusu olarak sohbet girişine teslim etmek için `a`. Bölme dosyaları kendisi okur ve hassas yolları (`~/.ssh`, `.env`, …), ikili dosyaları ve 8 MiB üzerindeki dosyaları bir bildirimle reddeder.
 
-Bölme aynı zamanda düzenler: `i`/`I` ekleme modunu imleçte ya da girintiden sonra başlatır, `A` satır sonuna götürür, `o`/`O` alttaki/üstteki yeni satırı açar. Ekleme modu görüntüleyicinin gezinme tuşlarını korur; ayrıca Enter'da otomatik girinti, girinti adımıyla Backspace, `Tab`, kelime hareketi (`Ctrl`/`Alt` + oklar ya da `Alt+b`/`Alt+f`), panodan yapıştırma, `Ctrl+Z` geri alma ve `Ctrl+R` yeniden yapma (görüntüleyicide `u` ve `Ctrl+R`) vardır. `Ctrl+S` kaydeder: dosyanın CRLF sonları ve eksik sondaki satır sonu korunur, yazma atomiktir; dosya açıldıktan sonra diskte değişmişse kayıt, `R` ile yeniden yüklenene kadar reddedilir. `Esc` ekleme modundan çıkar; kaydedilmemiş düzenlemelerle kapatmak ikinci bir `Esc` ister, `R` de aynı şekilde onay ister. 300 satıra kadar olan dosyalarda vurgulama her tuş vuruşunda yenilenir, daha büyüklerde ekleme modu bitince bir kez yenilenir.
-
-`Esc` kapatır veya bir aramayı `/` tuşuna basılan yere geri iptal eder. Durum satırı yolu, imleç ve satır sayısını, yazarken `edit` etiketini, kaydedilmemiş değişiklikte `*` işaretini, `v` etkinken seçim boyutunu ve bir arama canlıyken eşleşme sayacını (`2/5`) gösterir.
+`Esc` kapatır veya bir aramayı `/` tuşuna basılan yere geri iptal eder. Durum satırı okurken yolu, imleç ve satır sayısını, `v` etkinken seçim boyutunu ve bir arama canlıyken eşleşme sayacını (`2/5`) gösterir.
 
 ## Dal değiştirme
 
@@ -309,7 +307,7 @@ Commit edilmemiş değişiklikler asla kaybolmaz: git reddeder ve nedenini göst
 | `/fork`            | Bu oturumu geçerli noktasından yeni bir oturuma kopyala (TUI) |
 | `/compact`         | Eşiği beklemek yerine bu oturumun bağlamını şimdi sıkıştır (TUI) |
 | `/diff`            | Tam ekran git incelemesi — bkz. [Diff inceleme](#diff-inceleme) |
-| `/code`            | Tam ekran kaynak görüntüleyici ve düzenleyici — bkz. [Kod görüntüleyici ve düzenleyici](#kod-görüntüleyici-ve-düzenleyici) |
+| `/code`            | Tam ekran kaynak görüntüleyici — bkz. [Kod görüntüleyici](#kod-görüntüleyici) |
 | `!command`         | Yerel olarak bir kabuk komutu çalıştır, çıktıyı döküme aktar; `Esc` iptal eder |
 | `!!command`        | `!command` ile aynıdır ve çıktıyı model bağlamına da ekler |
 

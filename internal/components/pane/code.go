@@ -10,7 +10,6 @@ import (
 	"path/filepath"
 	"strconv"
 	"strings"
-	"time"
 	"unicode/utf8"
 
 	"github.com/pulseaiclub/xui"
@@ -19,7 +18,6 @@ import (
 	"github.com/pulseaiclub/phi/internal/components/chat"
 	"github.com/pulseaiclub/phi/internal/components/chrome"
 	"github.com/pulseaiclub/phi/internal/components/codeview"
-	"github.com/pulseaiclub/phi/internal/editbuf"
 	"github.com/pulseaiclub/phi/internal/util"
 )
 
@@ -45,26 +43,12 @@ type Code struct {
 	styles codeview.Styles
 	method xui.WidthMethod
 
-	active bool
-	abs    string
-	rel    string
-	buf    *editbuf.Buffer
-	hl     map[int][]components.Span
-	// The disk shape a save must reproduce, captured when the file loaded.
-	crlf    bool
-	finalNL bool
-	modTime time.Time
-
+	active  bool
+	abs     string
+	rel     string
+	lines   []string
+	hl      map[int][]components.Span
 	loadErr string
-
-	// insert is edit mode: runes write text instead of driving the viewer.
-	insert bool
-	// armed holds the action a repeat of the same key commits when the buffer
-	// is dirty (close, reload); the first press only warns.
-	armed armedAction
-	// hlStale marks highlight deferred by the big-file edit budget; only
-	// colors lag, refreshHighlight catches them up (see hlLiveMax).
-	hlStale bool
 
 	line    int // 0-based cursor line
 	col     int // byte offset into lines[line], always on a rune boundary
@@ -108,7 +92,6 @@ func NewCode(theme components.Theme, cwd string, onRef func(chat.Ref), onToast f
 		theme:   theme,
 		styles:  codeview.ThemeStyles(theme),
 		method:  xui.WidthUnicode,
-		buf:     editbuf.New(nil),
 	}
 }
 
@@ -121,7 +104,7 @@ func (p *Code) Active() bool {
 func (p *Code) SetTheme(th components.Theme) {
 	p.theme = th
 	p.styles = codeview.ThemeStyles(th)
-	p.hl = codeview.Highlight(p.abs, p.buf.Lines(), p.styles)
+	p.hl = codeview.Highlight(p.abs, p.lines, p.styles)
 }
 
 // Open shows a file from the top. Relative paths resolve against the pane cwd.
@@ -132,29 +115,22 @@ func (p *Code) Open(path string) {
 // OpenAt shows path with the cursor on line (1-based; 0 leaves it at the top).
 func (p *Code) OpenAt(path string, line int) {
 	p.active = true
+	p.pendingG = false
+	p.selecting = false
+	p.resetPrompts()
+
 	if err := p.load(path, line); err != nil {
-		p.closeState()
-		p.buf = editbuf.New(nil)
+		p.lines = nil
 		p.hl = nil
-		p.hlStale = false
 		p.abs, p.rel = "", ""
 		p.loadErr = loadMessage(p.cwd, err)
 		p.line, p.col, p.scroll, p.xScroll = 0, 0, 0, 0
 	}
 }
 
-// Close hides the overlay. Unsaved edits need a second Esc (handleKey warns
-// first), so a close here is always intended.
+// Close hides the overlay.
 func (p *Code) Close() {
 	p.active = false
-	p.closeState()
-}
-
-// closeState drops everything a reopen must not inherit: the pane outlives a
-// close.
-func (p *Code) closeState() {
-	p.insert = false
-	p.armed = armNone
 	p.pendingG = false
 	p.resetPrompts()
 }
@@ -187,19 +163,7 @@ func (p *Code) Handle(ctx *components.EventContext, ev xui.Event) {
 			p.handleGotoKey(ctx, e)
 			return
 		}
-		if p.insert {
-			p.handleInsertKey(ctx, e)
-			return
-		}
 		p.notify(p.handleKey(ctx, e))
-	case xui.PasteEvent:
-		// Text lands in the buffer only while editing; the viewer has nothing
-		// to paste into, so it swallows the event like any other.
-		if p.insert {
-			p.apply(ctx, p.buf.Paste(p.caret(), e.Text))
-			return
-		}
-		ctx.Consume = true
 	default:
 		ctx.Consume = true
 	}
@@ -261,11 +225,6 @@ func (p *Code) handleGotoKey(ctx *components.EventContext, e xui.KeyEvent) {
 // handleKey runs one key against pane state. It returns a toast to raise, which
 // the caller delivers once the key is done with.
 func (p *Code) handleKey(ctx *components.EventContext, e xui.KeyEvent) string {
-	// The armed action survives exactly one keystroke: repeating its key
-	// commits, anything else disarms.
-	armed := p.armed
-	p.armed = armNone
-
 	if e.Code == xui.KeyEscape && p.selecting {
 		// Cancel the selection first: losing a ten-line pick to a close that was
 		// meant to undo it is worse than one extra Esc.
@@ -275,16 +234,9 @@ func (p *Code) handleKey(ctx *components.EventContext, e xui.KeyEvent) string {
 	}
 	if e.Code == xui.KeyEscape ||
 		(e.Code == xui.KeyRune && (e.Rune == 'q' || e.Rune == 'Q') && !e.Mods.Has(xui.ModCtrl)) {
-		if p.buf.Dirty() && armed != armClose {
-			// One Esc warns; the repeat that armed itself commits. Losing an
-			// afternoon of edits to the close reflex is not a recovering state.
-			p.armed = armClose
-			ctx.ConsumeAndRedraw()
-			return "unsaved edits — press again to discard, ctrl+s saves"
-		}
 		p.active = false
 		p.selecting = false // a reopened pane starts clean
-		p.closeState()
+		p.pendingG = false
 		ctx.ConsumeAndRedraw()
 		return ""
 	}
@@ -316,15 +268,11 @@ func (p *Code) handleKey(ctx *components.EventContext, e xui.KeyEvent) string {
 				p.moveLine(p.page())
 			case 'u', 'U':
 				p.moveLine(-p.page())
-			case 'r', 'R':
-				return p.redoEdit(ctx)
-			case 's', 'S':
-				return p.save()
 			}
 			ctx.ConsumeAndRedraw()
 			return ""
 		}
-		return p.handleRune(ctx, e.Rune, armed)
+		return p.handleRune(ctx, e.Rune)
 	default:
 		ctx.Consume = true
 		return ""
@@ -348,7 +296,7 @@ func (p *Code) handlePending(ctx *components.EventContext, e xui.KeyEvent) bool 
 	return true
 }
 
-func (p *Code) handleRune(ctx *components.EventContext, r rune, armed armedAction) string {
+func (p *Code) handleRune(ctx *components.EventContext, r rune) string {
 	switch r {
 	case 'j':
 		p.moveLine(1)
@@ -358,16 +306,12 @@ func (p *Code) handleRune(ctx *components.EventContext, r rune, armed armedActio
 		p.moveCol(-1)
 	case 'l':
 		p.moveCol(1)
-	case 'w':
-		p.wordForward()
-	case 'b':
-		p.wordBackward()
 	case 'g':
 		p.pendingG = true
 		ctx.ConsumeAndRedraw()
 		return ""
 	case 'G':
-		p.line = max(p.buf.LineCount()-1, 0)
+		p.line = max(len(p.lines)-1, 0)
 	case '0':
 		p.col = 0
 	case '$':
@@ -400,17 +344,6 @@ func (p *Code) handleRune(ctx *components.EventContext, r rune, armed armedActio
 		p.selectParagraph()
 		ctx.ConsumeAndRedraw()
 		return ""
-	case 'u':
-		return p.undoEdit(ctx)
-	case 'i', 'I', 'A':
-		p.enterInsert(p.insertCol(r))
-		ctx.ConsumeAndRedraw()
-		return ""
-	case 'o', 'O':
-		p.openLine(ctx, r == 'o')
-		return ""
-	case 'R':
-		return p.reload(ctx, armed)
 	default:
 		ctx.Consume = true
 		return ""
@@ -430,16 +363,22 @@ func (p *Code) notify(msg string) {
 // load reads path and moves the cursor to line (1-based, 0 = top).
 func (p *Code) load(path string, line int) error {
 	abs := p.resolve(path)
-	ft, err := readFileText(abs)
+	lines, err := readFileLines(abs)
 	if err != nil {
 		return err
 	}
 
-	p.adopt(ft, abs)
+	p.abs = abs
+	p.rel = relPath(p.cwd, abs)
+	p.lines = lines
+	p.lowered = nil // the next search builds its copy from these lines
+	p.hl = codeview.Highlight(abs, lines, p.styles)
+	p.loadErr = ""
+	p.selecting = false
 	if !p.active {
 		return nil
 	}
-	p.line = clampLine(line-1, p.buf.LineCount())
+	p.line = clampLine(line-1, len(lines))
 	// Land the caret on the code, not in the indentation: an open at :line
 	// should show the line, not its leading whitespace.
 	p.col = firstNonBlank(p.lineText())
@@ -449,25 +388,6 @@ func (p *Code) load(path string, line int) error {
 	return nil
 }
 
-// adopt installs a freshly read file and drops everything the old content
-// invalidated: edit mode, prompts, search caches, highlight.
-func (p *Code) adopt(ft fileText, abs string) {
-	p.abs = abs
-	p.rel = relPath(p.cwd, abs)
-	p.buf = editbuf.New(ft.lines)
-	p.crlf, p.finalNL, p.modTime = ft.crlf, ft.finalNL, ft.modTime
-	p.hl = codeview.Highlight(abs, p.buf.Lines(), p.styles)
-	p.hlStale = false
-	p.lowered = nil
-	p.matches = nil
-	p.loadErr = ""
-	p.resetPrompts()
-	p.selecting = false
-	p.insert = false
-	p.pendingG = false
-	p.armed = armNone
-}
-
 func (p *Code) resolve(path string) string {
 	if filepath.IsAbs(path) {
 		return filepath.Clean(path)
@@ -475,61 +395,35 @@ func (p *Code) resolve(path string) string {
 	return filepath.Clean(filepath.Join(p.cwd, path))
 }
 
-// fileText is a loaded file: its lines plus the disk shape a save must
-// reproduce — CRLF endings, a trailing newline, the mtime an external edit
-// would move.
-type fileText struct {
-	lines   []string
-	crlf    bool
-	finalNL bool
-	modTime time.Time
-}
-
-// readFileText reads a text file. Binary files and oversized files are
-// refused rather than half-rendered, and the newline conventions are kept
-// beside the lines so saving writes back what the file had.
-func readFileText(abs string) (fileText, error) {
+// readFileLines reads a text file into display lines. Binary files and
+// oversized files are refused rather than half-rendered.
+func readFileLines(abs string) ([]string, error) {
 	st, err := os.Stat(abs)
 	if err != nil {
-		return fileText{}, err
+		return nil, err
 	}
 	if st.IsDir() {
-		return fileText{}, fmt.Errorf("%s is a directory", abs)
+		return nil, fmt.Errorf("%s is a directory", abs)
 	}
 	if st.Size() > maxFileBytes {
-		return fileText{}, fmt.Errorf(
-			"file is %s; the viewer caps at %s",
-			humanBytes(st.Size()),
-			humanBytes(maxFileBytes),
-		)
+		return nil, fmt.Errorf("file is %s; the viewer caps at %s", humanBytes(st.Size()), humanBytes(maxFileBytes))
 	}
 	raw, err := os.ReadFile(abs)
 	if err != nil {
-		return fileText{}, err
+		return nil, err
 	}
 	head := raw
 	if len(head) > binarySniffSize {
 		head = head[:binarySniffSize]
 	}
 	if bytes.IndexByte(head, 0) >= 0 {
-		return fileText{}, fmt.Errorf("%s looks binary", filepath.Base(abs))
+		return nil, fmt.Errorf("%s looks binary", filepath.Base(abs))
 	}
-	return fileText{
-		lines:   splitLines(raw),
-		crlf:    bytes.Contains(raw, []byte("\r\n")),
-		finalNL: bytes.HasSuffix(raw, []byte("\n")),
-		modTime: st.ModTime(),
-	}, nil
-}
-
-// splitLines cuts a file into display lines: LF-normalized, one trailing
-// empty line dropped. The dropped newline lives in fileText.finalNL.
-func splitLines(raw []byte) []string {
 	lines := strings.Split(util.NormalizeLF(string(raw)), "\n")
 	if n := len(lines); n > 0 && lines[n-1] == "" {
 		lines = lines[:n-1]
 	}
-	return lines
+	return lines, nil
 }
 
 // loadMessage renders a load failure the way the status row wants it: the path
@@ -579,7 +473,10 @@ func humanBytes(n int64) string {
 }
 
 func (p *Code) lineText() string {
-	return p.buf.LineText(p.line)
+	if p.line < 0 || p.line >= len(p.lines) {
+		return ""
+	}
+	return p.lines[p.line]
 }
 
 func (p *Code) moveLine(delta int) {
@@ -612,7 +509,7 @@ func (p *Code) page() int {
 }
 
 func (p *Code) clamp() {
-	p.line = clampLine(p.line, p.buf.LineCount())
+	p.line = clampLine(p.line, len(p.lines))
 	p.col = clampCol(p.lineText(), p.col)
 }
 
@@ -628,7 +525,7 @@ func (p *Code) reveal() {
 	}
 	if p.viewW > 0 {
 		col := displayCol(p.lineText(), p.col, p.method)
-		codeW := max(p.viewW-gutterWidth(p.buf.LineCount()), 1)
+		codeW := max(p.viewW-gutterWidth(len(p.lines)), 1)
 		if col < p.xScroll {
 			p.xScroll = col
 		}
@@ -668,7 +565,7 @@ func (p *Code) jumpTo(c caretPos) {
 // jumpToLine lands on the first non-blank of a line: a goto and a search hit
 // both want the code, not the indentation in front of it.
 func (p *Code) jumpToLine(line int) {
-	p.line = clampLine(line, p.buf.LineCount())
+	p.line = clampLine(line, len(p.lines))
 	p.col = firstNonBlank(p.lineText())
 	p.clamp()
 	p.reveal()
@@ -737,7 +634,7 @@ func (p *Code) selectionLines() (lo, hi int) {
 	if lo > hi {
 		lo, hi = hi, lo
 	}
-	return clampLine(lo, p.buf.LineCount()), clampLine(hi, p.buf.LineCount())
+	return clampLine(lo, len(p.lines)), clampLine(hi, len(p.lines))
 }
 
 // addRef hands the selected lines (or the caret line alone) to the chat input
@@ -752,17 +649,16 @@ func (p *Code) addRef() string {
 	return fmt.Sprintf("added %s to chat", ref.Label())
 }
 
-// selectedRef cuts the current selection out of the open file. The text is the
-// live buffer content, so the model reads what the user sees — edits included.
+// selectedRef cuts the current selection out of the open file.
 func (p *Code) selectedRef() (chat.Ref, bool) {
-	if p.abs == "" || p.loadErr != "" {
+	if p.abs == "" || len(p.lines) == 0 {
 		return chat.Ref{}, false
 	}
 	lo, hi := p.line, p.line
 	if p.selecting {
 		lo, hi = p.selectionLines()
 	}
-	text := strings.Join(p.buf.Lines()[lo:hi+1], "\n")
+	text := strings.Join(p.lines[lo:hi+1], "\n")
 	return chat.Ref{
 		Path:  p.rel,
 		Start: lo + 1,
@@ -792,9 +688,9 @@ func (p *Code) snapshot(ctx components.DrawContext) codeview.Model {
 		Styles:     p.styles,
 		Title:      "code" + chrome.Sep + p.title(),
 		Status:     p.status(),
-		Hint:       p.hint(),
+		Hint:       hintLine,
 		Path:       p.abs,
-		Lines:      p.buf.Lines(),
+		Lines:      p.lines,
 		Highlight:  p.hl,
 		CursorLine: p.line,
 		CursorCol:  displayCol(p.lineText(), p.col, ctx.Method),
@@ -828,35 +724,13 @@ func (p *Code) status() string {
 		lo, hi := p.selectionLines()
 		return selectionStatus(hi - lo + 1)
 	}
-	chips := append(p.statusChips(), p.matchLabel())
+	loc, label := p.location(), p.matchLabel()
+	if loc == "" || label == "" {
+		return loc
+	}
 	// The query outlives the prompt — n and N repeat it — so the counter rides
 	// beside the location instead of replacing it.
-	return joinStatus(append([]string{p.location()}, chips...)...)
-}
-
-// statusChips ride after the location: the mode while the caret writes, and
-// the unsaved marker.
-func (p *Code) statusChips() []string {
-	var chips []string
-	if p.insert {
-		chips = append(chips, "edit")
-	}
-	if p.buf.Dirty() {
-		chips = append(chips, "*")
-	}
-	return chips
-}
-
-// joinStatus glues the non-empty parts with the product separator, so callers
-// can pass optional chips without pre-checking each one.
-func joinStatus(parts ...string) string {
-	kept := make([]string, 0, len(parts))
-	for _, s := range parts {
-		if s != "" {
-			kept = append(kept, s)
-		}
-	}
-	return strings.Join(kept, chrome.Sep)
+	return loc + chrome.Sep + label
 }
 
 // selectionStatus is the status row while v is active.
@@ -880,44 +754,31 @@ func (p *Code) location() string {
 	if p.abs == "" {
 		return ""
 	}
-	return fmt.Sprintf("%s:%d:%d%s%d lines", p.rel, p.line+1, p.col+1, chrome.Sep, p.buf.LineCount())
+	return fmt.Sprintf("%s:%d:%d%s%d lines", p.rel, p.line+1, p.col+1, chrome.Sep, len(p.lines))
 }
 
 func (p *Code) emptyText() string {
-	switch {
-	case p.loadErr != "":
+	if p.loadErr != "" {
 		return p.loadErr
-	case p.abs == "":
+	}
+	if p.abs == "" {
 		return "usage: /code <path>"
+	}
+	if len(p.lines) == 0 {
+		return "empty file"
 	}
 	return ""
 }
 
-// hint is advertised at the bottom of the pane; edit mode advertises its own.
-func (p *Code) hint() string {
-	if p.insert {
-		return insertHintLine
-	}
-	return hintLine
-}
-
+// hintLine is advertised at the bottom of the pane.
 var hintLine = strings.Join([]string{
 	"esc close",
-	"i edit",
 	"j/k move",
 	"/ find",
 	": line",
 	"v select",
 	"p para",
 	"a add",
-}, chrome.Sep)
-
-var insertHintLine = strings.Join([]string{
-	"esc view",
-	"ctrl+s save",
-	"ctrl+z undo",
-	"ctrl+r redo",
-	"tab indent",
 }, chrome.Sep)
 
 // updateSearch rebuilds the match list for the query typed so far and lands the
@@ -949,9 +810,8 @@ func (p *Code) ensureLowered() {
 	if p.lowered != nil {
 		return
 	}
-	lines := p.buf.Lines()
-	p.lowered = make([]string, len(lines))
-	for i, line := range lines {
+	p.lowered = make([]string, len(p.lines))
+	for i, line := range p.lines {
 		p.lowered[i] = strings.ToLower(line)
 	}
 }
@@ -993,7 +853,7 @@ func (p *Code) gotoPrompt() string {
 	if p.gotoBuf == "" {
 		return ":"
 	}
-	return fmt.Sprintf(":%s%s%d lines", p.gotoBuf, chrome.Sep, p.buf.LineCount())
+	return fmt.Sprintf(":%s%s%d lines", p.gotoBuf, chrome.Sep, len(p.lines))
 }
 
 // matchLabel is the caret's place among the matches: "2/5" while it sits on
@@ -1064,6 +924,9 @@ func (p *Code) matchBefore(line int) int {
 // because the selection has one moving end and a paragraph cannot be selected
 // without the caret riding it.
 func (p *Code) selectParagraph() {
+	if len(p.lines) == 0 {
+		return
+	}
 	lo, hi := p.paragraph()
 	if p.selecting && p.selAnchor == lo && p.line == hi {
 		p.selecting = false // p again drops the paragraph it just selected
@@ -1077,10 +940,10 @@ func (p *Code) selectParagraph() {
 // paragraph is the run of non-blank lines the caret sits in.
 func (p *Code) paragraph() (lo, hi int) {
 	lo, hi = p.line, p.line
-	for lo > 0 && strings.TrimSpace(p.buf.LineText(lo-1)) != "" {
+	for lo > 0 && strings.TrimSpace(p.lines[lo-1]) != "" {
 		lo--
 	}
-	for hi < p.buf.LineCount()-1 && strings.TrimSpace(p.buf.LineText(hi+1)) != "" {
+	for hi < len(p.lines)-1 && strings.TrimSpace(p.lines[hi+1]) != "" {
 		hi++
 	}
 	return lo, hi
