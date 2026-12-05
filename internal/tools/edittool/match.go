@@ -251,6 +251,20 @@ func compilePattern(pat sloppy.Pattern, number int) (*compiledPattern, error) {
 	return c, nil
 }
 
+// singleLinePattern reports whether every literal of the pattern sits on one
+// line. Such a pattern must match within one line: the whitespace-free
+// matching space folds "|" + "\n" + "|" into "||", so a FIND typed with one
+// pipe too many would otherwise anchor on the previous line's last character
+// and swallow the line break between the two lines.
+func singleLinePattern(c *compiledPattern) bool {
+	for _, tok := range c.tokens {
+		if tok.kind == tokLiteral && strings.Contains(tok.text, "\n") {
+			return false
+		}
+	}
+	return true
+}
+
 // selectionTokenIndices maps every selection to the literal token the parser
 // emitted for its old text.
 func selectionTokenIndices(pat sloppy.Pattern) ([]int, error) {
@@ -414,8 +428,11 @@ func differsByOnePunctuationInsertion(left, right string) bool {
 
 // fuzzyOccurrences finds near matches of pattern in matching-space text: the
 // same operator run, at most a few character edits away. Short patterns only
-// match exactly, and oversized content is never fuzzed.
-func fuzzyOccurrences(content, pattern string, allowPunctuation bool) []occurrence {
+// match exactly, and oversized content is never fuzzed. ok, when set, vetoes
+// a window by its byte range before it can shadow a later one —
+// collectCandidates uses it to keep a single-line literal from anchoring
+// across a line break.
+func fuzzyOccurrences(content, pattern string, allowPunctuation bool, ok func(start, end int) bool) []occurrence {
 	if content == "" || len(content) > fuzzyMaxContent {
 		return nil
 	}
@@ -441,6 +458,9 @@ func fuzzyOccurrences(content, pattern string, allowPunctuation bool) []occurren
 		found := false
 		for length := len(patternRunes) - limit; length <= len(patternRunes)+limit; length++ {
 			if length <= 0 || start+length > len(contentRunes) {
+				continue
+			}
+			if ok != nil && !ok(contentAt[start], contentAt[start+length]) {
 				continue
 			}
 			text := content[contentAt[start]:contentAt[start+length]]

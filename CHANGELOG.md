@@ -54,6 +54,11 @@ This project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.htm
 
 ### Fixed
 
+- `edit`: a single-line `*** SM:FIND` no longer anchors across a line break. The
+  whitespace-insensitive match reads `|` + newline + `|` as `||`, so a FIND
+  quoted with one pipe too many landed on the previous line's last character
+  and merged two lines. Such a FIND now stays on its own line or fails closed;
+  multi-line FINDs are unchanged.
 - Extension dialogs and the error dialog now close an open `/diff` or `/code` viewer, so the dialog is visible and answers keys. Pasting into an extension input dialog fills that field (masked for password prompts) instead of the chat draft; other dialogs ignore pasted text.
 - Extension choice lists no longer skip an option on terminals that report key releases.
 - Extension reload keeps the running extension available when a transport factory returns no replacement.
