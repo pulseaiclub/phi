@@ -281,49 +281,59 @@ func TestEditDescriptionStaysLean(t *testing.T) {
 	assert.Less(t, len(editDescription), 4096)
 }
 
-// A single-line FIND must anchor within one line. The matching space drops
-// whitespace, so "|" + "\n" + "|" reads as "||": a FIND typed with one pipe
-// too many used to anchor on the previous line's last character, eat the
-// line break, and merge the two rows (session a4c757a2).
-func TestEditSingleLineFindNeverMergesLines(t *testing.T) {
-	const content = "| `internal/components/codeview/` | Full-screen source-file viewer pane |\n" +
-		"| `internal/components/diffview/` | Diff row painter (Zed-style wash / rail / word blocks) |\n" +
-		"| `internal/components/layout/` | Composable widgets |\n"
-	const payload = "*** SM:EDIT doc.md\n*** SM:FIND\n" +
-		"|| `internal/components/diffview/` | Diff row painter (Zed-style wash / rail / word blocks) |\n" +
-		"*** SM:PUT\n|| `internal/components/diffview/` | Diff row painter (wash / rail / word blocks) |\n"
-	sections, err := sloppy.Parse(payload)
-	require.NoError(t, err)
-	result, err := Apply(content, sections[0], false)
-	require.NoError(t, err)
-
-	lines := strings.Split(result.Content, "\n")
-	require.Len(t, lines, 4, "three rows and the trailing newline")
-	assert.Equal(t, "| `internal/components/codeview/` | Full-screen source-file viewer pane |", lines[0])
-	// The PUT is the author's text and lands verbatim — on its own line.
-	assert.Equal(t, "|| `internal/components/diffview/` | Diff row painter (wash / rail / word blocks) |", lines[1])
-	assert.Equal(t, "| `internal/components/layout/` | Composable widgets |", lines[2])
-}
-
-// When the only way a single-line FIND "matches" is across a line break, the
-// edit fails closed instead of joining the lines.
-func TestEditSingleLineFindFailsClosedAcrossLines(t *testing.T) {
-	content := "x = 1\ny = 2\n"
-	payload := "*** SM:EDIT a.go\n*** SM:FIND\nx = 1y = 2\n*** SM:PUT\nx = 1\n"
-	sections, err := sloppy.Parse(payload)
-	require.NoError(t, err)
-	_, err = Apply(content, sections[0], false)
-	require.Error(t, err)
-	assert.Contains(t, err.Error(), "did not match")
-}
-
-// A FIND that carries the line break itself still spans lines.
-func TestEditMultiLineFindSpansLines(t *testing.T) {
-	content := "a := 1\nb := 2\nc := 3\n"
-	payload := "*** SM:EDIT a.go\n*** SM:FIND\na := 1\nb := 2\n*** SM:PUT\na := 10\nb := 20\n"
-	sections, err := sloppy.Parse(payload)
-	require.NoError(t, err)
-	result, err := Apply(content, sections[0], false)
-	require.NoError(t, err)
-	assert.Equal(t, "a := 10\nb := 20\nc := 3\n", result.Content)
+// FIND anchors line by line: the matching space drops whitespace, so
+// "|" + "\n" + "|" reads as "||" — a FIND typed with one pipe too many used to
+// anchor on the previous line's last character, eat the line break, and merge
+// the two rows (session a4c757a2). Only a FIND that carries the line break
+// itself may span lines; anything else matching across one fails closed.
+func TestEditFindAnchorsPerLine(t *testing.T) {
+	tests := []struct {
+		name    string
+		content string
+		payload string
+		want    string // applied result on success
+		wantErr string // non-empty: apply must fail containing this
+	}{
+		{
+			name: "single-line FIND never merges lines",
+			content: "| `internal/components/codeview/` | Full-screen source-file viewer pane |\n" +
+				"| `internal/components/diffview/` | Diff row painter (Zed-style wash / rail / word blocks) |\n" +
+				"| `internal/components/layout/` | Composable widgets |\n",
+			payload: "*** SM:EDIT doc.md\n*** SM:FIND\n" +
+				"|| `internal/components/diffview/` | Diff row painter (Zed-style wash / rail / word blocks) |\n" +
+				"*** SM:PUT\n|| `internal/components/diffview/` | Diff row painter (wash / rail / word blocks) |\n",
+			// The PUT is the author's text and lands verbatim — on its own line.
+			want: "| `internal/components/codeview/` | Full-screen source-file viewer pane |\n" +
+				"|| `internal/components/diffview/` | Diff row painter (wash / rail / word blocks) |\n" +
+				"| `internal/components/layout/` | Composable widgets |\n",
+		},
+		{
+			// When the only way a single-line FIND "matches" is across a line
+			// break, the edit fails closed instead of joining the lines.
+			name:    "single-line FIND fails closed across lines",
+			content: "x = 1\ny = 2\n",
+			payload: "*** SM:EDIT a.go\n*** SM:FIND\nx = 1y = 2\n*** SM:PUT\nx = 1\n",
+			wantErr: "did not match",
+		},
+		{
+			name:    "multi-line FIND spans lines",
+			content: "a := 1\nb := 2\nc := 3\n",
+			payload: "*** SM:EDIT a.go\n*** SM:FIND\na := 1\nb := 2\n*** SM:PUT\na := 10\nb := 20\n",
+			want:    "a := 10\nb := 20\nc := 3\n",
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			sections, err := sloppy.Parse(tt.payload)
+			require.NoError(t, err)
+			result, err := Apply(tt.content, sections[0], false)
+			if tt.wantErr != "" {
+				require.Error(t, err)
+				assert.Contains(t, err.Error(), tt.wantErr)
+				return
+			}
+			require.NoError(t, err)
+			assert.Equal(t, tt.want, result.Content)
+		})
+	}
 }
