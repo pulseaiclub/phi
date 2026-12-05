@@ -249,7 +249,7 @@ func (b *Buffer) insertAt(c Loc, text string) Loc {
 
 // removeAt cuts [start, end) as one undoable event and returns the caret.
 func (b *Buffer) removeAt(c, start, end Loc) Loc {
-	start, end = b.order(b.clamp(start), b.clamp(end))
+	start, end = order(b.clamp(start), b.clamp(end))
 	if start == end {
 		return c
 	}
@@ -284,7 +284,7 @@ func (b *Buffer) insert(loc Loc, text string) Loc {
 
 // remove cuts [start, end) without touching the stacks and returns the text.
 func (b *Buffer) remove(start, end Loc) string {
-	start, end = b.order(b.clamp(start), b.clamp(end))
+	start, end = order(b.clamp(start), b.clamp(end))
 	if start == end {
 		return ""
 	}
@@ -323,7 +323,7 @@ func (b *Buffer) clamp(l Loc) Loc {
 }
 
 // order sorts two Locs so start never sits after end.
-func (b *Buffer) order(a, c Loc) (Loc, Loc) {
+func order(a, c Loc) (Loc, Loc) {
 	if a.Line > c.Line || (a.Line == c.Line && a.Col > c.Col) {
 		return c, a
 	}

@@ -36,7 +36,7 @@ func lines(b *Buffer) []string { return b.Lines() }
 func TestNewNormalizesEmptyToBlankLine(t *testing.T) {
 	b := New(nil)
 	assert.Equal(t, []string{""}, lines(b), "the caret needs a row to sit on")
-	assert.Equal(t, "", b.Text())
+	assert.Empty(t, b.Text())
 }
 
 func TestTypeInsertsRunesAndAdvancesCaret(t *testing.T) {
@@ -182,7 +182,7 @@ func TestSanitizeForms(t *testing.T) {
 	assert.Equal(t, "a\nb", Sanitize("a\rb"))
 	assert.Equal(t, "a    b", Sanitize("a\tb"))
 	assert.Equal(t, "ab", Sanitize("a\x00b\x1b"))
-	assert.Equal(t, "", Sanitize(""))
+	assert.Empty(t, Sanitize(""))
 }
 
 func TestUndoRestoresTextAndCaret(t *testing.T) {
