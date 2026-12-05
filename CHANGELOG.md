@@ -30,6 +30,12 @@ This project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.htm
 
 ### Added
 
+- `internal/lsp`: a lean Language Server Protocol client. Language servers
+  (gopls, rust-analyzer, pyright, typescript-language-server, clangd, …) are
+  discovered on `$PATH` plus common install dirs and spawn lazily per file
+  type. The client negotiates position encoding and sync mode, keeps server
+  documents in step after phi writes files, and answers definition,
+  references, hover, and document-symbol queries plus published diagnostics.
 - Config: `theme` key in `~/.phi/config.yaml` selects the built-in theme the TUI
   starts in (`dark`, the default, `darcula`, `pink`, `terminal`; aliases and any
   case accepted, unknown names refused at load). `phi config` exposes it under

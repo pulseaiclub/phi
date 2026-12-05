@@ -31,6 +31,7 @@
 | `internal/components/transcript/` | Scrollable, virtualized message list |
 | `internal/components/tree/` | Box-drawing prefixes for nested TUI rows |
 | `internal/core/`         | Provider-neutral domain types (`Message`, `ToolCall`, `Usage`, `StreamEvent`, `ModelConfig`) |
+| `internal/lsp/`          | Lean LSP client: lazy per-language servers, document sync, definition/references/hover/symbols queries, published diagnostics |
 | `internal/llm/`          | Client interfaces (`ChatClient`, `Compactor`), provider adapters (openai, anthropic, gemini), HTTP helpers |
 | `internal/llm/anthropic/` | Anthropic (Claude) Messages API client |
 | `internal/llm/client/` | LLM facade selecting OpenAI-compatible, Anthropic, or Gemini by model config |
