@@ -1,6 +1,8 @@
 package diffview
 
 import (
+	"strconv"
+
 	"github.com/pulseaiclub/xui"
 
 	"github.com/pulseaiclub/phi/internal/components"
@@ -8,51 +10,82 @@ import (
 	"github.com/pulseaiclub/phi/internal/util/diffreview"
 )
 
-// Styles is the review pane's color set: one style per row class the painter
-// distinguishes. ThemeStyles derives it from the active theme, so a diff can be
-// retuned in code — a calmer delete red, a tinted add row — without
-// redefining the shared Success/Destructive roles every other widget reads.
+// Styles is the diff color set, after the grammar Zed's diff view established:
+// a dim tinted wash over every changed row that reaches across the gutter, and
+// a brighter block behind the words that changed inside a replacement line.
+// Foreground color alone left the +/- column as the only signal; the wash
+// makes a hunk visible from across the screen.
 //
-// A Model carries one, so a caller can pass its own value.
+// Washes are the theme's Success / Destructive RGB scaled toward black — a
+// terminal has no alpha, so the pastel is darkened instead. A palette theme
+// (Terminal) cannot be dimmed without knowing the terminal background: it
+// gets no wash and reverse video for inline marks.
 type Styles struct {
 	Body         xui.Style // context rows and every class left unnamed below
-	Add          xui.Style
-	Delete       xui.Style
-	AddGutter    xui.Style
-	DeleteGutter xui.Style
-	GutterText   xui.Style
-	Hunk         xui.Style
-	File         xui.Style
+	Add          xui.Style // added row text
+	Delete       xui.Style // deleted row text
+	AddWash      xui.Color // dim tint behind added rows; zero = none
+	DeleteWash   xui.Color // dim tint behind deleted rows; zero = none
+	AddMark      xui.Color // block behind the changed words of an added row
+	DeleteMark   xui.Color // block behind the changed words of a deleted row
+	GutterText   xui.Style // context line numbers
+	Hunk         xui.Style // the "@@ -a,b +c,d" ranges
+	HunkContext  xui.Style // the function name after the second @@
+	File         xui.Style // file path
+	FileStatus   xui.Style // the M / R letter on a file row
 	CommitHeader xui.Style
 	Meta         xui.Style
 	Syntax       syntax.Styles
 }
 
-// ThemeStyles derives the review pane's styles from th. Diff rows drop the bold
-// the Success/Destructive roles carry in the transcript: a whole bold file is
-// harder to read than the change itself, so bold is left to the gutter.
+// Strengths of one hue on a dark background. Zed layers the same color with
+// alpha (row 0.16, words 0.35 added / 0.8 deleted): deleted words get the
+// stronger block because the text is gone and the block has to say where.
+const (
+	washScale       = 0.30
+	addMarkScale    = 0.48
+	deleteMarkScale = 0.56
+)
+
+// ThemeStyles derives the review pane's styles from th. Diff rows drop the
+// bold the Success/Destructive roles carry in the transcript: a whole bold
+// file is harder to read than the change itself.
 func ThemeStyles(th components.Theme) Styles {
 	add := th.Success
 	add.Bold = false
 	del := th.Destructive
 	del.Bold = false
-	addGutter := th.Success
-	addGutter.Bold = true
-	delGutter := th.Destructive
-	delGutter.Bold = true
 	return Styles{
 		Body:         th.Foreground,
 		Add:          add,
 		Delete:       del,
-		AddGutter:    addGutter,
-		DeleteGutter: delGutter,
+		AddWash:      shade(th.Success.Fg, washScale),
+		DeleteWash:   shade(th.Destructive.Fg, washScale),
+		AddMark:      shade(th.Success.Fg, addMarkScale),
+		DeleteMark:   shade(th.Destructive.Fg, deleteMarkScale),
 		GutterText:   th.Muted,
-		Hunk:         th.ToolName,
+		Hunk:         th.Muted,
+		HunkContext:  th.ToolName,
 		File:         th.TitleOrForeground(),
+		FileStatus:   th.ToolName,
 		CommitHeader: th.IdentityOrSuccess(),
 		Meta:         th.Muted,
 		Syntax:       syntax.ThemeStyles(th),
 	}
+}
+
+// shade scales an RGB color toward black by f. Palette and default colors
+// return the zero Color: the terminal background is unknown, so no wash can
+// be guaranteed to read.
+func shade(c xui.Color, f float64) xui.Color {
+	if c.Kind != xui.ColorRGB {
+		return xui.Color{}
+	}
+	return xui.RGBColor(
+		uint8(float64(c.R)*f), //nolint:gosec // G115: a scaled channel stays within 0..255
+		uint8(float64(c.G)*f), //nolint:gosec // G115
+		uint8(float64(c.B)*f), //nolint:gosec // G115
+	)
 }
 
 // IsZero reports whether no style is set, so Paint can derive the defaults from
@@ -62,17 +95,17 @@ func (s Styles) IsZero() bool {
 	return s == zero
 }
 
-// Row is the style of a row's text and background.
+// Row is the style of a row's text.
 func (s Styles) Row(kind diffreview.RowKind) xui.Style {
 	switch kind {
 	case diffreview.RowAdd:
 		return s.Add
 	case diffreview.RowDelete:
 		return s.Delete
-	case diffreview.RowHunk:
-		return s.Hunk
 	case diffreview.RowFile:
 		return s.File
+	case diffreview.RowHunk:
+		return s.Hunk
 	case diffreview.RowCommitHeader:
 		return s.CommitHeader
 	case diffreview.RowCommitMeta, diffreview.RowCommitTrailer, diffreview.RowMeta, diffreview.RowNoNewline:
@@ -82,24 +115,79 @@ func (s Styles) Row(kind diffreview.RowKind) xui.Style {
 	}
 }
 
-// Gutter is the style of the row's line-number column.
-func (s Styles) Gutter(kind diffreview.RowKind) xui.Style {
+// RowBg is the wash behind a row: the change tint on added / deleted rows,
+// the zero Color everywhere else.
+func (s Styles) RowBg(kind diffreview.RowKind) xui.Color {
 	switch kind {
 	case diffreview.RowAdd:
-		return s.AddGutter
+		return s.AddWash
 	case diffreview.RowDelete:
-		return s.DeleteGutter
+		return s.DeleteWash
 	default:
-		return s.GutterText
+		return xui.Color{}
 	}
 }
 
-// InlineMark is the style that marks a changed run inside a row: the row's own
-// color, reversed and bold, so the run reads as a highlight rather than a
-// second row.
-func (s Styles) InlineMark(kind diffreview.RowKind) xui.Style {
-	st := s.Row(kind)
-	st.Reverse = true
-	st.Bold = true
+// Gutter is the line-number column's style. Changed rows take the row's own
+// color so the numbers join the hunk; context rows stay quiet. bg is the wash
+// under the whole row, so the gutter never breaks it.
+func (s Styles) Gutter(kind diffreview.RowKind, bg xui.Color) xui.Style {
+	st := s.GutterText
+	switch kind {
+	case diffreview.RowAdd:
+		st = s.Add
+	case diffreview.RowDelete:
+		st = s.Delete
+	}
+	st.Bg = bg
 	return st
+}
+
+// Status is the style of a file's status letter: added and deleted files take
+// the row colors, everything else the cool accent.
+func (s Styles) Status(status diffreview.FileStatus) xui.Style {
+	switch status {
+	case diffreview.FileAdded:
+		return s.Add
+	case diffreview.FileDeleted:
+		return s.Delete
+	default:
+		return s.FileStatus
+	}
+}
+
+// InlineMark is the style painted behind a changed run inside a row. With a
+// truecolor theme it is the brighter block; on palette colors it falls back to
+// reverse video, which needs no knowledge of the background.
+func (s Styles) InlineMark(kind diffreview.RowKind) xui.Style {
+	var mark xui.Style
+	switch kind {
+	case diffreview.RowAdd:
+		mark.Bg = s.AddMark
+	case diffreview.RowDelete:
+		mark.Bg = s.DeleteMark
+	}
+	if mark.Bg.Kind == 0 {
+		mark = s.Row(kind)
+		mark.Reverse = true
+		mark.Bold = true
+	}
+	return mark
+}
+
+// StatSpans is "+N -M" in the add and delete colors — the totals a reviewer
+// scans a file list by. A zero side is omitted: a new file shows only "+N",
+// and a file without line changes shows nothing at all.
+func StatSpans(stat diffreview.Stat, s Styles) []components.Span {
+	var spans []components.Span
+	if stat.Adds > 0 {
+		spans = append(spans, components.Span{Text: "+" + strconv.Itoa(stat.Adds), Style: s.Add})
+	}
+	if stat.Deletes > 0 {
+		if len(spans) > 0 {
+			spans = append(spans, components.Span{Text: " "})
+		}
+		spans = append(spans, components.Span{Text: "-" + strconv.Itoa(stat.Deletes), Style: s.Delete})
+	}
+	return spans
 }

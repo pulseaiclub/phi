@@ -21,6 +21,7 @@ func (a *applier) locate(op *sloppy.Operation, pat *compiledPattern, number int)
 	if overflow {
 		return nil, a.tooBroadError(number)
 	}
+	raw = a.withinPatternLines(pat, raw)
 
 	if len(raw) == 0 && pat.fallback != nil {
 		hits := exactOccurrences(nt.text, pat.fallback.norm)
@@ -29,7 +30,9 @@ func (a *applier) locate(op *sloppy.Operation, pat *compiledPattern, number int)
 			for _, hit := range hits {
 				candidates = append(candidates, fallbackCandidate(nt, pat, hit))
 			}
-			return candidates, nil
+			if candidates = a.withinPatternLines(pat, candidates); len(candidates) > 0 {
+				return candidates, nil
+			}
 		}
 	}
 
@@ -40,6 +43,7 @@ func (a *applier) locate(op *sloppy.Operation, pat *compiledPattern, number int)
 		if overflow {
 			return nil, a.tooBroadError(number)
 		}
+		result = a.withinPatternLines(pat, result)
 	}
 	if len(result) == 0 {
 		var overflow bool
@@ -47,10 +51,14 @@ func (a *applier) locate(op *sloppy.Operation, pat *compiledPattern, number int)
 		if overflow {
 			return nil, a.tooBroadError(number)
 		}
+		result = a.withinPatternLines(pat, result)
 		if len(result) == 0 && !op.All {
 			punctuation, punctuationOverflow := collectCandidates(a.content, nt, pat, modeFuzzy, true)
-			if !punctuationOverflow && len(punctuation) == 1 {
-				result = punctuation
+			if !punctuationOverflow {
+				punctuation = a.withinPatternLines(pat, punctuation)
+				if len(punctuation) == 1 {
+					result = punctuation
+				}
 			}
 		}
 	}
@@ -69,6 +77,27 @@ func (a *applier) locate(op *sloppy.Operation, pat *compiledPattern, number int)
 		return result[:1], nil
 	}
 	return nil, a.ambiguityError(op, pat, number, result)
+}
+
+// withinPatternLines drops candidates whose match crosses a line break the
+// pattern does not carry itself — a single-line FIND that anchored on the
+// previous line's last character. The ladder then moves on to the next mode,
+// which finds the line the author meant, or fails closed.
+func (a *applier) withinPatternLines(pat *compiledPattern, candidates []candidate) []candidate {
+	if !singleLinePattern(pat) {
+		return candidates
+	}
+	kept := make([]candidate, 0, len(candidates))
+	for _, c := range candidates {
+		if c.matchStart < 0 || c.matchEnd > len(a.content) || c.matchStart > c.matchEnd {
+			kept = append(kept, c)
+			continue
+		}
+		if !strings.Contains(a.content[c.matchStart:c.matchEnd], "\n") {
+			kept = append(kept, c)
+		}
+	}
+	return kept
 }
 
 // fallbackCandidate builds an anchor from the literal fallback: the pattern

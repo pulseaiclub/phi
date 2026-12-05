@@ -3,6 +3,7 @@ package transcript_test
 import (
 	"testing"
 
+	"github.com/pulseaiclub/xui"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
@@ -262,4 +263,59 @@ func TestMapperToolExpandedFromRun(t *testing.T) {
 	require.True(t, ok)
 	assert.True(t, tb.Expanded)
 	assert.Equal(t, "# steps\n1. a", tb.Output)
+}
+
+// An edit row is a plain tool row like any other: the raw patch stays in the
+// output (a diff is for /diff to view), and a run that changes in place
+// (streaming, then done) patches the same block.
+func TestMapperEditToolRendersPlainRow(t *testing.T) {
+	m := transcript.NewMapper(components.DefaultTheme(), nil, nil)
+	patch := "x.go\n--- a/x.go\n+++ b/x.go\n@@ -1 +1 @@\n-a\n+b\n"
+	snap := session.Snapshot{
+		Messages: []session.Message{{
+			ID: "a1", Role: session.RoleAssistant, State: session.StateComplete,
+			Content: []session.ContentBlock{{Type: session.BlockToolUse, ID: "t1", Name: "edit"}},
+		}},
+		Tools: map[string]session.ToolRun{
+			"t1": {
+				ToolUseID: "t1", Name: "edit", Status: session.ToolInProgress,
+				Detail: "x.go", Output: patch,
+			},
+		},
+	}
+	entries, ids, _ := m.Sync(nil, nil, snap)
+	require.Len(t, entries, 1)
+	tb, ok := entries[0].(*block.ToolBlock)
+	require.True(t, ok, "expected *block.ToolBlock, got %T", entries[0])
+	assert.Equal(t, patch, tb.Output)
+	assert.True(t, tb.Expanded, "an in-progress row with output stays open")
+
+	// A finished run still patches the same block in place.
+	snap.Tools["t1"] = session.ToolRun{
+		ToolUseID: "t1", Name: "edit", Status: session.ToolDone, Detail: "x.go", Output: patch,
+	}
+	entries, _, dirty := m.Sync(entries, ids, snap)
+	require.Len(t, entries, 1)
+	tb, ok = entries[0].(*block.ToolBlock)
+	require.True(t, ok)
+	assert.Equal(t, status.ToolDone, tb.Status)
+	assert.Equal(t, []int{0}, dirty, "the status changed the row")
+
+	// A completed edit on a reloaded session starts collapsed — no diff block
+	// opens itself anymore.
+	entries, ids, _ = transcript.NewMapper(components.DefaultTheme(), nil, nil).Sync(nil, nil, snap)
+	require.Len(t, entries, 1)
+	tb, ok = entries[0].(*block.ToolBlock)
+	require.True(t, ok)
+	assert.False(t, tb.Expanded, "a done edit row starts collapsed")
+
+	// The user's expansion outlives later patches of the same run.
+	tb.Handle(&components.EventContext{}, xui.KeyEvent{Code: xui.KeyEnter, Press: true})
+	snap.Tools["t1"] = session.ToolRun{
+		ToolUseID: "t1", Name: "edit", Status: session.ToolDone, Detail: "x.go, y.go", Output: patch,
+	}
+	entries, _, _ = m.Sync(entries, ids, snap)
+	tb = entries[0].(*block.ToolBlock)
+	assert.True(t, tb.Expanded, "a user toggle outlives the patch")
+	assert.Equal(t, "x.go, y.go", tb.Detail)
 }

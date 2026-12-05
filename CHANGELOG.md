@@ -13,6 +13,15 @@ This project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.htm
 ### Changed
 
 - Sub-agent labels now use the theme's bold identity color for better readability.
+- `/diff` paints diffs with a tinted wash instead of a green/red foreground:
+  added and deleted rows sit on a dim tinted wash that spans the gutter, and
+  changed words inside a replacement line get a brighter block rather than
+  reverse video (palette themes keep foreground-only rows and reverse-video
+  marks). File headers show the git status letter with right-aligned `+N -M`
+  totals; hunk headers mute the ranges and highlight the function context.
+  Bare `--- a/x` / `+++ b/x` sections (diff(1), `git diff --no-index`, the
+  edit tool) now parse, naming the file after the path the producer wrote
+  ahead of it.
 - The skill catalog and `/skill` selections now give the agent `skills://` URLs
   instead of filesystem paths. Skill reads keep the URL in the TUI tool row
   and show the backing path in the `@file` header for shell commands.
@@ -39,6 +48,11 @@ This project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.htm
 
 ### Fixed
 
+- `edit`: a single-line `*** SM:FIND` no longer anchors across a line break. The
+  whitespace-insensitive match reads `|` + newline + `|` as `||`, so a FIND
+  quoted with one pipe too many landed on the previous line's last character
+  and merged two lines. Such a FIND now stays on its own line or fails closed;
+  multi-line FINDs are unchanged.
 - Extension dialogs and the error dialog now close an open `/diff` or `/code` viewer, so the dialog is visible and answers keys. Pasting into an extension input dialog fills that field (masked for password prompts) instead of the chat draft; other dialogs ignore pasted text.
 - Extension choice lists no longer skip an option on terminals that report key releases.
 - Extension reload keeps the running extension available when a transport factory returns no replacement.

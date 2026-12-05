@@ -53,8 +53,9 @@ func collectCandidates(
 			occ = exactOccurrences(content, tok.text)
 		case modeNormalized:
 			occ = exactOccurrences(nt.text, tok.norm)
+			occ = occurrencesOnOneLine(occ, content, nt, tok.text)
 		case modeFuzzy:
-			occ = fuzzyOccurrences(nt.text, tok.norm, allowPunctuation)
+			occ = fuzzyOccurrences(nt.text, tok.norm, allowPunctuation, windowOnOneLine(content, nt, tok.text))
 		}
 		if len(occ) == 0 {
 			return nil, false
@@ -66,6 +67,38 @@ func collectCandidates(
 	}
 	s.visit(0)
 	return s.finish(), s.overflow
+}
+
+// windowOnOneLine is the fuzzy window filter for one literal: nil when the
+// literal spans lines itself, otherwise a predicate rejecting windows whose
+// source text crosses a line break. The whitespace-free matching space folds
+// "|" + "\n" + "|" into "||", so a literal typed with one pipe too many would
+// otherwise anchor on the previous line's last character and swallow the line
+// break between the two lines — and, being the earliest window, shadow the
+// line the author meant.
+func windowOnOneLine(content string, nt normText, literal string) func(start, end int) bool {
+	if strings.Contains(literal, "\n") {
+		return nil
+	}
+	return func(start, end int) bool {
+		s, e := nt.sourceStart(start, len(content)), nt.sourceEnd(end, len(content))
+		return s <= e && !strings.Contains(content[s:e], "\n")
+	}
+}
+
+// occurrencesOnOneLine applies the same rule to exact normalized occurrences.
+func occurrencesOnOneLine(occ []occurrence, content string, nt normText, literal string) []occurrence {
+	if strings.Contains(literal, "\n") {
+		return occ
+	}
+	kept := make([]occurrence, 0, len(occ))
+	for _, o := range occ {
+		s, e := nt.sourceStart(o.start, len(content)), nt.sourceEnd(o.end, len(content))
+		if s <= e && !strings.Contains(content[s:e], "\n") {
+			kept = append(kept, o)
+		}
+	}
+	return kept
 }
 
 // sourceStart maps an offset in the searched text to the source byte where the

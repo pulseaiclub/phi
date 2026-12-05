@@ -130,7 +130,7 @@ func paintVis(s *components.Surface, y, w int, model Model, v Vis, method xui.Wi
 	case VisNote:
 		st := th.Warning
 		if v.Active {
-			st = withSel(st, th)
+			st.Bg = th.SelectionBg.Bg
 		}
 		fillRow(s, y, w, st)
 		s.Print(2, y, components.TruncateToWidth("▸ "+v.Note, w-3, method), st, method)
@@ -200,7 +200,7 @@ func paintSideCell(
 	}
 	row := model.Rows[doc]
 	gutter := diffreview.SideGutter(model.Rows, row, left)
-	paintCoded(s, y, x, width, model, row, doc, gutter, active, method)
+	paintCoded(s, x, y, width, model, row, doc, gutter, active, method)
 }
 
 func paintDocRow(
@@ -212,29 +212,12 @@ func paintDocRow(
 	active bool,
 	method xui.WidthMethod,
 ) {
-	switch row.Kind {
-	case diffreview.RowFile, diffreview.RowHunk, diffreview.RowCommitHeader, diffreview.RowCommitMeta,
-		diffreview.RowCommitMessage, diffreview.RowCommitTrailer, diffreview.RowPreamble,
-		diffreview.RowDiffStat, diffreview.RowDiffStatSummary, diffreview.RowMeta, diffreview.RowBlank,
-		diffreview.RowNoNewline:
-		st := model.Styles.Row(row.Kind)
-		if active {
-			st = withSel(st, model.Theme)
-		}
-		fillRow(s, y, w, st)
-		text := row.Text
-		if row.Kind == diffreview.RowFile {
-			text = "▎ " + text
-		}
-		s.Print(0, y, components.TruncateToWidth(text, w, method), st, method)
-	default:
-		paintCoded(s, y, 0, w, model, row, doc, row.Gutter, active, method)
-	}
+	paintCoded(s, 0, y, w, model, row, doc, row.Gutter, active, method)
 }
 
 func paintCoded(
 	s *components.Surface,
-	y, x, width int,
+	x, y, width int,
 	model Model,
 	row diffreview.Row,
 	doc int,
@@ -242,39 +225,142 @@ func paintCoded(
 	active bool,
 	method xui.WidthMethod,
 ) {
-	th := model.Theme
-	base := model.Styles.Row(row.Kind)
-	if active {
-		base = withSel(base, th)
-		fillRange(s, x, y, width, th.SelectionBg)
+	PaintRow(s, x, y, width, RowPaint{
+		Row:         row,
+		Gutter:      gutter,
+		Styles:      model.Styles,
+		Highlighted: model.Highlighted[doc],
+		Active:      active,
+		SelectionBg: model.Theme.SelectionBg.Bg,
+		XScroll:     model.XScroll,
+	}, method)
+}
+
+// RowPaint is everything PaintRow needs for one document row.
+type RowPaint struct {
+	Row    diffreview.Row
+	Gutter string // the unified or side-by-side gutter; unused on header rows
+	Styles Styles
+
+	Highlighted []components.Span // syntax spans of the code; nil = the row color
+	Active      bool              // selection wash under the row instead of its change tint
+	SelectionBg xui.Color
+	XScroll     int
+}
+
+// PaintRow paints one document row across [x, x+width) of s: the gutter and
+// the highlighted code — or the file / hunk header forms. The
+// wash runs to the rect's right edge, so a caller insets the rect and the
+// row reads as one bar.
+func PaintRow(s *components.Surface, x, y, width int, p RowPaint, method xui.WidthMethod) {
+	if width <= 0 {
+		return
 	}
-	gw := xui.StringWidth(gutter, method)
-	s.Print(x, y, gutter, model.Styles.Gutter(row.Kind), method)
-	codeW := width - gw
+	row, st := p.Row, p.Styles
+	bg := st.RowBg(row.Kind)
+	if p.Active {
+		bg = p.SelectionBg
+	}
+	if bg.Kind != 0 {
+		fillRange(s, x, y, width, xui.Style{Bg: bg})
+	}
+	switch row.Kind {
+	case diffreview.RowFile:
+		paintFileRow(s, x, y, width, row, st, bg, method)
+	case diffreview.RowHunk:
+		paintSpans(s, x, y, width, []components.Span{
+			{Text: row.Prefix, Style: onBg(st.Hunk, bg)},
+			{Text: row.Code, Style: onBg(st.HunkContext, bg)},
+		}, method)
+	case diffreview.RowContext, diffreview.RowAdd, diffreview.RowDelete:
+		paintCodeRow(s, x, y, width, p, bg, method)
+	default:
+		st := onBg(st.Row(row.Kind), bg)
+		s.Print(x, y, components.TruncateToWidth(row.Text, width, method), st, method)
+	}
+}
+
+// paintCodeRow lays the gutter and the code of one hunk body row.
+func paintCodeRow(s *components.Surface, x, y, width int, p RowPaint, bg xui.Color, method xui.WidthMethod) {
+	row, st := p.Row, p.Styles
+	gutterX := x
+	gw := xui.StringWidth(p.Gutter, method)
+
+	s.Print(gutterX, y, p.Gutter, st.Gutter(row.Kind, bg), method)
+	codeW := width - (gutterX - x) - gw
 	if codeW < 1 {
 		return
 	}
-	spans := model.Highlighted[doc]
+	spans := p.Highlighted
 	if len(spans) == 0 {
-		spans = []components.Span{{Text: row.Code, Style: base}}
+		spans = []components.Span{{Text: row.Code, Style: onBg(st.Row(row.Kind), bg)}}
 	} else {
-		spans = append([]components.Span(nil), spans...)
-		if active {
-			for i := range spans {
-				spans[i].Style.Bg = th.SelectionBg.Bg
-			}
-		}
+		spans = withBg(spans, bg)
 	}
-	spans = applyInline(spans, row.Code, row.InlineSpans, model.Styles.InlineMark(row.Kind))
-	if model.XScroll > 0 {
-		spans = skipCols(spans, model.XScroll, method)
+	spans = applyInline(spans, row.Code, row.InlineSpans, st.InlineMark(row.Kind))
+	if p.XScroll > 0 {
+		spans = skipCols(spans, p.XScroll, method)
 	}
-	components.PaintSpans(s, x+gw, y, clipSpans(spans, codeW, method), method)
+	paintSpans(s, gutterX+gw, y, codeW, spans, method)
 }
 
-func withSel(st xui.Style, th components.Theme) xui.Style {
-	st.Bg = th.SelectionBg.Bg
+// paintFileRow is the file header: status letter, path, and the line totals
+// right-aligned so a file list reads as a table.
+func paintFileRow(
+	s *components.Surface,
+	x, y, width int,
+	row diffreview.Row,
+	st Styles,
+	bg xui.Color,
+	method xui.WidthMethod,
+) {
+	head := []components.Span{
+		{Text: row.FileStatus.String() + "  ", Style: onBg(st.Status(row.FileStatus), bg)},
+
+		{Text: row.Text, Style: onBg(st.File, bg)},
+	}
+	totals := withBg(StatSpans(row.Stat, st), bg)
+	totalsW := spansWidth(totals, method)
+	if totalsW > 0 && width-totalsW-2 >= 8 {
+		paintSpans(s, x, y, width-totalsW-2, head, method)
+		paintSpans(s, x+width-totalsW-1, y, totalsW+1, totals, method)
+		return
+	}
+	paintSpans(s, x, y, width, head, method)
+}
+
+func paintSpans(s *components.Surface, x, y, width int, spans []components.Span, method xui.WidthMethod) {
+	components.PaintSpans(s, x, y, clipSpans(spans, width, method), method)
+}
+
+func spansWidth(spans []components.Span, method xui.WidthMethod) int {
+	w := 0
+	for _, sp := range spans {
+		w += xui.StringWidth(sp.Text, method)
+	}
+	return w
+}
+
+// onBg puts a style on the row wash. A zero bg leaves the style alone, so
+// palette themes keep the terminal's own background.
+func onBg(st xui.Style, bg xui.Color) xui.Style {
+	if bg.Kind != 0 {
+		st.Bg = bg
+	}
 	return st
+}
+
+// withBg copies spans onto the row wash. The copy matters: highlighted spans
+// are cached across frames and must not be mutated by one row's cursor.
+func withBg(spans []components.Span, bg xui.Color) []components.Span {
+	if bg.Kind == 0 {
+		return spans
+	}
+	out := append([]components.Span(nil), spans...)
+	for i := range out {
+		out[i].Style.Bg = bg
+	}
+	return out
 }
 
 func fillRow(s *components.Surface, y, w int, st xui.Style) {

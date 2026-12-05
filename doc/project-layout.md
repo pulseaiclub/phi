@@ -14,7 +14,7 @@
 | `internal/components/chat/` | Chat composer widget |
 | `internal/components/chrome/` | TUI visual grammar (glyphs, hints, borders, decision-row chrome) |
 | `internal/components/codeview/` | Full-screen source-file viewer pane |
-| `internal/components/diffview/` | Unified and side-by-side diff review row renderer |
+| `internal/components/diffview/` | Diff row painter (wash / rail / word blocks) shared by the `/diff` pane and the transcript's edit rows |
 | `internal/components/layout/` | Composable widgets for arranging and decorating UI |
 | `internal/components/listpicker/` | Centered, opaque, filterable list overlay |
 | `internal/components/listrows/` | Maps domain rows (sessions, git branches, changed files) for the shared list picker |

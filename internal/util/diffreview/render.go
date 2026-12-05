@@ -24,11 +24,12 @@ type Row struct {
 	Marker      string
 	Code        string
 	Prefix      string
-	Stat        Stat
+	Stat        Stat       // RowFile: adds/deletes across the file; RowDiffStat*: parsed --stat line
+	FileStatus  FileStatus // RowFile only
 	InlineSpans []InlineSpan
 }
 
-// Stat is a git --stat row.
+// Stat is a git --stat row, or the per-file totals on a RowFile.
 type Stat struct {
 	Path    string
 	Bar     string
@@ -36,6 +37,31 @@ type Stat struct {
 	Deletes int
 	Files   int
 	Changed int
+}
+
+// FileStatus is the one-letter change class of a file in the diff, the way
+// git status abbreviates it.
+type FileStatus int
+
+const (
+	FileModified FileStatus = iota
+	FileAdded
+	FileDeleted
+	FileRenamed
+)
+
+// String is the status letter.
+func (s FileStatus) String() string {
+	switch s {
+	case FileAdded:
+		return "A"
+	case FileDeleted:
+		return "D"
+	case FileRenamed:
+		return "R"
+	default:
+		return "M"
+	}
 }
 
 // InlineSpan marks a changed token range inside Code (byte offsets).
@@ -126,7 +152,13 @@ func (d Document) RowsWithOptions(options RenderOptions) []Row {
 			if fileIndex > 0 && len(file.Preamble) == 0 {
 				rows = append(rows, Row{Kind: RowBlank})
 			}
-			rows = append(rows, Row{Kind: RowFile, Text: name, FileName: syntaxName})
+			rows = append(rows, Row{
+				Kind:       RowFile,
+				Text:       name,
+				FileName:   syntaxName,
+				FileStatus: fileStatus(file),
+				Stat:       fileStat(file),
+			})
 		}
 
 		if options.ShowFileMetadata {
@@ -150,6 +182,42 @@ func (d Document) RowsWithOptions(options RenderOptions) []Row {
 	}
 
 	return rows
+}
+
+// fileStatus classifies a file by its two sides. Header hints ("new file
+// mode", "rename from") agree with this, so the names alone suffice — and the
+// edit tool writes names without those headers. The a/ b/ prefixes come off
+// first: every git file would otherwise read as a rename.
+func fileStatus(file File) FileStatus {
+	oldName, newName := displayFileName(file.OldName), displayFileName(file.NewName)
+	switch {
+	case oldName == "" && newName == "":
+		return FileModified // no ---/+++ lines: a binary or metadata-only section
+	case oldName == "" || oldName == "/dev/null":
+		return FileAdded
+	case newName == "" || newName == "/dev/null":
+		return FileDeleted
+	case oldName != newName:
+		return FileRenamed
+	default:
+		return FileModified
+	}
+}
+
+// fileStat counts added and deleted lines across the file's hunks.
+func fileStat(file File) Stat {
+	var stat Stat
+	for _, hunk := range file.Hunks {
+		for _, line := range hunk.Lines {
+			switch line.Kind {
+			case Add:
+				stat.Adds++
+			case Delete:
+				stat.Deletes++
+			}
+		}
+	}
+	return stat
 }
 
 func fileMetadata(file File, fallback Metadata) Metadata {
