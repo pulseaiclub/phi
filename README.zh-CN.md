@@ -398,7 +398,7 @@ phi run -p "fix the failing test in internal/tools"
 ```markdown
 ---
 name: My Skill
- description: What this skill does
+description: What this skill does
 license: MIT
 compatibility: claude, openai
 disable-model-invocation: false
