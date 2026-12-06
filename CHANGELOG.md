@@ -10,13 +10,14 @@ This project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.htm
 
 ### Added
 
-- tui: `/draw [path]` opens a Mermaid diagram (`*.mmd`, `*.mermaid`, `*.flow`)
+- tui: `/code` renders Mermaid diagrams (`*.mmd`, `*.mermaid`, `*.flow`)
   full-screen as Unicode art, fitted to the terminal and painted with the
   theme's colors, via
-  [termaidgo](https://github.com/pulseaiclub/termaidgo). With no path it lists
-  the workspace's diagram files in the picker. `s` shows the Mermaid source,
-  `c` copies it, `h`/`l` pan a drawing wider than the terminal; a file that
-  cannot be read or drawn opens on its reason.
+  [termaidgo](https://github.com/pulseaiclub/termaidgo). `s` shows the Mermaid
+  source, `c` copies it, `h`/`l` pan a drawing wider than the terminal; a file
+  that cannot be read or drawn opens on its reason. There is no separate
+  `/draw` command: `/code <path>` picks the viewer by extension, and the
+  `/code` picker opens a picked diagram the same way.
 - Config: `theme` key in `~/.phi/config.yaml` selects the built-in theme the TUI
   starts in (`dark`, the default, `darcula`, `pink`, `terminal`; aliases and any
   case accepted, unknown names refused at load). `phi config` exposes it under

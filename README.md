@@ -255,7 +255,7 @@ syntax highlighting. Structural markers (`#`, `` ` ``, `*`) are stripped.
 The editor supports:
 
 - `@` — fuzzy file mention picker (type `@` and start typing a path)
-- `/` — slash command picker (`/sessions`, `/branch`, `/skill`, `/new`, `/fork`, `/compact`, `/diff`, `/code`, `/draw`)
+- `/` — slash command picker (`/sessions`, `/branch`, `/skill`, `/new`, `/fork`, `/compact`, `/diff`, `/code`)
 - `?` — shortcut help picker (lists `/`, `!`, `!!`, `@`, and key bindings; `Esc` closes)
 - `!command` — run a shell command locally and stream its output into the
   transcript (see [Commands](#commands))
@@ -312,19 +312,15 @@ caret, then `a` to hand the selection to the chat input as a `path:12-18`
 reference the model reads. The pane reads files itself and refuses sensitive
 paths (`~/.ssh`, `.env`, …), binaries, and files over 8 MiB with a toast.
 
+Mermaid sources (`*.mmd`, `*.mermaid`, `*.flow`) draw instead of showing text:
+the pane renders them full-screen as Unicode art fitted to the terminal and
+painted with the theme's colors. `s` swaps the drawing for its Mermaid source,
+`c` copies the source, `h`/`l` pan a drawing wider than the terminal. A file
+that cannot be read or drawn opens on its reason instead of closing.
+
 `Esc` closes, or cancels a search back to where `/` was pressed. The status row
 shows the path, caret and line count while reading, the selection size while `v`
 is active, and the match counter (`2/5`) while a search is live.
-
-## Diagram viewer
-
-`/draw [path]` opens a Mermaid file as Unicode art, full-screen: fitted to the
-terminal with the theme's colors, boxes and arrows instead of syntax. With no
-path it lists the workspace's `*.mmd` / `*.mermaid` / `*.flow` files in the
-shared picker (`@file` completion works in the composer too). Inside the pane:
-`s` swaps the drawing for its Mermaid source, `c` copies the source, `j`/`k`
-scroll, `h`/`l` pan a drawing wider than the terminal, `q` / `Esc` close.
-A file that cannot be read or drawn opens on its reason instead of closing.
 
 ## Branch switching
 
@@ -360,7 +356,7 @@ cherry-pick, revert, or bisect.
 | `/fork`            | Copy this session at its current point into a new one (TUI) |
 | `/compact`         | Compact this session's context now instead of waiting for the threshold (TUI) |
 | `/diff`            | Full-screen git review — see [Diff review](#diff-review) |
-| `/code`            | Full-screen source viewer — see [Code viewer](#code-viewer) |
+| `/code`            | Full-screen source and Mermaid viewer — see [Code viewer](#code-viewer) |
 | `!command`         | Run a shell command locally, stream output into the transcript; `Esc` cancels it |
 | `!!command`        | Same as `!command`, and also adds the output to the model context |
 
