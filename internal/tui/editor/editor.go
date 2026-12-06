@@ -144,7 +144,7 @@ func NewEditor(
 		e.addPendingRef,
 		e.publishToast,
 	)
-	e.diagram = pane.NewDiagram(e.theme, cwd, e.copyToClipboard, e.publishToast)
+	e.diagram = pane.NewDiagram(e.theme, cwd, e.copyToClipboard, e.publishCopyToast)
 
 	e.submitter = submit.NewSubmitter(
 		e.ctrl,
@@ -592,6 +592,16 @@ func (e *Editor) publishSubmit(text string) {
 // toast renders on the UI goroutine.
 func (e *Editor) publishToast(msg string) {
 	e.Publish(controller.ToastMsg{Message: msg, Kind: toast.ToastSuccess, Duration: 2 * time.Second})
+}
+
+// publishCopyToast adapts the diagram pane's copy outcome to the shell toast:
+// a failed clipboard write must not wear success styling.
+func (e *Editor) publishCopyToast(msg string, ok bool) {
+	kind := toast.ToastSuccess
+	if !ok {
+		kind = toast.ToastError
+	}
+	e.Publish(controller.ToastMsg{Message: msg, Kind: kind, Duration: 2 * time.Second})
 }
 
 // copyToClipboard adapts xui's error-returning copy to the panes' bool

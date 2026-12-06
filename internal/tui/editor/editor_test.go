@@ -1420,7 +1420,8 @@ func TestCodeOpensDiagramPane(t *testing.T) {
 	// The @ form of the composer's file completion arrives stripped.
 	e.OpenCode([]string{"@docs/arch.mmd"})
 	assert.True(t, e.diagram.Active())
-	assert.Contains(t, components.SurfaceText(frame(t, e)), "docs/arch.mmd", "the @ prefix does not reach the path")
+	assert.Contains(t, components.SurfaceText(frame(t, e)), "┌",
+		"the @ path draws, not just opens on an error naming the same file")
 
 	// The :line suffix is a code-viewer idiom; a diagram ignores it but must
 	// still recognize the file.

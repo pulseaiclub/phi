@@ -20,7 +20,7 @@ type Diagram struct {
 	theme   components.Theme
 	method  xui.WidthMethod
 	cwd     string
-	onToast func(string)
+	onToast func(msg string, ok bool) // ok mirrors whether the action succeeded
 	onCopy  func(text string) bool
 
 	active bool
@@ -45,7 +45,11 @@ type Diagram struct {
 
 	// art is re-made only when what it depends on changes: the renderer
 	// runs on the UI goroutine, on every frame while the pane is visible.
-	art      []string
+	// artDone caches failed renders too, so an undrawable source costs one
+	// Paint per change, not one per frame.
+	art      []components.RichLine     // the drawing, styled
+	artHL    map[int][]components.Span // art by row, for codeview.Highlight
+	artDone  bool
 	artW     int
 	artTheme components.Theme
 }
@@ -57,9 +61,15 @@ const (
 	viewSource
 )
 
-// NewDiagram builds an inactive pane over cwd. onCopy copies text and
-// reports success; onToast reports the outcome of an action. Either may be nil.
-func NewDiagram(theme components.Theme, cwd string, onCopy func(string) bool, onToast func(string)) *Diagram {
+// NewDiagram builds an inactive pane over cwd. onCopy copies text and reports
+// success; onToast reports the outcome of an action, ok saying whether it
+// succeeded so the shell can style the toast. Either may be nil.
+func NewDiagram(
+	theme components.Theme,
+	cwd string,
+	onCopy func(string) bool,
+	onToast func(msg string, ok bool),
+) *Diagram {
 	return &Diagram{
 		theme:   theme,
 		method:  xui.WidthUnicode,
@@ -114,7 +124,7 @@ func (p *Diagram) resetView() {
 	p.view = viewArt
 	p.problem = ""
 	p.pendingG = false
-	p.art = nil
+	p.art, p.artHL, p.artDone = nil, nil, false
 	p.scroll, p.xScroll = 0, 0
 }
 
@@ -140,6 +150,11 @@ func (p *Diagram) Handle(ctx *components.EventContext, ev xui.Event) {
 	ctrl := e.Mods.Has(xui.ModCtrl)
 	if e.Code == xui.KeyEscape || (e.Code == xui.KeyRune && !ctrl && (e.Rune == 'q' || e.Rune == 'Q')) {
 		p.Close()
+		ctx.ConsumeAndRedraw()
+		return
+	}
+	if p.handlePending(e) {
+		p.clamp()
 		ctx.ConsumeAndRedraw()
 		return
 	}
@@ -185,11 +200,7 @@ func (p *Diagram) handleRune(r rune) bool {
 	case 'l':
 		p.panBy(2)
 	case 'g':
-		if p.pendingG {
-			p.pendingG = false
-			p.scroll = 0
-			break
-		}
+		// A waiting gg was resolved in Handle; this g opens a new wait.
 		p.pendingG = true
 	case 'G':
 		p.scroll = p.maxScroll()
@@ -204,6 +215,20 @@ func (p *Diagram) handleRune(r rune) bool {
 	default:
 		return false
 	}
+	return true
+}
+
+// handlePending resolves a waiting gg the way the code viewer does: a second
+// g completes it, any other key cancels the wait and is then handled normally.
+func (p *Diagram) handlePending(e xui.KeyEvent) bool {
+	if !p.pendingG {
+		return false
+	}
+	p.pendingG = false
+	if e.Code != xui.KeyRune || e.Mods.Has(xui.ModCtrl) || e.Rune != 'g' {
+		return false
+	}
+	p.scroll = 0
 	return true
 }
 
@@ -253,12 +278,14 @@ func (p *Diagram) copySource() {
 	if p.onCopy == nil || strings.TrimSpace(p.source) == "" {
 		return
 	}
-	msg := "copied source"
-	if !p.onCopy(p.source) {
-		msg = "copy failed"
+	if p.onToast == nil {
+		p.onCopy(p.source)
+		return
 	}
-	if p.onToast != nil {
-		p.onToast(msg)
+	if p.onCopy(p.source) {
+		p.onToast("copied source", true)
+	} else {
+		p.onToast("copy failed", false)
 	}
 }
 
@@ -267,17 +294,22 @@ func (p *Diagram) Draw(ctx components.DrawContext) components.Surface {
 	p.method = ctx.Method
 	p.viewW = ctx.Max.Width
 	p.viewH = max(ctx.Max.Height-2, 1)
-	if p.art == nil || p.artW != p.codeW() || p.artTheme != p.theme {
+	if !p.artDone || p.artW != p.codeW() || p.artTheme != p.theme {
 		p.rebuildArt()
 		p.layout()
 	}
 	p.clamp()
+	hl := p.artHL
+	if p.view != viewArt {
+		hl = nil // the source reads in the row style, not the drawing's colors
+	}
 	return codeview.Paint(ctx, codeview.Model{
 		Theme:      p.theme,
 		Title:      "draw" + chrome.Sep + p.title,
 		Status:     p.status(),
 		Hint:       diagramHint,
 		Lines:      p.lines,
+		Highlight:  hl,
 		CursorLine: -1,
 		NoGutter:   true,
 		Scroll:     p.scroll,
@@ -305,7 +337,8 @@ func (p *Diagram) emptyText() string {
 // row: closing on the user with no explanation would read as a lost click.
 func (p *Diagram) rebuildArt() {
 	p.artW, p.artTheme = p.codeW(), p.theme
-	p.art, p.problem = nil, ""
+	p.art, p.artHL, p.problem = nil, nil, ""
+	p.artDone = true
 	src := strings.TrimSpace(p.source)
 	if src == "" {
 		p.view = viewSource
@@ -324,22 +357,28 @@ func (p *Diagram) rebuildArt() {
 			lines = natural
 		}
 	}
-	p.art = make([]string, len(lines))
+	p.art = lines
+	// codeview copies spans before touching them, so the rows can be shared
+	// with the drawing they came from.
+	p.artHL = make(map[int][]components.Span, len(lines))
 	for i, line := range lines {
-		var b strings.Builder
-		for _, sp := range line {
-			b.WriteString(sp.Text)
-		}
-		p.art[i] = b.String()
+		p.artHL[i] = line
 	}
 }
 
 // layout puts the current view's lines on screen.
 func (p *Diagram) layout() {
 	if p.view == viewArt && p.art != nil {
-		p.lines = p.art
+		p.lines = make([]string, len(p.art))
+		for i, line := range p.art {
+			p.lines[i] = spansText(line)
+		}
 	} else {
-		p.lines = strings.Split(strings.TrimRight(p.source, "\n"), "\n")
+		// No source: emptyText speaks instead of a blank body row.
+		p.lines = nil
+		if p.source != "" {
+			p.lines = strings.Split(strings.TrimRight(p.source, "\n"), "\n")
+		}
 		if p.problem != "" {
 			// The reason sits above the source it explains, where it has
 			// room; the status row is too short for a sentence.
@@ -350,6 +389,16 @@ func (p *Diagram) layout() {
 	for _, line := range p.lines {
 		p.maxW = max(p.maxW, xui.StringWidth(line, p.method))
 	}
+}
+
+// spansText joins a RichLine's text: a drawing's on-screen lines are plain
+// text, with the color carried by Highlight.
+func spansText(line components.RichLine) string {
+	var b strings.Builder
+	for _, sp := range line {
+		b.WriteString(sp.Text)
+	}
+	return b.String()
 }
 
 func (p *Diagram) status() string {

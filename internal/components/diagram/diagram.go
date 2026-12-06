@@ -23,7 +23,9 @@ var Supported = []string{
 
 // Paint draws src within width columns. It keeps the styled drawing when the
 // default spacing already fits and otherwise falls back to the plain
-// width-fitted drawing; either way every line fits width. ok is false when
+// width-fitted drawing. The renderer cannot draw below 8 columns, so smaller
+// requests are treated as 8 and may come back wider than asked; a caller
+// narrower than that must pan or cut. ok is false when
 // src names no drawable diagram, which is how a bad file reaches the viewer
 // as a problem instead of as an empty block. clipped is true when even the
 // fitted drawing was wider than width and its right edge was cut off.

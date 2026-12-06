@@ -45,11 +45,13 @@ func diagramCode(p *Diagram, code xui.KeyCode) {
 func TestDiagramPaneDrawsArtThenSource(t *testing.T) {
 	var copied []string
 	var toasts []string
+	var toastOK []bool
+	var failCopy bool
 	p := NewDiagram(
 		components.DefaultTheme(),
 		t.TempDir(),
-		func(s string) bool { copied = append(copied, s); return true },
-		func(msg string) { toasts = append(toasts, msg) },
+		func(s string) bool { copied = append(copied, s); return !failCopy },
+		func(msg string, ok bool) { toasts = append(toasts, msg); toastOK = append(toastOK, ok) },
 	)
 	require.False(t, p.Active())
 	p.Open("wiring", diagramFlow)
@@ -79,7 +81,16 @@ func TestDiagramPaneDrawsArtThenSource(t *testing.T) {
 
 	diagramKey(p, 'c')
 	require.Equal(t, []string{diagramFlow}, copied)
-	assert.Contains(t, toasts, "copied source")
+	require.Len(t, toastOK, 1)
+	assert.Equal(t, "copied source", toasts[0])
+	assert.True(t, toastOK[0], "a successful copy toasts in the success tone")
+
+	// A failed clipboard write must say so, in the failure tone.
+	failCopy = true
+	diagramKey(p, 'c')
+	require.Len(t, toastOK, 2)
+	assert.Equal(t, "copy failed", toasts[1])
+	assert.False(t, toastOK[1])
 
 	diagramCode(p, xui.KeyEscape)
 	assert.False(t, p.Active())
@@ -121,6 +132,16 @@ func TestDiagramPaneScrollAndPan(t *testing.T) {
 	diagramKey(p, 'g')
 	diagramKey(p, 'g')
 	assert.Equal(t, 0, p.scroll, "gg returns to the top")
+	// An interrupted gg is cancelled by the key in between, like gg in the
+	// code viewer: g, j, g must scroll, not jump.
+	p.scroll = 4
+	diagramKey(p, 'g')
+	diagramKey(p, 'j')
+	diagramKey(p, 'g')
+	assert.Equal(t, 5, p.scroll, "the j scrolled; the second g opened a new wait")
+	diagramKey(p, 'g')
+	diagramKey(p, 'g')
+	assert.Equal(t, 0, p.scroll, "a fresh gg completes")
 	diagramCode(p, xui.KeyPageDown)
 	assert.Equal(t, p.viewH, p.scroll)
 	p.Handle(&components.EventContext{}, xui.KeyEvent{Press: true, Code: xui.KeyRune, Rune: 'u', Mods: xui.ModCtrl})
@@ -169,10 +190,9 @@ func TestDiagramPaneOpenFile(t *testing.T) {
 	body := []byte("flowchart TD\n  A[Agent] --> B[Executor]\n")
 	require.NoError(t, os.WriteFile(arch, body, 0o600))
 	var copied []string
-	var toasts []string
 	p := NewDiagram(components.DefaultTheme(), cwd,
 		func(s string) bool { copied = append(copied, s); return true },
-		func(msg string) { toasts = append(toasts, msg) },
+		func(string, bool) {},
 	)
 
 	p.OpenFile("docs/arch.mmd")
@@ -218,4 +238,23 @@ func TestDiagramPaneRefitsOnResize(t *testing.T) {
 	p.SetTheme(components.PinkTheme())
 	drawDiagram(p, 50, 20)
 	assert.NotSame(t, &art[0], &p.art[0], "a theme change re-draws")
+	// The palette must survive rebuildArt and codeview: at a width where the
+	// styled drawing fits, the arrowheads paint in the theme's identity hue,
+	// not the row style under a new chrome.
+	assert.Contains(t, bodyFgs(drawDiagram(p, 120, 20)), components.PinkTheme().Identity.Fg,
+		"the drawing's own colors reach the surface")
+}
+
+// bodyFgs lists the foreground hues of the body rows, between the title and
+// the status row.
+func bodyFgs(surf components.Surface) []xui.Color {
+	var fgs []xui.Color
+	for y := 1; y < surf.Size.Height-1; y++ {
+		for _, cell := range surf.Buffer[y*surf.Size.Width : (y+1)*surf.Size.Width] {
+			if cell.Char != "" && cell.Char != " " {
+				fgs = append(fgs, cell.Style.Fg)
+			}
+		}
+	}
+	return fgs
 }
