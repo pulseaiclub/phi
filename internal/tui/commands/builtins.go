@@ -31,8 +31,6 @@ type BuiltinComposer interface {
 type HostUI interface {
 	OpenDiff(args []string)
 	OpenCode(args []string)
-	// OpenDiagram shows a Mermaid file (or the diagram picker on no args).
-	OpenDiagram(args []string)
 	ResetActivity()
 	SetExtensionStatus(status string)
 	StreamActive() bool
@@ -91,7 +89,6 @@ func NewBuiltinRegistry(
 	}
 	diff := &DiffCommands{ui: ui}
 	code := &CodeCommands{ui: ui}
-	draw := &DrawCommands{ui: ui}
 
 	sessions.Register(r)
 	branches.Register(r)
@@ -100,7 +97,6 @@ func NewBuiltinRegistry(
 	skills.Register(r)
 	diff.Register(r)
 	code.Register(r)
-	draw.Register(r)
 
 	return &Builtin{Registry: r, Sessions: sessions, Branches: branches, Skills: skills, Ext: ext}
 }

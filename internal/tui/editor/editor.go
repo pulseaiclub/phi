@@ -577,48 +577,6 @@ func (e *Editor) FocusEditor() { e.App.RequestFocus(e) }
 // CloseFullScreen drops a full-screen viewer when a modal dialog arrives: the
 // dialog replaces the composer slot, so a pane left open would keep drawing and
 // eating keys the dialog needs (ShellHooks).
-// OpenDiagram shows a Mermaid file full-screen, or the diagram picker when
-// no path is given. Relative paths resolve against the pane cwd, and an
-// unreadable file opens the pane on its reason, like the code viewer.
-func (e *Editor) OpenDiagram(args []string) {
-	path := strings.TrimSpace(strings.Join(args, " "))
-	if strings.HasPrefix(path, "@") {
-		path = "./" + path[1:]
-	}
-	e.diff.Close()
-	e.code.Close()
-	if path == "" {
-		e.diagram.Close()
-		e.showDiagramFiles()
-		return
-	}
-	e.diagram.OpenFile(path)
-}
-
-func (e *Editor) showDiagramFiles() {
-	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
-	defer cancel()
-	paths, truncated, err := filesearch.DiagramFiles(ctx, e.cwd, 500)
-	if err != nil {
-		e.toast.Show("List diagrams: "+err.Error(), toast.ToastError, 4*time.Second)
-		e.composer.FocusChat()
-		return
-	}
-	cfg := listrows.DiagramConfig()
-	if truncated {
-		cfg.Title = "Diagrams (first 500; use /draw path for others)"
-	}
-	e.composer.ShowList(listrows.FileItems(paths), cfg, func(item listpicker.Item) {
-		// Picker IDs are literal paths.
-		e.diagram.OpenFile(item.ID)
-		e.composer.SetListFocusReturn(e)
-		e.captureOverlayFocus()
-	}, nil)
-}
-
-// CloseFullScreen drops a full-screen viewer when a modal dialog arrives: the
-// dialog replaces the composer slot, so a pane left open would keep drawing and
-// eating keys the dialog needs (ShellHooks).
 func (e *Editor) CloseFullScreen() {
 	e.diff.Close()
 	e.code.Close()

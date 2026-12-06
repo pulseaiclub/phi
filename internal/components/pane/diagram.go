@@ -293,7 +293,7 @@ func (p *Diagram) emptyText() string {
 	case p.loadErr != "":
 		return p.loadErr
 	case p.path == "" && p.source == "":
-		return "usage: /draw <path>"
+		return "usage: /code <path>"
 	case len(p.lines) == 0:
 		return "empty file"
 	}

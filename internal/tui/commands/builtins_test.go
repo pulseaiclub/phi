@@ -111,10 +111,6 @@ func (h *stubHost) OpenCode(args []string) {
 	h.open("code", args)
 }
 
-func (h *stubHost) OpenDiagram(args []string) {
-	h.open("diagram", args)
-}
-
 func (h *stubHost) open(kind string, args []string) {
 	h.route = append(h.route, kind)
 	h.opened = append(h.opened, args)

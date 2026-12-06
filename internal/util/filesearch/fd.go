@@ -48,14 +48,6 @@ func ResetResolveFDForTest() {
 // deadline. Callers show a hint rather than a child-process error.
 var ErrTimeout = errors.New("file search timed out")
 
-// Search runs fd under cwd and returns relative paths (slash-separated), at
-// most limit. truncated reports that fd found at least limit matches and more
-// probably exist, so the caller can say the list is partial.
-// An empty query lists files without a name filter.
-func Search(ctx context.Context, cwd, query string, limit int) (paths []string, truncated bool, err error) {
-	return search(ctx, cwd, query, nil, limit)
-}
-
 // diagramExts are the Mermaid source extensions the diagram viewer renders.
 var diagramExts = []string{"mmd", "mermaid", "flow"}
 
@@ -66,17 +58,17 @@ func IsDiagram(path string) bool {
 	return slices.Contains(diagramExts, ext)
 }
 
-// DiagramFiles lists the workspace's diagram sources. fd's ignore rules apply
-// as everywhere else, so generated trees and vendored copies stay out of the
-// picker.
-func DiagramFiles(ctx context.Context, cwd string, limit int) (paths []string, truncated bool, err error) {
-	return search(ctx, cwd, "", diagramExts, limit)
+// Search runs fd under cwd and returns relative paths (slash-separated), at
+// most limit. truncated reports that fd found at least limit matches and more
+// probably exist, so the caller can say the list is partial.
+// An empty query lists files without a name filter.
+func Search(ctx context.Context, cwd, query string, limit int) (paths []string, truncated bool, err error) {
+	return search(ctx, cwd, query, limit)
 }
 
 func search(
 	ctx context.Context,
 	cwd, query string,
-	extensions []string,
 	limit int,
 ) (paths []string, truncated bool, err error) {
 	if limit <= 0 {
@@ -99,9 +91,6 @@ func search(
 		"--type", "f",
 		"--color", "never",
 		"--max-results", strconv.Itoa(limit + 1),
-	}
-	for _, ext := range extensions {
-		args = append(args, "--extension", ext)
 	}
 	query = strings.TrimSpace(query)
 	if query != "" {

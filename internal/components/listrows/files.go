@@ -33,16 +33,3 @@ func FileConfig() listpicker.ShowConfig {
 		Hint:        chrome.ListHint("open"),
 	}
 }
-
-// DiagramConfig is the diagram picker's chrome; the rows are the file rows.
-// The empty line teaches the way out, because a workspace without diagram
-// files is the normal state and "/draw" alone would otherwise dead-end.
-func DiagramConfig() listpicker.ShowConfig {
-	return listpicker.ShowConfig{
-		Title:       "Diagrams",
-		FilterHint:  "filename or path",
-		Empty:       "No diagram files — /draw <path>",
-		EmptyFilter: "No diagrams match %q",
-		Hint:        chrome.ListHint("open"),
-	}
-}
