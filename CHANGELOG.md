@@ -35,6 +35,7 @@ This project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.htm
   case accepted, unknown names refused at load). `phi config` exposes it under
   Appearance, and `Ctrl+S` in settings → theme now saves the highlighted palette
   as the startup theme.
+- docs: add Korean README translation (`README.ko.md`) and link it from `README.md`, `README.zh-CN.md`, `README.tr.md`, and `README.ja.md`.
 - docs: add Russian README translation (`README.ru.md`) and link it from `README.md`, `README.zh-CN.md`, and `README.tr.md`.
 - tui: offer a "Switch model & retry" action in the error-recovery dialog when multiple models are configured.
 - Extension UI effects are now composable on the host. `internal/extension/ui`
