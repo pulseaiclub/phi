@@ -453,7 +453,8 @@ func (e *Editor) showChanges(restore bool) {
 
 // OpenCode shows a file in the viewer (HostUI). A ":line" suffix puts the
 // cursor there. An "@" prefix is expanded to "./" so the shell can complete
-// the path.
+// the path. Mermaid sources draw in the diagram pane instead: the user names
+// a file, not a viewer, so the extension picks the mode.
 func (e *Editor) OpenCode(args []string) {
 	path := strings.TrimSpace(strings.Join(args, " "))
 	if strings.HasPrefix(path, "@") {
@@ -462,6 +463,7 @@ func (e *Editor) OpenCode(args []string) {
 	if path == "" {
 		e.diff.Close()
 		e.code.Close()
+		e.diagram.Close()
 		e.showCodeFiles()
 		return
 	}
@@ -472,7 +474,14 @@ func (e *Editor) OpenCode(args []string) {
 		}
 	}
 	e.diff.Close()
-	e.code.OpenAt(path, line)
+	if filesearch.IsDiagram(path) {
+		// Only one full-screen viewer at a time: the code pane must give
+		// way before the drawing takes the frame.
+		e.code.Close()
+		e.diagram.OpenFile(path)
+	} else {
+		e.code.OpenAt(path, line)
+	}
 	e.captureOverlayFocus()
 }
 
@@ -492,7 +501,11 @@ func (e *Editor) showCodeFiles() {
 	}
 	e.composer.ShowList(listrows.FileItems(paths), cfg, func(item listpicker.Item) {
 		// Picker IDs are literal paths, not the @path:line command syntax.
-		e.code.OpenAt(item.ID, 0)
+		if filesearch.IsDiagram(item.ID) {
+			e.diagram.OpenFile(item.ID)
+		} else {
+			e.code.OpenAt(item.ID, 0)
+		}
 		e.composer.SetListFocusReturn(e)
 		e.captureOverlayFocus()
 	}, nil)

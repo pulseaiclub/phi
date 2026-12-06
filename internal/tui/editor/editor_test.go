@@ -1386,9 +1386,9 @@ func overlayOwnsKeyboard(e *Editor) bool {
 	return e.diff.Active() || e.code.Active() || e.diagram.Active() || e.overlays.Active()
 }
 
-// The diagram viewer is a full-screen pane like /code: a path opens the file,
+// /code routes Mermaid sources to the diagram pane: a path opens the file,
 // a bad path opens the pane on its reason, Esc hands the keyboard back.
-func TestDrawCommandOpensPane(t *testing.T) {
+func TestCodeOpensDiagramPane(t *testing.T) {
 	dir := t.TempDir()
 	require.NoError(t, os.MkdirAll(filepath.Join(dir, "docs"), 0o750))
 	require.NoError(t, os.WriteFile(
@@ -1398,7 +1398,7 @@ func TestDrawCommandOpensPane(t *testing.T) {
 	))
 	e := diffEditor(t, dir)
 
-	e.OpenDiagram([]string{"docs/arch.mmd"})
+	e.OpenCode([]string{"docs/arch.mmd"})
 	require.True(t, e.diagram.Active(), "NewEditor must construct the pane and the path must open it")
 	assert.False(t, e.code.Active(), "one full-screen viewer at a time")
 	assert.True(t, overlayOwnsKeyboard(e))
@@ -1413,19 +1413,24 @@ func TestDrawCommandOpensPane(t *testing.T) {
 
 	// An unreadable path opens the pane on the reason instead of a toast the
 	// user has to catch in flight.
-	e.OpenDiagram([]string{"docs/nope.mmd"})
+	e.OpenCode([]string{"docs/nope.mmd"})
 	require.True(t, e.diagram.Active())
 	assert.Contains(t, components.SurfaceText(frame(t, e)), "docs/nope.mmd: no such file")
 
 	// The @ form of the composer's file completion arrives stripped.
-	e.OpenDiagram([]string{"@docs/arch.mmd"})
+	e.OpenCode([]string{"@docs/arch.mmd"})
 	assert.True(t, e.diagram.Active())
 	assert.Contains(t, components.SurfaceText(frame(t, e)), "docs/arch.mmd", "the @ prefix does not reach the path")
+
+	// The :line suffix is a code-viewer idiom; a diagram ignores it but must
+	// still recognize the file.
+	e.OpenCode([]string{"docs/arch.mmd:3"})
+	assert.True(t, e.diagram.Active())
 }
 
-// /draw with no path lists the workspace's diagram files; opening one hands
-// the keyboard to the pane.
-func TestDrawPickerListsDiagramFiles(t *testing.T) {
+// The /code picker lists every file; picking a diagram hands the keyboard to
+// the diagram pane, not the source viewer.
+func TestCodePickerDrawsDiagrams(t *testing.T) {
 	if _, err := filesearch.ResolveFD(); err != nil {
 		t.Skip(err)
 	}
@@ -1434,30 +1439,19 @@ func TestDrawPickerListsDiagramFiles(t *testing.T) {
 	require.NoError(t, os.WriteFile(filepath.Join(dir, "notes.md"), []byte("# x\n"), 0o600))
 	e := diffEditor(t, dir)
 
-	e.OpenDiagram(nil)
+	e.OpenCode(nil)
 	overlay, open := e.composer.ListOverlay(components.DrawContext{})
 	require.True(t, open, "no path means the picker")
 	assert.False(t, e.diagram.Active())
 	text := components.SurfaceText(overlay.Surface)
-	assert.Contains(t, text, "Diagrams")
 	assert.Contains(t, text, "overview.mmd")
-	assert.NotContains(t, text, "notes.md", "only diagram extensions are listed")
+	assert.Contains(t, text, "notes.md", "the picker lists every file, diagrams included")
 
-	require.NoError(t, os.Remove(filepath.Join(dir, "overview.mmd")))
-	e.OpenDiagram(nil)
-	overlay, open = e.composer.ListOverlay(components.DrawContext{})
-	require.True(t, open, "an empty workspace still gets the picker, with the way out in it")
-	assert.Contains(t, components.SurfaceText(overlay.Surface), "No diagram files — /draw <path>")
-}
-
-func TestDrawPickerSearchError(t *testing.T) {
-	if _, err := filesearch.ResolveFD(); err != nil {
-		t.Skip(err)
+	for _, r := range "overview.mmd" {
+		diffKey(e, xui.KeyRune, r)
 	}
-	e := diffEditor(t, filepath.Join(t.TempDir(), "missing"))
-	e.OpenDiagram(nil)
-	assert.Contains(t, e.toast.Message, "List diagrams:")
-	_, open := e.composer.ListOverlay(components.DrawContext{})
-	assert.False(t, open)
-	assert.False(t, e.diagram.Active())
+	diffKey(e, xui.KeyEnter, 0)
+	require.True(t, e.diagram.Active())
+	assert.False(t, e.code.Active())
+	assert.Contains(t, components.SurfaceText(frame(t, e)), "┌", "the drawing, not the source")
 }

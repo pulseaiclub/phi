@@ -9,6 +9,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"runtime"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -55,11 +56,21 @@ func Search(ctx context.Context, cwd, query string, limit int) (paths []string, 
 	return search(ctx, cwd, query, nil, limit)
 }
 
-// DiagramFiles lists the workspace's diagram sources: .mmd, .mermaid and
-// .flow. fd's ignore rules apply as everywhere else, so generated trees and
-// vendored copies stay out of the picker.
+// diagramExts are the Mermaid source extensions the diagram viewer renders.
+var diagramExts = []string{"mmd", "mermaid", "flow"}
+
+// IsDiagram reports whether path is a Mermaid source by extension, so the
+// /code viewer draws it instead of showing text.
+func IsDiagram(path string) bool {
+	ext := strings.TrimPrefix(strings.ToLower(filepath.Ext(path)), ".")
+	return slices.Contains(diagramExts, ext)
+}
+
+// DiagramFiles lists the workspace's diagram sources. fd's ignore rules apply
+// as everywhere else, so generated trees and vendored copies stay out of the
+// picker.
 func DiagramFiles(ctx context.Context, cwd string, limit int) (paths []string, truncated bool, err error) {
-	return search(ctx, cwd, "", []string{"mmd", "mermaid", "flow"}, limit)
+	return search(ctx, cwd, "", diagramExts, limit)
 }
 
 func search(
