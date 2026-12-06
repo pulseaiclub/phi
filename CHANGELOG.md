@@ -17,6 +17,22 @@ This project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.htm
   the workspace's diagram files in the picker. `s` shows the Mermaid source,
   `c` copies it, `h`/`l` pan a drawing wider than the terminal; a file that
   cannot be read or drawn opens on its reason.
+- Config: `theme` key in `~/.phi/config.yaml` selects the built-in theme the TUI
+  starts in (`dark`, the default, `darcula`, `pink`, `terminal`; aliases and any
+  case accepted, unknown names refused at load). `phi config` exposes it under
+  Appearance, and `Ctrl+S` in settings → theme now saves the highlighted palette
+  as the startup theme.
+- docs: add Korean README translation (`README.ko.md`) and link it from `README.md`, `README.zh-CN.md`, `README.tr.md`, and `README.ja.md`.
+- docs: add Russian README translation (`README.ru.md`) and link it from `README.md`, `README.zh-CN.md`, and `README.tr.md`.
+- tui: offer a "Switch model & retry" action in the error-recovery dialog when multiple models are configured.
+- Extension UI effects are now composable on the host. `internal/extension/ui`
+  gains `Interceptor` / `Chain` (layered rewriting, dropping, auto-answering),
+  `Multi` (fan-out), a `Kind` level normaliser and the ready-made `MinLevel`,
+  `AutoConfirm` and `Log` layers. `ext.NopUI` is the deny-by-default leaf; the
+  kernel now guarantees a non-nil `ext.UI` for every handler context.
+- Extension handlers can now request a host-rendered choice list or text input,
+  with password masking, and publish keyed progress updates in the Go, Rust, and TypeScript SDKs.
+  Progress renders in the TUI footer; headless mode refuses modal UI requests.
 
 ### Removed
 
@@ -37,25 +53,6 @@ This project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.htm
   and show the backing path in the `@file` header for shell commands.
 - `phi run` now forwards extension toasts to stderr (`ext <level>: <message>`)
   instead of dropping them. Confirms stay refused in headless mode.
-
-### Added
-
-- Config: `theme` key in `~/.phi/config.yaml` selects the built-in theme the TUI
-  starts in (`dark`, the default, `darcula`, `pink`, `terminal`; aliases and any
-  case accepted, unknown names refused at load). `phi config` exposes it under
-  Appearance, and `Ctrl+S` in settings → theme now saves the highlighted palette
-  as the startup theme.
-- docs: add Korean README translation (`README.ko.md`) and link it from `README.md`, `README.zh-CN.md`, `README.tr.md`, and `README.ja.md`.
-- docs: add Russian README translation (`README.ru.md`) and link it from `README.md`, `README.zh-CN.md`, and `README.tr.md`.
-- tui: offer a "Switch model & retry" action in the error-recovery dialog when multiple models are configured.
-- Extension UI effects are now composable on the host. `internal/extension/ui`
-  gains `Interceptor` / `Chain` (layered rewriting, dropping, auto-answering),
-  `Multi` (fan-out), a `Kind` level normaliser and the ready-made `MinLevel`,
-  `AutoConfirm` and `Log` layers. `ext.NopUI` is the deny-by-default leaf; the
-  kernel now guarantees a non-nil `ext.UI` for every handler context.
-- Extension handlers can now request a host-rendered choice list or text input,
-  with password masking, and publish keyed progress updates in the Go, Rust, and TypeScript SDKs.
-  Progress renders in the TUI footer; headless mode refuses modal UI requests.
 
 ### Fixed
 
