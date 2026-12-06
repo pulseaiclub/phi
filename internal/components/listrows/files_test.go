@@ -34,6 +34,13 @@ func TestFileConfig(t *testing.T) {
 	assert.Equal(t, chrome.ListHint("open"), cfg.Hint)
 }
 
+func TestDiagramConfig(t *testing.T) {
+	cfg := DiagramConfig()
+	assert.Equal(t, "Diagrams", cfg.Title)
+	assert.Equal(t, "No diagram files — /draw <path>", cfg.Empty)
+	assert.Equal(t, "No diagrams match %q", cfg.EmptyFilter)
+}
+
 func TestFilePickerFiltersFullPath(t *testing.T) {
 	var accepted listpicker.Item
 	p := &listpicker.Picker{OnAccept: func(item listpicker.Item) { accepted = item }}

@@ -186,3 +186,42 @@ func TestRelFromRootWindowsSeparators(t *testing.T) {
 	assert.Equal(t, "sub/a.go", relFromRoot(`c:\repo`, `C:\repo\sub\a.go`))
 	assert.Equal(t, "D:/work/a.go", relFromRoot(`C:\repo`, `D:\work\a.go`))
 }
+
+// The diagram picker's feed: only diagram extensions, everything else out.
+func TestDiagramFiles(t *testing.T) {
+	ResetResolveFDForTest()
+	if _, err := ResolveFD(); err != nil {
+		t.Skip("fd not installed:", err)
+	}
+
+	dir := t.TempDir()
+	mustWrite := func(rel, body string) {
+		t.Helper()
+		p := filepath.Join(dir, filepath.FromSlash(rel))
+		require.NoError(t, os.MkdirAll(filepath.Dir(p), 0o755))
+		require.NoError(t, os.WriteFile(p, []byte(body), 0o644))
+	}
+	mustWrite("docs/arch.mmd", "flowchart TD\n  A --> B\n")
+	mustWrite("docs/flow.mermaid", "sequenceDiagram\n")
+	mustWrite("scratch/login.flow", "flowchart LR\n")
+	mustWrite("README.md", "# x\n")
+	mustWrite("main.go", "package main\n")
+
+	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
+	defer cancel()
+
+	paths, truncated, err := DiagramFiles(ctx, dir, 50)
+	require.NoError(t, err)
+	assert.False(t, truncated)
+	assert.ElementsMatch(t, []string{
+		"docs/arch.mmd",
+		"docs/flow.mermaid",
+		"scratch/login.flow",
+	}, paths, "only diagram extensions, relative and slash-separated")
+
+	// The cap reports truncation instead of silently cutting.
+	some, truncated, err := DiagramFiles(ctx, dir, 2)
+	require.NoError(t, err)
+	assert.True(t, truncated)
+	assert.Len(t, some, 2)
+}

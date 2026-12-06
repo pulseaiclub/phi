@@ -52,6 +52,22 @@ var ErrTimeout = errors.New("file search timed out")
 // probably exist, so the caller can say the list is partial.
 // An empty query lists files without a name filter.
 func Search(ctx context.Context, cwd, query string, limit int) (paths []string, truncated bool, err error) {
+	return search(ctx, cwd, query, nil, limit)
+}
+
+// DiagramFiles lists the workspace's diagram sources: .mmd, .mermaid and
+// .flow. fd's ignore rules apply as everywhere else, so generated trees and
+// vendored copies stay out of the picker.
+func DiagramFiles(ctx context.Context, cwd string, limit int) (paths []string, truncated bool, err error) {
+	return search(ctx, cwd, "", []string{"mmd", "mermaid", "flow"}, limit)
+}
+
+func search(
+	ctx context.Context,
+	cwd, query string,
+	extensions []string,
+	limit int,
+) (paths []string, truncated bool, err error) {
 	if limit <= 0 {
 		limit = 20
 	}
@@ -72,6 +88,9 @@ func Search(ctx context.Context, cwd, query string, limit int) (paths []string, 
 		"--type", "f",
 		"--color", "never",
 		"--max-results", strconv.Itoa(limit + 1),
+	}
+	for _, ext := range extensions {
+		args = append(args, "--extension", ext)
 	}
 	query = strings.TrimSpace(query)
 	if query != "" {
