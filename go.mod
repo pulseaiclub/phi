@@ -15,7 +15,10 @@ require (
 
 require (
 	github.com/dlclark/regexp2/v2 v2.2.1 // indirect
+	github.com/pulseaiclub/termaidgo v0.0.0
 	go.yaml.in/yaml/v3 v3.0.5 // indirect
 )
 
 replace github.com/pulseaiclub/phi/ext/go => ./ext/go
+
+replace github.com/pulseaiclub/termaidgo => ../termaidgo

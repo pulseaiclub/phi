@@ -20,7 +20,8 @@ type Model struct {
 	Path       string                    // file path used for syntax detection (lexers.Match)
 	Lines      []string                  // raw file lines without trailing newline
 	Highlight  map[int][]components.Span // by line index; nil = plain
-	CursorLine int                       // 0-based line index of the cursor
+	CursorLine int                       // 0-based line index of the cursor; -1 hides it
+	NoGutter   bool                      // no line numbers: text starts at column 0
 	CursorCol  int                       // 0-based display column
 	Scroll     int                       // first visible line index
 	XScroll    int                       // horizontal column offset
@@ -67,8 +68,12 @@ func Paint(ctx components.DrawContext, m Model) components.Surface {
 	}
 	s.Print(1, 0, components.TruncateToWidth(title, w-2, method), th.TitleOrForeground(), method)
 
-	numW := lineNumberWidth(len(m.Lines))
-	gutterW := numW + gutterRuleWidth
+	// A document without line numbers (a drawing) starts at column 0.
+	numW, gutterW := 0, 0
+	if !m.NoGutter {
+		numW = lineNumberWidth(len(m.Lines))
+		gutterW = numW + gutterRuleWidth
+	}
 	bodyH := m.ViewH
 	if bodyH <= 0 {
 		bodyH = h - 2
@@ -108,7 +113,9 @@ func paintLine(
 ) {
 	base := st.row(line == m.CursorLine)
 	fillRow(s, y, w, base)
-	paintGutter(s, y, numW, line+1, st, base, method)
+	if numW > 0 {
+		paintGutter(s, y, numW, line+1, st, base, method)
+	}
 	codeW := w - gutterW
 	if codeW < 1 {
 		return
@@ -151,13 +158,20 @@ func paintStatus(s *components.Surface, w, h int, m Model, method xui.WidthMetho
 	th := m.Theme
 	statusY := h - 1
 	fillRow(s, statusY, w, th.Muted)
-	s.Print(1, statusY, components.TruncateToWidth(m.Status, w/2, method), th.Muted, method)
 	hint := m.Hint
 	if hint == "" {
 		hint = defaultHint
 	}
+	// The hint is right-aligned and shown whenever it fits the row; the status
+	// yields the columns it needs rather than being overwritten by it.
 	hw := xui.StringWidth(hint, method)
-	if hw < w-2 {
+	showHint := hw < w-2
+	statusMax := w / 2
+	if showHint {
+		statusMax = min(statusMax, max(w-hw-3, 1))
+	}
+	s.Print(1, statusY, components.TruncateToWidth(m.Status, statusMax, method), th.Muted, method)
+	if showHint {
 		s.Print(w-1-hw, statusY, hint, th.Muted, method)
 	}
 }

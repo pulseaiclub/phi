@@ -389,10 +389,15 @@ func (p *Code) load(path string, line int) error {
 }
 
 func (p *Code) resolve(path string) string {
+	return resolvePath(p.cwd, path)
+}
+
+// resolvePath turns a user path into an absolute one against cwd.
+func resolvePath(cwd, path string) string {
 	if filepath.IsAbs(path) {
 		return filepath.Clean(path)
 	}
-	return filepath.Clean(filepath.Join(p.cwd, path))
+	return filepath.Clean(filepath.Join(cwd, path))
 }
 
 // readFileLines reads a text file into display lines. Binary files and
