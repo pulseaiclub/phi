@@ -8,6 +8,16 @@ This project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.htm
 
 ## [Unreleased]
 
+### Added
+
+- tui: `/draw [path]` opens a Mermaid diagram (`*.mmd`, `*.mermaid`, `*.flow`)
+  full-screen as Unicode art, fitted to the terminal and painted with the
+  theme's colors, via
+  [termaidgo](https://github.com/pulseaiclub/termaidgo). With no path it lists
+  the workspace's diagram files in the picker. `s` shows the Mermaid source,
+  `c` copies it, `h`/`l` pan a drawing wider than the terminal; a file that
+  cannot be read or drawn opens on its reason.
+
 ### Removed
 
 ### Changed

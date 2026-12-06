@@ -255,7 +255,7 @@ syntax highlighting. Structural markers (`#`, `` ` ``, `*`) are stripped.
 The editor supports:
 
 - `@` — fuzzy file mention picker (type `@` and start typing a path)
-- `/` — slash command picker (`/sessions`, `/branch`, `/skill`, `/new`, `/fork`, `/compact`, `/diff`, `/code`)
+- `/` — slash command picker (`/sessions`, `/branch`, `/skill`, `/new`, `/fork`, `/compact`, `/diff`, `/code`, `/draw`)
 - `?` — shortcut help picker (lists `/`, `!`, `!!`, `@`, and key bindings; `Esc` closes)
 - `!command` — run a shell command locally and stream its output into the
   transcript (see [Commands](#commands))
@@ -315,6 +315,16 @@ paths (`~/.ssh`, `.env`, …), binaries, and files over 8 MiB with a toast.
 `Esc` closes, or cancels a search back to where `/` was pressed. The status row
 shows the path, caret and line count while reading, the selection size while `v`
 is active, and the match counter (`2/5`) while a search is live.
+
+## Diagram viewer
+
+`/draw [path]` opens a Mermaid file as Unicode art, full-screen: fitted to the
+terminal with the theme's colors, boxes and arrows instead of syntax. With no
+path it lists the workspace's `*.mmd` / `*.mermaid` / `*.flow` files in the
+shared picker (`@file` completion works in the composer too). Inside the pane:
+`s` swaps the drawing for its Mermaid source, `c` copies the source, `j`/`k`
+scroll, `h`/`l` pan a drawing wider than the terminal, `q` / `Esc` close.
+A file that cannot be read or drawn opens on its reason instead of closing.
 
 ## Branch switching
 
