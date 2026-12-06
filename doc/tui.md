@@ -13,6 +13,7 @@ cmd/main.go
        ├─ Overlays         ext-confirm, error
        ├─ DiffPane         full-screen git diff review (`/diff`)
        ├─ CodePane         full-screen source viewer (`/code`)
+       ├─ DiagramPane      full-screen Mermaid art (`/code` on *.mmd)
        └─ Submitter        submit / cancel / slash / bash → Controller
 ```
 
@@ -56,7 +57,7 @@ internal/tui/
 | `composer` | Keyboard routing for chat, `/` slash, `?` shortcuts, `@` mention, `!` shell completion, Ctrl+K palette |
 | `footer` | Bottom row renderer: extension status and update hint |
 | `overlays` | Modal ext-confirm / error panels; replaces composer when active |
-| `components/pane` | Full-screen source viewer (`/code`) and Git diff review (`/diff`) |
+| `components/pane` | Full-screen source viewer (`/code`), Mermaid pane and Git diff review (`/diff`) |
 | `submit` | User submit path: agent prompt, slash commands, `!bash`, cancel |
 | `commands` | Slash/palette registry; session load/new; extension command bridge |
 | `pathutil` | Cwd shortening and git branch labels for composer chrome |

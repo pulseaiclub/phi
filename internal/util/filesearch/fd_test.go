@@ -186,3 +186,16 @@ func TestRelFromRootWindowsSeparators(t *testing.T) {
 	assert.Equal(t, "sub/a.go", relFromRoot(`c:\repo`, `C:\repo\sub\a.go`))
 	assert.Equal(t, "D:/work/a.go", relFromRoot(`C:\repo`, `D:\work\a.go`))
 }
+
+// IsDiagram drives the /code dispatch: exactly the Mermaid extensions, case
+// ignored, everything else is source text.
+func TestIsDiagram(t *testing.T) {
+	yes := []string{"docs/arch.mmd", "a.MMD", "flow.mermaid", "login.flow"}
+	no := []string{"x.mmd.bak", "mmd", "", "main.go"}
+	for _, path := range yes {
+		assert.True(t, IsDiagram(path), "%q is a diagram source", path)
+	}
+	for _, path := range no {
+		assert.False(t, IsDiagram(path), "%q is not a diagram source", path)
+	}
+}

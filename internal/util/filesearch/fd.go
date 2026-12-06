@@ -9,6 +9,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"runtime"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -47,11 +48,29 @@ func ResetResolveFDForTest() {
 // deadline. Callers show a hint rather than a child-process error.
 var ErrTimeout = errors.New("file search timed out")
 
+// diagramExts are the Mermaid source extensions the diagram viewer renders.
+var diagramExts = []string{"mmd", "mermaid", "flow"}
+
+// IsDiagram reports whether path is a Mermaid source by extension, so the
+// /code viewer draws it instead of showing text.
+func IsDiagram(path string) bool {
+	ext := strings.TrimPrefix(strings.ToLower(filepath.Ext(path)), ".")
+	return slices.Contains(diagramExts, ext)
+}
+
 // Search runs fd under cwd and returns relative paths (slash-separated), at
 // most limit. truncated reports that fd found at least limit matches and more
 // probably exist, so the caller can say the list is partial.
 // An empty query lists files without a name filter.
 func Search(ctx context.Context, cwd, query string, limit int) (paths []string, truncated bool, err error) {
+	return search(ctx, cwd, query, limit)
+}
+
+func search(
+	ctx context.Context,
+	cwd, query string,
+	limit int,
+) (paths []string, truncated bool, err error) {
 	if limit <= 0 {
 		limit = 20
 	}

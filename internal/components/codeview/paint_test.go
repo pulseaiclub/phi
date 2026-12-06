@@ -214,6 +214,45 @@ func TestPaintEmptyFileShowsPlaceholder(t *testing.T) {
 	assert.Nil(t, surf.Cursor)
 }
 
+// The status yields to the hint on a narrow pane instead of being overwritten
+// by it: both stay legible, the hint whole.
+func TestPaintStatusYieldsToHint(t *testing.T) {
+	m := Model{
+		Theme: components.DefaultTheme(), Title: "t", Status: "mermaid source · 2 lines", Hint: "esc close · s source",
+	}
+	assert.Contains(t, components.SurfaceText(Paint(testCtx(6), m)), "mermaid source · 2 lines")
+
+	narrow := Paint(components.DrawContext{Max: components.Size{Width: 40, Height: 6}, Method: xui.WidthUnicode}, m)
+	status := statusRow(t, narrow)
+	assert.Contains(t, status, "mermaid source", "the status keeps the columns left to it")
+	assert.Contains(t, status, "esc close · s source", "the hint is shown whole, right-aligned")
+	assert.NotContains(t, status, "2 lines", "the status, not the hint, gave way")
+
+	// A hint wider than the row is dropped; the status keeps its half.
+	wide := Paint(components.DrawContext{Max: components.Size{Width: 30, Height: 6}, Method: xui.WidthUnicode}, Model{
+		Theme:  components.DefaultTheme(),
+		Title:  "t",
+		Status: "mermaid source · 2 lines",
+		Hint:   "esc close · s source · c copy · j/k scroll · h/l pan",
+	})
+	status = statusRow(t, wide)
+	assert.Contains(t, status, "mermaid source")
+	assert.NotContains(t, status, "h/l pan")
+}
+
+// statusRow returns the painted status row: the last row of the surface.
+func statusRow(t *testing.T, s components.Surface) string {
+	t.Helper()
+	y := s.Size.Height - 1
+	var b strings.Builder
+	for x := 0; x < s.Size.Width; {
+		c := s.Buffer[y*s.Size.Width+x]
+		b.WriteString(c.Char)
+		x += max(int(c.Width), 1)
+	}
+	return b.String()
+}
+
 func TestPaintFallsBackToDefaultHint(t *testing.T) {
 	surf := Paint(testCtx(8), Model{
 		Theme: components.DefaultTheme(),
@@ -355,4 +394,23 @@ func TestSelectionClipsToBodyHeight(t *testing.T) {
 	bodyLast := 2 // rows 1..ViewH
 	assert.Equal(t, th.SelectionBg.Bg, surf.Buffer[1*surf.Size.Width].Style.Bg)
 	assert.NotEqual(t, th.SelectionBg.Bg, surf.Buffer[(bodyLast+1)*surf.Size.Width].Style.Bg)
+}
+
+// A document without line numbers (a drawing) starts at column 0, carries
+// no gutter rule, and with CursorLine -1 shows neither caret nor row wash.
+func TestPaintNoGutterAndNoCursor(t *testing.T) {
+	th := components.DefaultTheme()
+	lines := []string{"┌───┐    ", "│ A │───►│ B │"}
+	surf := Paint(testCtx(6), Model{
+		Theme: th, Title: "draw · wiring", Lines: lines,
+		CursorLine: -1, NoGutter: true,
+	})
+	require.Equal(t, "┌", surf.Buffer[testCtxWidth*1+0].Char, "text starts at column 0")
+	text := components.SurfaceText(surf)
+	assert.NotContains(t, text, "│ 1", "no line number")
+	assert.NotContains(t, text, "1 │", "no gutter rule")
+	assert.Nil(t, surf.Cursor, "no caret")
+	for x := range testCtxWidth {
+		assert.Equal(t, th.Foreground.Bg, surf.Buffer[testCtxWidth*1+x].Style.Bg, "no row wash at column %d", x)
+	}
 }

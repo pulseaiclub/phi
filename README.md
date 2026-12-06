@@ -312,6 +312,12 @@ caret, then `a` to hand the selection to the chat input as a `path:12-18`
 reference the model reads. The pane reads files itself and refuses sensitive
 paths (`~/.ssh`, `.env`, …), binaries, and files over 8 MiB with a toast.
 
+Mermaid sources (`*.mmd`, `*.mermaid`, `*.flow`) draw instead of showing text:
+the pane renders them full-screen as Unicode art fitted to the terminal and
+painted with the theme's colors. `s` swaps the drawing for its Mermaid source,
+`c` copies the source, `h`/`l` pan a drawing wider than the terminal. A file
+that cannot be read or drawn opens on its reason instead of closing.
+
 `Esc` closes, or cancels a search back to where `/` was pressed. The status row
 shows the path, caret and line count while reading, the selection size while `v`
 is active, and the match counter (`2/5`) while a search is live.
@@ -350,7 +356,7 @@ cherry-pick, revert, or bisect.
 | `/fork`            | Copy this session at its current point into a new one (TUI) |
 | `/compact`         | Compact this session's context now instead of waiting for the threshold (TUI) |
 | `/diff`            | Full-screen git review — see [Diff review](#diff-review) |
-| `/code`            | Full-screen source viewer — see [Code viewer](#code-viewer) |
+| `/code`            | Full-screen source and Mermaid viewer — see [Code viewer](#code-viewer) |
 | `!command`         | Run a shell command locally, stream output into the transcript; `Esc` cancels it |
 | `!!command`        | Same as `!command`, and also adds the output to the model context |
 

@@ -10,7 +10,7 @@ type CodeCommands struct {
 func (c *CodeCommands) Register(r *CommandRegistry) {
 	r.Register(Command{
 		Name:        "code",
-		Description: "Pick a file to view — /code [path[:line]]",
+		Description: "View a file or diagram — /code [path[:line]]",
 		Slash:       true,
 		Insert:      "/code",
 		Run: func(_ Context, args []string) {

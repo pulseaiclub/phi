@@ -62,6 +62,7 @@ type Editor struct {
 	toast      toast.Toast
 	diff       *pane.Diff
 	code       *pane.Code
+	diagram    *pane.Diagram
 	diffList   listpicker.State
 
 	// The TUI redraws at 60fps; the flowing status highlight moves every fourth
@@ -143,6 +144,7 @@ func NewEditor(
 		e.addPendingRef,
 		e.publishToast,
 	)
+	e.diagram = pane.NewDiagram(e.theme, cwd, e.copyToClipboard, e.publishCopyToast)
 
 	e.submitter = submit.NewSubmitter(
 		e.ctrl,
@@ -451,7 +453,8 @@ func (e *Editor) showChanges(restore bool) {
 
 // OpenCode shows a file in the viewer (HostUI). A ":line" suffix puts the
 // cursor there. An "@" prefix is expanded to "./" so the shell can complete
-// the path.
+// the path. Mermaid sources draw in the diagram pane instead: the user names
+// a file, not a viewer, so the extension picks the mode.
 func (e *Editor) OpenCode(args []string) {
 	path := strings.TrimSpace(strings.Join(args, " "))
 	if strings.HasPrefix(path, "@") {
@@ -460,6 +463,7 @@ func (e *Editor) OpenCode(args []string) {
 	if path == "" {
 		e.diff.Close()
 		e.code.Close()
+		e.diagram.Close()
 		e.showCodeFiles()
 		return
 	}
@@ -470,7 +474,14 @@ func (e *Editor) OpenCode(args []string) {
 		}
 	}
 	e.diff.Close()
-	e.code.OpenAt(path, line)
+	if filesearch.IsDiagram(path) {
+		// Only one full-screen viewer at a time: the code pane must give
+		// way before the drawing takes the frame.
+		e.code.Close()
+		e.diagram.OpenFile(path)
+	} else {
+		e.code.OpenAt(path, line)
+	}
 	e.captureOverlayFocus()
 }
 
@@ -490,7 +501,11 @@ func (e *Editor) showCodeFiles() {
 	}
 	e.composer.ShowList(listrows.FileItems(paths), cfg, func(item listpicker.Item) {
 		// Picker IDs are literal paths, not the @path:line command syntax.
-		e.code.OpenAt(item.ID, 0)
+		if filesearch.IsDiagram(item.ID) {
+			e.diagram.OpenFile(item.ID)
+		} else {
+			e.code.OpenAt(item.ID, 0)
+		}
 		e.composer.SetListFocusReturn(e)
 		e.captureOverlayFocus()
 	}, nil)
@@ -527,6 +542,14 @@ func (e *Editor) Handle(ctx *components.EventContext, ev xui.Event) {
 		}
 		return
 	}
+	if e.diagram.Active() {
+		e.captureOverlayFocus()
+		e.diagram.Handle(ctx, ev)
+		if !e.diagram.Active() {
+			e.composer.FocusChat()
+		}
+		return
+	}
 	// Modal overlays replace the composer slot, so they get keys first: the
 	// composer never has to ask whether an overlay is blocking it.
 	switch ev := ev.(type) {
@@ -557,6 +580,7 @@ func (e *Editor) FocusEditor() { e.App.RequestFocus(e) }
 func (e *Editor) CloseFullScreen() {
 	e.diff.Close()
 	e.code.Close()
+	e.diagram.Close()
 }
 
 // publishSubmit feeds diff-review edits through the normal submit path.
@@ -568,6 +592,16 @@ func (e *Editor) publishSubmit(text string) {
 // toast renders on the UI goroutine.
 func (e *Editor) publishToast(msg string) {
 	e.Publish(controller.ToastMsg{Message: msg, Kind: toast.ToastSuccess, Duration: 2 * time.Second})
+}
+
+// publishCopyToast adapts the diagram pane's copy outcome to the shell toast:
+// a failed clipboard write must not wear success styling.
+func (e *Editor) publishCopyToast(msg string, ok bool) {
+	kind := toast.ToastSuccess
+	if !ok {
+		kind = toast.ToastError
+	}
+	e.Publish(controller.ToastMsg{Message: msg, Kind: kind, Duration: 2 * time.Second})
 }
 
 // copyToClipboard adapts xui's error-returning copy to the panes' bool
@@ -637,6 +671,9 @@ func (e *Editor) Draw(ctx components.DrawContext) components.Surface {
 	}
 	if e.code.Active() {
 		return e.drawOverlay(ctx, e.code.Draw(ctx))
+	}
+	if e.diagram.Active() {
+		return e.drawOverlay(ctx, e.diagram.Draw(ctx))
 	}
 
 	maxSize := ctx.Max
@@ -795,6 +832,7 @@ func (e *Editor) applyTheme(name string) {
 	e.overlays.SetTheme(th)
 	e.diff.SetTheme(th)
 	e.code.SetTheme(th)
+	e.diagram.SetTheme(th)
 	e.toast.Show("Theme: "+name, toast.ToastSuccess, 2*time.Second)
 	e.vx.QueueRefresh()
 }

@@ -7,6 +7,7 @@ require (
 	github.com/pulseaiclub/phi/ext/go v0.30.3
 	github.com/pulseaiclub/pli v0.1.0
 	github.com/pulseaiclub/sev v0.2.0
+	github.com/pulseaiclub/termaidgo v0.1.0
 	github.com/pulseaiclub/xui v0.1.10
 	github.com/stretchr/testify v1.12.1
 	github.com/yuin/goldmark v1.8.7

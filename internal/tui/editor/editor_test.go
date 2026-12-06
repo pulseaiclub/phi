@@ -1383,5 +1383,76 @@ func skillOverlay(t *testing.T, e *Editor) string {
 // overlayOwnsKeyboard reports whether Editor.Handle routes keys away from the
 // composer: a full-screen pane or a modal in the composer slot is showing.
 func overlayOwnsKeyboard(e *Editor) bool {
-	return e.diff.Active() || e.code.Active() || e.overlays.Active()
+	return e.diff.Active() || e.code.Active() || e.diagram.Active() || e.overlays.Active()
+}
+
+// /code routes Mermaid sources to the diagram pane: a path opens the file,
+// a bad path opens the pane on its reason, Esc hands the keyboard back.
+func TestCodeOpensDiagramPane(t *testing.T) {
+	dir := t.TempDir()
+	require.NoError(t, os.MkdirAll(filepath.Join(dir, "docs"), 0o750))
+	require.NoError(t, os.WriteFile(
+		filepath.Join(dir, "docs", "arch.mmd"),
+		[]byte("flowchart TD\n  A[Agent] --> B[Executor]\n"),
+		0o600,
+	))
+	e := diffEditor(t, dir)
+
+	e.OpenCode([]string{"docs/arch.mmd"})
+	require.True(t, e.diagram.Active(), "NewEditor must construct the pane and the path must open it")
+	assert.False(t, e.code.Active(), "one full-screen viewer at a time")
+	assert.True(t, overlayOwnsKeyboard(e))
+
+	text := components.SurfaceText(frame(t, e))
+	assert.Contains(t, text, "draw · docs/arch.mmd")
+	assert.Contains(t, text, "┌", "the drawing, not the source")
+
+	diffKey(e, xui.KeyEscape, 0)
+	assert.False(t, e.diagram.Active())
+	assert.False(t, overlayOwnsKeyboard(e))
+
+	// An unreadable path opens the pane on the reason instead of a toast the
+	// user has to catch in flight.
+	e.OpenCode([]string{"docs/nope.mmd"})
+	require.True(t, e.diagram.Active())
+	assert.Contains(t, components.SurfaceText(frame(t, e)), "docs/nope.mmd: no such file")
+
+	// The @ form of the composer's file completion arrives stripped.
+	e.OpenCode([]string{"@docs/arch.mmd"})
+	assert.True(t, e.diagram.Active())
+	assert.Contains(t, components.SurfaceText(frame(t, e)), "┌",
+		"the @ path draws, not just opens on an error naming the same file")
+
+	// The :line suffix is a code-viewer idiom; a diagram ignores it but must
+	// still recognize the file.
+	e.OpenCode([]string{"docs/arch.mmd:3"})
+	assert.True(t, e.diagram.Active())
+}
+
+// The /code picker lists every file; picking a diagram hands the keyboard to
+// the diagram pane, not the source viewer.
+func TestCodePickerDrawsDiagrams(t *testing.T) {
+	if _, err := filesearch.ResolveFD(); err != nil {
+		t.Skip(err)
+	}
+	dir := t.TempDir()
+	require.NoError(t, os.WriteFile(filepath.Join(dir, "overview.mmd"), []byte("flowchart LR\n  A --> B\n"), 0o600))
+	require.NoError(t, os.WriteFile(filepath.Join(dir, "notes.md"), []byte("# x\n"), 0o600))
+	e := diffEditor(t, dir)
+
+	e.OpenCode(nil)
+	overlay, open := e.composer.ListOverlay(components.DrawContext{})
+	require.True(t, open, "no path means the picker")
+	assert.False(t, e.diagram.Active())
+	text := components.SurfaceText(overlay.Surface)
+	assert.Contains(t, text, "overview.mmd")
+	assert.Contains(t, text, "notes.md", "the picker lists every file, diagrams included")
+
+	for _, r := range "overview.mmd" {
+		diffKey(e, xui.KeyRune, r)
+	}
+	diffKey(e, xui.KeyEnter, 0)
+	require.True(t, e.diagram.Active())
+	assert.False(t, e.code.Active())
+	assert.Contains(t, components.SurfaceText(frame(t, e)), "┌", "the drawing, not the source")
 }
