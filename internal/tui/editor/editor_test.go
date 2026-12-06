@@ -1426,6 +1426,9 @@ func TestDrawCommandOpensPane(t *testing.T) {
 // /draw with no path lists the workspace's diagram files; opening one hands
 // the keyboard to the pane.
 func TestDrawPickerListsDiagramFiles(t *testing.T) {
+	if _, err := filesearch.ResolveFD(); err != nil {
+		t.Skip(err)
+	}
 	dir := t.TempDir()
 	require.NoError(t, os.WriteFile(filepath.Join(dir, "overview.mmd"), []byte("flowchart LR\n  A --> B\n"), 0o600))
 	require.NoError(t, os.WriteFile(filepath.Join(dir, "notes.md"), []byte("# x\n"), 0o600))
