@@ -54,7 +54,7 @@ phi 후원에 관심이 있으신가요? <a href="mailto:zhengel2022@163.com">zh
 <tr>
 <tr>
 <td align="center" width="50%"><a href="https://mozhenzhen.com/go/phi"><img src="assets/sponsor/mozz-en.png" alt="Mozhenzhen" width="100%" /></a></td>
-<td valign="top" width="50%">🐼 <strong>파트너 추천: AI에 돈을 더 내지 마세요! 비싼 API? 가짜 모델? 바가지? 구매 전에 <a href="https://mozhenzhen.com/go/phi">Mozhenzhen</a>에서 확인하세요:</strong><br/><br/>🏷️ <strong>토큰 값이 너무 비싸다면? [가격 비교]</strong> 2,000개 이상 모델 · 35만 개 이상 판매처. 공식 구독, API 중계, 종량제 요금을 나란히 비교합니다.<br/>🛡️ <strong>가짜 모델이나 성능을 낮춘 모델이 걱정된다면? [진위 확인]</strong> 5,000개 이상 API 중계 서비스 · 10만 건의 검증 보고서. 실제 개발자 후기를 보고 모델의 진위를 확인합니다.<br/>🧭 <strong>믿을 만한 계정이나 충전처를 찾는다면? [계정 및 충전 안내]</strong> 1,200개 이상 판매자 · 2만 개 이상 상품(계정, 충전, 팀 좌석)의 가격, 배송 속도, 보증 조건을 미리 공개합니다.<br/>🎁 <strong>무료 API 크레딧을 찾는다면? [무료 혜택]</strong> 매일 갱신되는 무료 요금제, 프로모션, 커뮤니티 중계 허브를 언제든 받을 수 있습니다.<br/>⭐ <strong>항상 무료 · Mozhenzhen은 AI 서비스를 판매하지 않으며, 순위는 오직 데이터로만 매깁니다</strong> 👉 지금 확인하기: <a href="https://mozhenzhen.com/go/phi">mozhenzhen.com</a></td>
+<td valign="top" width="50%">🐼 <strong>파트너 추천: AI에 돈을 더 내지 마세요! 비싼 API? 가짜 모델? 바가지? 구매 전에 <a href="https://mozhenzhen.com/go/phi">Mozhenzhen</a>에서 확인하세요:</strong><br/><br/>🏷️ <strong>토큰 값이 너무 비싸다면? [가격 비교]</strong> 2,000개 이상 모델 · 35만 개 이상 판매 목록. 공식 구독, API 중계, 종량제 요금을 나란히 비교합니다.<br/>🛡️ <strong>가짜 모델이나 성능을 낮춘 모델이 걱정된다면? [진위 확인]</strong> 5,000개 이상 API 중계 서비스 · 10만 건의 검증 보고서. 실제 개발자 후기를 보고 모델의 진위를 확인합니다.<br/>🧭 <strong>믿을 만한 계정이나 충전처를 찾는다면? [계정 및 충전 안내]</strong> 1,200개 이상 판매자 · 2만 개 이상 상품(계정, 충전, 팀 좌석)의 가격, 배송 속도, 보증 조건을 미리 공개합니다.<br/>🎁 <strong>무료 API 크레딧을 찾는다면? [무료 혜택]</strong> 매일 갱신되는 무료 요금제, 프로모션, 커뮤니티 중계 허브를 언제든 받을 수 있습니다.<br/>⭐ <strong>항상 무료 · Mozhenzhen은 AI 서비스를 판매하지 않으며, 순위는 오직 데이터로만 매깁니다</strong> 👉 지금 확인하기: <a href="https://mozhenzhen.com/go/phi">mozhenzhen.com</a></td>
 </tr>
 </table>
 
@@ -122,19 +122,19 @@ phi의 수치는 macOS arm64에서 불필요한 정보를 제거한 릴리스 �
 ### 첫 화면 표시까지 걸리는 시간
 
 <p align="center">
-  <img src="assets/perf-first-frame.png" alt="Time to first frame: phi 0.031s vs other terminal harnesses" width="900">
+  <img src="assets/perf-first-frame.png" alt="첫 화면 표시까지 걸리는 시간: phi 0.031초, 다른 터미널 하네스와 비교" width="900">
 </p>
 
 ### 유휴 메모리 · 세션 1개
 
 <p align="center">
-  <img src="assets/perf-ram-1.png" alt="Idle RAM, 1 session: phi 21.2 MB vs other terminal harnesses" width="900">
+  <img src="assets/perf-ram-1.png" alt="유휴 메모리, 세션 1개: phi 21.2MB, 다른 터미널 하네스와 비교" width="900">
 </p>
 
 ### 유휴 메모리 · 세션 10개
 
 <p align="center">
-  <img src="assets/perf-ram-10.png" alt="Idle RAM, 10 sessions: phi 221 MB vs other terminal harnesses" width="900">
+  <img src="assets/perf-ram-10.png" alt="유휴 메모리, 세션 10개: phi 221MB, 다른 터미널 하네스와 비교" width="900">
 </p>
 
 | 항목 | phi |
@@ -429,7 +429,7 @@ Agent Skills 위치인 `~/.agents/skills/`와 `.agents/skills/`도 읽으므로,
 ```markdown
 ---
 name: My Skill
- description: What this skill does
+description: What this skill does
 license: MIT
 compatibility: claude, openai
 disable-model-invocation: false
