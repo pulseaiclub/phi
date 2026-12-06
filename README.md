@@ -310,6 +310,12 @@ caret, then `a` to hand the selection to the chat input as a `path:12-18`
 reference the model reads. The pane reads files itself and refuses sensitive
 paths (`~/.ssh`, `.env`, …), binaries, and files over 8 MiB with a toast.
 
+Code navigation runs through the language server when one covers the file type:
+`gd` jumps to the definition of the symbol under the caret, `gr` lists its
+references, and `ctrl+o` walks back through the jumps. A lone hit jumps
+straight there; several open a filterable list with each hit's source line, and
+queries run against the files as they are on disk.
+
 `Esc` closes, or cancels a search back to where `/` was pressed. The status row
 shows the path, caret and line count while reading, the selection size while `v`
 is active, and the match counter (`2/5`) while a search is live.

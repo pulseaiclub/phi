@@ -10,6 +10,7 @@ import (
 	"path/filepath"
 	"strconv"
 	"strings"
+	"sync"
 	"unicode/utf8"
 
 	"github.com/pulseaiclub/xui"
@@ -18,6 +19,7 @@ import (
 	"github.com/pulseaiclub/phi/internal/components/chat"
 	"github.com/pulseaiclub/phi/internal/components/chrome"
 	"github.com/pulseaiclub/phi/internal/components/codeview"
+	"github.com/pulseaiclub/phi/internal/components/listpicker"
 	"github.com/pulseaiclub/phi/internal/util"
 )
 
@@ -80,19 +82,67 @@ type Code struct {
 	// goto line
 	gotoMode bool
 	gotoBuf  string
+
+	// Code navigation: nav answers gd/gr queries (off the UI goroutine, in
+	// the pane's own runNav); the answer parks in the single-slot inbox and
+	// is applied on the next frame. A nil nav (bare wiring) makes gd/gr
+	// report instead of query.
+	nav CodeNav
+
+	// navMu guards navInbox: the query goroutine appends to it, the UI
+	// goroutine drains it. Everything else on this struct is UI-goroutine-only.
+	navMu    sync.Mutex
+	navInbox []NavResult
+
+	navToken uint64
+	// navKind is the query in flight, NavNone when idle; the status row shows
+	// it, because a cold language server can take seconds to answer.
+	navKind NavKind
+	navWord string
+
+	// sites is the result list overlay for multi-hit answers; sitesList holds
+	// the row data the items were built from.
+	sites     listpicker.Picker
+	sitesList []Site
+
+	// back is the jump stack ctrl+o unwinds: where the reader stood before
+	// each cross-position jump.
+	back []mark
 }
 
-// NewCode builds an inactive pane. onRef receives the line the user picked for the
-// chat input; onToast reports the outcome of an action.
-func NewCode(theme components.Theme, cwd string, onRef func(chat.Ref), onToast func(string)) *Code {
-	return &Code{
+// mark is one entry of the back stack: the file and exact viewport the reader
+// jumped away from.
+type mark struct {
+	abs string
+	pos caretPos
+}
+
+// maxMarks caps the back stack; older marks fall off the bottom.
+const maxMarks = 64
+
+// NewCode builds an inactive pane. nav answers gd/gr code-navigation queries
+// (nil keeps the pane readable but reports navigation as unavailable); onRef
+// receives the lines the user picked for the chat input; onToast reports the
+// outcome of an action.
+func NewCode(
+	theme components.Theme,
+	cwd string,
+	nav CodeNav,
+	onRef func(chat.Ref),
+	onToast func(string),
+) *Code {
+	p := &Code{
 		cwd:     cwd,
+		nav:     nav,
 		onRef:   onRef,
 		onToast: onToast,
 		theme:   theme,
 		styles:  codeview.ThemeStyles(theme),
 		method:  xui.WidthUnicode,
 	}
+	p.sites.Theme = theme
+	p.sites.OnAccept = func(item listpicker.Item) { p.acceptSite(item) }
+	return p
 }
 
 // Active reports whether the overlay is showing.
@@ -105,6 +155,7 @@ func (p *Code) SetTheme(th components.Theme) {
 	p.theme = th
 	p.styles = codeview.ThemeStyles(th)
 	p.hl = codeview.Highlight(p.abs, p.lines, p.styles)
+	p.sites.Theme = th
 }
 
 // Open shows a file from the top. Relative paths resolve against the pane cwd.
@@ -135,19 +186,29 @@ func (p *Code) Close() {
 	p.resetPrompts()
 }
 
-// resetPrompts drops the transient / and : state. Open and Close both need it:
-// the pane outlives a close, so a reopened file must not inherit a query.
+// resetPrompts drops the transient / and : state, the result list, and any
+// navigation query in flight. Open and Close both need it: the pane outlives a
+// close, so a reopened file must not inherit them, and an answer landing after
+// a file switch belongs to a file the reader left — the bumped token knows.
 func (p *Code) resetPrompts() {
 	p.searchMode = false
 	p.searchQuery = ""
 	p.matches = nil
 	p.gotoMode = false
 	p.gotoBuf = ""
+	p.sites.Hide()
+	p.navKind = NavNone
+	p.navToken++
 }
 
 // Handle consumes keyboard input while the overlay is active.
 func (p *Code) Handle(ctx *components.EventContext, ev xui.Event) {
 	if !p.Active() {
+		return
+	}
+	p.drainNav()
+	if p.sites.Open {
+		p.sites.Handle(ctx, ev)
 		return
 	}
 	switch e := ev.(type) {
@@ -240,8 +301,8 @@ func (p *Code) handleKey(ctx *components.EventContext, e xui.KeyEvent) string {
 		ctx.ConsumeAndRedraw()
 		return ""
 	}
-	if p.handlePending(ctx, e) {
-		return ""
+	if consumed, toast := p.handlePending(ctx, e); consumed {
+		return toast
 	}
 
 	switch e.Code {
@@ -268,6 +329,10 @@ func (p *Code) handleKey(ctx *components.EventContext, e xui.KeyEvent) string {
 				p.moveLine(p.page())
 			case 'u', 'U':
 				p.moveLine(-p.page())
+			case 'o', 'O':
+				msg := p.jumpBack()
+				ctx.ConsumeAndRedraw()
+				return msg
 			}
 			ctx.ConsumeAndRedraw()
 			return ""
@@ -283,17 +348,29 @@ func (p *Code) handleKey(ctx *components.EventContext, e xui.KeyEvent) string {
 	return ""
 }
 
-func (p *Code) handlePending(ctx *components.EventContext, e xui.KeyEvent) bool {
+// handlePending finishes a `g` chord: gg tops the file, gd and gr ask the
+// language server about the symbol under the caret. A chord key that is not
+// one of those is left unconsumed, so movement keeps working after a stray g.
+func (p *Code) handlePending(ctx *components.EventContext, e xui.KeyEvent) (bool, string) {
 	if !p.pendingG {
-		return false
+		return false, ""
 	}
 	p.pendingG = false
-	if e.Code != xui.KeyRune || e.Rune != 'g' {
-		return false
+	if e.Code != xui.KeyRune {
+		return false, ""
 	}
-	p.line, p.col, p.scroll, p.xScroll = 0, 0, 0, 0
+	switch e.Rune {
+	case 'g':
+		p.line, p.col, p.scroll, p.xScroll = 0, 0, 0, 0
+	case 'd', 'D':
+		return true, p.requestNav(NavDefinition)
+	case 'r', 'R':
+		return true, p.requestNav(NavReferences)
+	default:
+		return false, ""
+	}
 	ctx.ConsumeAndRedraw()
-	return true
+	return true, ""
 }
 
 func (p *Code) handleRune(ctx *components.EventContext, r rune) string {
@@ -673,13 +750,182 @@ func fenceLang(path string) string {
 	return strings.TrimPrefix(filepath.Ext(path), ".")
 }
 
-// Draw paints the overlay.
+// requestNav asks for the definition or the references of the symbol under
+// the caret and returns the toast to raise (empty when the query was handed
+// off). The answer arrives later through ApplyNav.
+func (p *Code) requestNav(kind NavKind) string {
+	if p.abs == "" {
+		return "no file open"
+	}
+	if p.nav == nil {
+		return "code navigation unavailable"
+	}
+	line := p.lineText()
+	start, end, ok := wordSpan(line, p.col)
+	if !ok {
+		return "no symbol under cursor"
+	}
+	p.navToken++
+	p.navKind = kind
+	p.navWord = line[start:end]
+	// Aim at the word's first byte: servers answer for any position inside
+	// the identifier, and the start stays right no matter where the caret sat.
+	go p.runNav(NavRequest{
+		Kind:  kind,
+		Token: p.navToken,
+		Path:  p.abs,
+		Pos:   Pos{Line: p.line + 1, Col: start + 1},
+	})
+	return ""
+}
+
+// ApplyNav presents a finished navigation query: a lone hit jumps straight
+// there, several open the result list, none toasts. Stale answers — a newer
+// query, another file, a closed pane — are dropped by token.
+func (p *Code) ApplyNav(res NavResult) {
+	if !p.active || p.navKind == NavNone || res.Token != p.navToken || res.Kind != p.navKind {
+		return
+	}
+	p.navKind = NavNone
+	if res.Err != nil {
+		p.onToast(fmt.Sprintf("%s: %v", res.Kind.label(), res.Err))
+		return
+	}
+	sites := sortSites(res.Sites)
+	switch {
+	case len(sites) == 0:
+		p.onToast(res.Kind.emptyMessage())
+	case len(sites) == 1:
+		p.sites.Hide()
+		p.openSite(sites[0])
+	default:
+		p.showSites(res.Kind, sites)
+	}
+}
+
+// showSites opens the result list for a multi-hit answer: one row per site,
+// filterable, with the site's source line as the detail column.
+func (p *Code) showSites(kind NavKind, sites []Site) {
+	p.sitesList = sites
+	snips := newSnippets(sites)
+	items := make([]listpicker.Item, 0, len(sites))
+	for i, s := range sites {
+		items = append(items, listpicker.Item{
+			ID:       strconv.Itoa(i),
+			Primary:  fmt.Sprintf("%s:%d", relPath(p.cwd, s.Path), s.Line),
+			Detail:   snips.at(s.Path, s.Line),
+			Keywords: p.navWord,
+		})
+	}
+	p.sites.Show(items, listpicker.ShowConfig{
+		Title: fmt.Sprintf("%s: %s", kind.title(), p.navWord),
+		Hint:  "enter open" + chrome.Sep + "esc back",
+	})
+}
+
+// acceptSite opens the site behind a picked result row.
+func (p *Code) acceptSite(item listpicker.Item) {
+	i, err := strconv.Atoi(item.ID)
+	if err != nil || i < 0 || i >= len(p.sitesList) {
+		return
+	}
+	p.openSite(p.sitesList[i])
+}
+
+// openSite loads the file a site points at, keeping the current spot on the
+// back stack so ctrl+o walks back. The caret lands on the site's line.
+func (p *Code) openSite(s Site) {
+	p.pushMark()
+	if s.Path == p.abs {
+		p.jumpToLine(s.Line - 1)
+		return
+	}
+	if err := p.load(s.Path, s.Line); err != nil {
+		p.onToast(loadMessage(p.cwd, err))
+	}
+}
+
+// pushMark records where the reader stands before a jump.
+func (p *Code) pushMark() {
+	if p.abs == "" {
+		return
+	}
+	p.back = append(p.back, mark{abs: p.abs, pos: p.pos()})
+	if len(p.back) > maxMarks {
+		p.back = p.back[len(p.back)-maxMarks:]
+	}
+}
+
+// jumpBack unwinds one mark: the same file restores the viewport in place, a
+// different one is reloaded with its stored position.
+func (p *Code) jumpBack() string {
+	if len(p.back) == 0 {
+		return "nothing to go back to"
+	}
+	m := p.back[len(p.back)-1]
+	p.back = p.back[:len(p.back)-1]
+	if m.abs == p.abs {
+		p.jumpTo(m.pos)
+		return ""
+	}
+	if err := p.load(m.abs, 0); err != nil {
+		return loadMessage(p.cwd, err)
+	}
+	p.jumpTo(m.pos)
+	return ""
+}
+
+// snippetBudget caps how many distinct files a result list may open to
+// caption its rows; past it, rows show the location alone.
+const snippetBudget = 200
+
+// snippets lazily reads result files to quote each site's line. The cache is
+// per list build: references can span many files, and caching one read per
+// file keeps a repeated or unreadable path from costing a read per keystroke.
+type snippets struct {
+	byPath map[string][]string
+	budget int
+}
+
+func newSnippets([]Site) *snippets {
+	return &snippets{byPath: map[string][]string{}, budget: snippetBudget}
+}
+
+// at quotes the 1-based line of path. A file that cannot be read yields ""
+// once and stays cached, so repeated rows do not re-read it.
+func (s *snippets) at(path string, line int) string {
+	lines, seen := s.byPath[path]
+	if !seen {
+		if s.budget <= 0 {
+			return ""
+		}
+		s.budget--
+		lines, _ = readFileLines(path)
+		s.byPath[path] = lines
+	}
+	if line-1 < 0 || line-1 >= len(lines) {
+		return ""
+	}
+	return strings.TrimSpace(lines[line-1])
+}
+
+// Draw paints the overlay, with the result list on top while a multi-hit
+// navigation answer is showing.
 func (p *Code) Draw(ctx components.DrawContext) components.Surface {
 	p.method = ctx.Method
 	p.viewW = ctx.Max.Width
 	p.viewH = max(ctx.Max.Height-2, 1)
 	p.reveal()
-	return codeview.Paint(ctx, p.snapshot(ctx))
+	p.drainNav()
+	surf := codeview.Paint(ctx, p.snapshot(ctx))
+	if p.sites.Open {
+		surf.Children = append(surf.Children, components.SubSurface{
+			Origin:  components.Point{X: 0, Y: 0},
+			Surface: p.sites.Draw(ctx),
+			Z:       20,
+		})
+	}
+	return surf
 }
 
 func (p *Code) snapshot(ctx components.DrawContext) codeview.Model {
@@ -720,6 +966,8 @@ func (p *Code) status() string {
 		return p.searchPrompt()
 	case p.gotoMode:
 		return p.gotoPrompt()
+	case p.navKind != NavNone:
+		return fmt.Sprintf("%s %s…", p.navKind.label(), p.navWord)
 	case p.selecting:
 		lo, hi := p.selectionLines()
 		return selectionStatus(hi - lo + 1)
@@ -779,6 +1027,9 @@ var hintLine = strings.Join([]string{
 	"v select",
 	"p para",
 	"a add",
+	"gd def",
+	"gr refs",
+	"ctrl-o back",
 }, chrome.Sep)
 
 // updateSearch rebuilds the match list for the query typed so far and lands the

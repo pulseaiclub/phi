@@ -26,7 +26,7 @@ cmd/main.go
 | `FooterChrome` | drawing theme | immutable `State` passed to `Draw` |
 | `Overlays` | `confirmAskState`, `errorAskState` | `activity` ref, reply callbacks |
 | `DiffPane` | review overlay (rows, notes, search) | `cwd`, submit/copy/toast callbacks |
-| `CodePane` | source overlay (lines, caret, selection) | `cwd`, add-to-chat/toast callbacks |
+| `CodePane` | source overlay (lines, caret, selection, gd/gr navigation + result list) | `cwd`, `CodeNav` seam (queries run in the pane; cmd injects and owns the `lsp.Manager`), add-to-chat/toast callbacks |
 | `Submitter` | `BashRunner` | `Controller`, `Bus`, `CommandRegistry`, pane refs |
 
 **Hard rule:** no `*Editor` back-pointers on handlers. Cross-domain work uses injected refs, callbacks, or `Bus.Publish`. Toast feedback uses `ToastMsg` (Editor owns the overlay); do not inject toast callbacks.

@@ -20,6 +20,7 @@ import (
 	"github.com/pulseaiclub/phi/internal/components/pane"
 	"github.com/pulseaiclub/phi/internal/components/status"
 	"github.com/pulseaiclub/phi/internal/components/toast"
+	"github.com/pulseaiclub/phi/internal/lsp"
 	"github.com/pulseaiclub/phi/internal/session"
 	"github.com/pulseaiclub/phi/internal/session/shellhist"
 	"github.com/pulseaiclub/phi/internal/tui/commands"
@@ -90,6 +91,7 @@ func NewEditor(
 	application *app.App,
 	bus *controller.Bus,
 	ctrl *controller.EngineController,
+	lspm *lsp.Manager,
 	vx *xui.XUI,
 	theme components.Theme,
 	cwd, modelLabel string,
@@ -139,7 +141,14 @@ func NewEditor(
 		e.publishToast,
 	)
 
+	// The viewer's code navigation rides the injected LSP manager; cmd owns
+	// its lifecycle. A nil manager leaves the pane readable without gd/gr.
+	var codeNav pane.CodeNav
+	if lspm != nil {
+		codeNav = managerNav{lspm}
+	}
 	e.code = pane.NewCode(e.theme, cwd,
+		codeNav,
 		e.addPendingRef,
 		e.publishToast,
 	)

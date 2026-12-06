@@ -279,6 +279,8 @@ Eğik çizgi seçicide Enter, isteme `/diff` ve ardından bir boşluk ekler; aç
 
 `/code <path>[:line]` tam ekran bir kaynak görüntüleyici açar: sözdizimi vurgulama, CJK uyumlu bir imleç (`j`/`k`, `h`/`l`, `gg`/`G`), dosya içi arama (`/`, ardından `n`/`N`), bir satıra atlamak için `:line`, satırlar için `v` veya imlecin altındaki paragraf için `p`, ardından seçimi modelin okuyacağı bir `path:12-18` başvurusu olarak sohbet girişine teslim etmek için `a`. Bölme dosyaları kendisi okur ve hassas yolları (`~/.ssh`, `.env`, …), ikili dosyaları ve 8 MiB üzerindeki dosyaları bir bildirimle reddeder.
 
+Kod gezinmesi, dosya türünü karşılayan bir language server kuruluysa onun üzerinden çalışır: `gd` imlecin altındaki sembolün tanımına atlar, `gr` referanslarını listeler, `ctrl+o` atlama zincirinde geriye yürür. Tek sonuç doğrudan açılır; birden çok sonuç, her satırın kaynak satırını da gösteren filtrelenebilir bir listede açılır. Sorgular her zaman dosyaları diskteki hâliyle okur.
+
 `Esc` kapatır veya bir aramayı `/` tuşuna basılan yere geri iptal eder. Durum satırı okurken yolu, imleç ve satır sayısını, `v` etkinken seçim boyutunu ve bir arama canlıyken eşleşme sayacını (`2/5`) gösterir.
 
 ## Dal değiştirme

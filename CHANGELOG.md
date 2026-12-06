@@ -30,6 +30,14 @@ This project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.htm
 
 ### Added
 
+- Code navigation in `/code`: `gd` jumps to the definition of the symbol under
+  the caret and `gr` lists its references, answered by the file type's language
+  server (gopls, rust-analyzer, pyright, …). A lone hit jumps straight there,
+  several open a filterable list quoting each hit's source line, and `ctrl+o`
+  walks back through the jumps. While a query is in flight the status row says
+  what is being resolved; stale answers are dropped. The `internal/lsp` manager
+  is constructed and shut down around the TUI run, and the viewer talks to it
+  through a narrow `CodeNav` seam — no bus messages.
 - `internal/lsp`: a lean Language Server Protocol client. Language servers
   (gopls, rust-analyzer, pyright, typescript-language-server, clangd, …) are
   discovered on `$PATH` plus common install dirs and spawn lazily per file

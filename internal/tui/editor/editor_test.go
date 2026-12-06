@@ -188,7 +188,7 @@ func TestActivityChangeRestartsSpinnerPace(t *testing.T) {
 
 func diffEditor(t *testing.T, dir string) *Editor {
 	t.Helper()
-	return NewEditor(app.NewApp(nil), controller.NewBus(nil), &controller.EngineController{}, nil,
+	return NewEditor(app.NewApp(nil), controller.NewBus(nil), &controller.EngineController{}, nil, nil,
 		components.DefaultTheme(), dir, "", nil, nil)
 }
 
@@ -317,6 +317,7 @@ func newTestEditor(t *testing.T) *Editor {
 		app.NewApp(nil),
 		controller.NewBus(nil),
 		&controller.EngineController{},
+		nil,
 		nil,
 		components.DefaultTheme(),
 		dir,
@@ -719,6 +720,7 @@ func failedPromptEditor(t *testing.T) (*Editor, string) {
 		bus,
 		ctrl,
 		nil,
+		nil,
 		components.DefaultTheme(),
 		cwd,
 		"primary",
@@ -876,6 +878,7 @@ func TestLoopStartedMsgClearsModelPicker(t *testing.T) {
 		controller.NewBus(nil),
 		&controller.EngineController{},
 		nil,
+		nil,
 		components.DefaultTheme(),
 		t.TempDir(),
 		"primary",
@@ -964,7 +967,7 @@ func forkEditor(t *testing.T) *Editor {
 	require.NoError(t, err)
 	t.Cleanup(ctrl.Close)
 
-	return NewEditor(app.NewApp(nil), bus, ctrl, nil, components.DefaultTheme(), dir, "primary", nil, nil)
+	return NewEditor(app.NewApp(nil), bus, ctrl, nil, nil, components.DefaultTheme(), dir, "primary", nil, nil)
 }
 
 func TestQueuedExtensionPromptStaysWithRunnerAndSession(t *testing.T) {
@@ -1056,6 +1059,7 @@ func TestPaletteReopenReflectsThinkingSelectionAndModelSwitch(t *testing.T) {
 		app.NewApp(nil),
 		bus,
 		ctrl,
+		nil,
 		nil,
 		components.DefaultTheme(),
 		cwd,
@@ -1194,7 +1198,7 @@ func TestModelPaletteSavesDefaultAndRestoresSession(t *testing.T) {
 	ctrl, err := controller.NewController(bus, proj)
 	require.NoError(t, err)
 	t.Cleanup(ctrl.Close)
-	e := NewEditor(app.NewApp(nil), bus, ctrl, nil, components.DefaultTheme(), cwd,
+	e := NewEditor(app.NewApp(nil), bus, ctrl, nil, nil, components.DefaultTheme(), cwd,
 		"primary", nil, []string{"primary", "secondary"})
 	key := func(code xui.KeyCode, r rune, mods xui.Modifiers) {
 		t.Helper()

@@ -1,10 +1,14 @@
 package pane
 
 import (
+	"context"
+	"errors"
 	"os"
 	"path/filepath"
 	"strings"
+	"sync"
 	"testing"
+	"time"
 
 	"github.com/pulseaiclub/xui"
 	"github.com/stretchr/testify/assert"
@@ -17,8 +21,10 @@ import (
 // harness collects the pane's side effects so tests can assert on them.
 type harness struct {
 	pane   *Code
+	cwd    string
 	toasts []string
 	refs   []chat.Ref
+	nav    *navFake
 }
 
 func newHarness(t *testing.T, files map[string]string) *harness {
@@ -29,20 +35,92 @@ func newHarness(t *testing.T, files map[string]string) *harness {
 		require.NoError(t, os.MkdirAll(filepath.Dir(path), 0o750))
 		require.NoError(t, os.WriteFile(path, []byte(body), 0o600))
 	}
-	h := &harness{}
+	h := &harness{cwd: cwd, nav: &navFake{}}
 	h.pane = NewCode(
 		components.DefaultTheme(),
 		cwd,
+		h.nav,
 		func(ref chat.Ref) { h.refs = append(h.refs, ref) },
 		func(msg string) { h.toasts = append(h.toasts, msg) },
 	)
 	return h
 }
 
+// absJoin resolves a repo-relative path the way the pane does, for building
+// site expectations against absolute LSP answers.
+func (h *harness) absJoin(rel string) string {
+	return filepath.Join(h.cwd, rel)
+}
+
+// navFake is an in-process CodeNav double: each query records its request and
+// answers from the response set for its kind. The pane queries on a
+// goroutine, so the fake's state is mutex-guarded.
+type navFake struct {
+	mu   sync.Mutex
+	def  NavResult
+	refs NavResult
+	reqs []NavRequest
+}
+
+func (f *navFake) Definition(_ context.Context, path string, pos Pos) ([]Site, error) {
+	return f.answer(NavDefinition, path, pos)
+}
+
+func (f *navFake) References(_ context.Context, path string, pos Pos) ([]Site, error) {
+	return f.answer(NavReferences, path, pos)
+}
+
+func (f *navFake) answer(kind NavKind, path string, pos Pos) ([]Site, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.reqs = append(f.reqs, NavRequest{Kind: kind, Path: path, Pos: pos})
+	res := f.def
+	if kind == NavReferences {
+		res = f.refs
+	}
+	return res.Sites, res.Err
+}
+
+// setResponse plants the answer the fake gives to the next query of kind.
+func (f *navFake) setResponse(kind NavKind, res NavResult) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if kind == NavReferences {
+		f.refs = res
+	} else {
+		f.def = res
+	}
+}
+
+func (f *navFake) requests() []NavRequest {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return append([]NavRequest(nil), f.reqs...)
+}
+
+// settle waits for the pane's in-flight query to land and be applied: the
+// query runs on a goroutine and the answer rides the inbox into the next
+// drain, so tests drain until the pane reports no query pending.
+func (h *harness) settle(t *testing.T) {
+	t.Helper()
+	require.Eventually(t, func() bool {
+		h.pane.drainNav()
+		return h.pane.navKind == NavNone
+	}, 2*time.Second, time.Millisecond, "navigation query did not settle")
+}
+
 func (h *harness) key(t *testing.T, r rune) {
 	t.Helper()
 	ctx := &components.EventContext{}
 	h.pane.Handle(ctx, xui.KeyEvent{Press: true, Code: xui.KeyRune, Rune: r})
+}
+
+// chord presses a ctrl combination, e.g. ctrl-o.
+func (h *harness) chord(t *testing.T, r rune) {
+	t.Helper()
+	h.pane.Handle(&components.EventContext{}, xui.KeyEvent{
+		Press: true, Code: xui.KeyRune, Rune: r, Mods: xui.ModCtrl,
+	})
 }
 
 func (h *harness) code(t *testing.T, code xui.KeyCode) {
@@ -604,4 +682,240 @@ func TestReopenDropsPromptState(t *testing.T) {
 	h.pane.Open("a.go")
 	assert.False(t, h.pane.gotoMode)
 	assert.Empty(t, h.pane.gotoBuf)
+}
+
+func navFiles() map[string]string {
+	return map[string]string{
+		"a.go":             "package main\n\nfunc main() {\n\twidget.Reset()\n}\n",
+		"widget/widget.go": "package widget\n\n// Reset clears the state.\nfunc Reset() {}\n",
+	}
+}
+
+// putCaretOnReset parks the caret on Reset's R in a.go line 4.
+func putCaretOnReset(t *testing.T, h *harness) {
+	t.Helper()
+	h.pane.OpenAt("a.go", 4)
+	require.Equal(t, 3, h.pane.line)
+	h.pane.col = 8 // byte offset of Reset inside "\twidget.Reset()"
+}
+
+func TestGoToDefinitionRequestsSymbolPosition(t *testing.T) {
+	h := newHarness(t, navFiles())
+	putCaretOnReset(t, h)
+
+	h.key(t, 'g')
+	h.key(t, 'd')
+	h.settle(t)
+
+	reqs := h.nav.requests()
+	require.Len(t, reqs, 1)
+	assert.Equal(t, NavDefinition, reqs[0].Kind)
+	assert.Equal(t, h.pane.abs, reqs[0].Path)
+	assert.Equal(t, Pos{Line: 4, Col: 9}, reqs[0].Pos, "aimed at the word's first byte")
+	assert.Equal(t, "Reset", h.pane.navWord)
+}
+
+func TestReferencesRequestCarriesKind(t *testing.T) {
+	h := newHarness(t, navFiles())
+	putCaretOnReset(t, h)
+
+	h.key(t, 'g')
+	h.key(t, 'r')
+	h.settle(t)
+
+	reqs := h.nav.requests()
+	require.Len(t, reqs, 1)
+	assert.Equal(t, NavReferences, reqs[0].Kind)
+}
+
+func TestSingleDefinitionJumpsAndBackReturns(t *testing.T) {
+	h := newHarness(t, navFiles())
+	putCaretOnReset(t, h)
+	h.nav.setResponse(NavDefinition, NavResult{
+		Sites: []Site{{Path: h.absJoin("widget/widget.go"), Line: 4}},
+	})
+	h.key(t, 'g')
+	h.key(t, 'd')
+	h.settle(t)
+
+	assert.Contains(t, h.pane.abs, "widget.go", "lone hit jumps straight there")
+	assert.Equal(t, 3, h.pane.line, "caret lands on the definition line")
+	assert.Empty(t, h.toasts, "a clean jump stays quiet")
+	assert.Equal(t, NavNone, h.pane.navKind)
+
+	h.chord(t, 'o')
+	assert.Contains(t, h.pane.abs, "a.go", "ctrl+o walks back to where the jump started")
+	assert.Equal(t, 3, h.pane.line)
+	assert.Equal(t, 8, h.pane.col, "the exact caret is restored, not just the line")
+}
+
+func TestMultipleDefinitionsOpenResultList(t *testing.T) {
+	h := newHarness(t, navFiles())
+	putCaretOnReset(t, h)
+	h.nav.setResponse(NavDefinition, NavResult{Sites: []Site{
+		{Path: h.absJoin("a.go"), Line: 4},
+		{Path: h.absJoin("widget/widget.go"), Line: 4},
+	}})
+	h.key(t, 'g')
+	h.key(t, 'd')
+	h.settle(t)
+
+	assert.True(t, h.pane.sites.Open, "several hits open the result list")
+	require.Len(t, h.pane.sites.Items, 2)
+	assert.Contains(t, h.pane.sites.Items[0].Primary, "a.go:4")
+	assert.Contains(t, h.pane.sites.Items[1].Primary, "widget.go:4")
+	assert.Contains(t, h.pane.sites.Items[1].Detail, "func Reset()", "rows quote the source line")
+
+	// Enter accepts the highlighted row and opens that site.
+	h.code(t, xui.KeyEnter)
+	assert.False(t, h.pane.sites.Open)
+	assert.Contains(t, h.pane.abs, "a.go", "rows sort by path, so the first is a.go")
+	assert.Equal(t, 3, h.pane.line)
+}
+
+func TestResultListEscapeKeepsPaneOpen(t *testing.T) {
+	h := newHarness(t, navFiles())
+	putCaretOnReset(t, h)
+	h.nav.setResponse(NavReferences, NavResult{Sites: []Site{
+		{Path: h.absJoin("a.go"), Line: 4},
+		{Path: h.absJoin("widget/widget.go"), Line: 4},
+	}})
+	h.key(t, 'g')
+	h.key(t, 'r')
+	h.settle(t)
+	require.True(t, h.pane.sites.Open)
+
+	h.code(t, xui.KeyEscape)
+	assert.False(t, h.pane.sites.Open, "esc closes the list")
+	assert.True(t, h.pane.Active(), "the pane stays open underneath")
+}
+
+func TestEmptyReferencesToast(t *testing.T) {
+	h := newHarness(t, navFiles())
+	putCaretOnReset(t, h)
+	h.nav.setResponse(NavReferences, NavResult{})
+	h.key(t, 'g')
+	h.key(t, 'r')
+	h.settle(t)
+
+	require.Len(t, h.toasts, 1)
+	assert.Equal(t, "no references found", h.toasts[0])
+}
+
+func TestNavErrorToastsWithKind(t *testing.T) {
+	h := newHarness(t, navFiles())
+	putCaretOnReset(t, h)
+	h.nav.setResponse(NavDefinition, NavResult{Err: errTestBoom})
+	h.key(t, 'g')
+	h.key(t, 'd')
+	h.settle(t)
+
+	require.Len(t, h.toasts, 1)
+	assert.Contains(t, h.toasts[0], "definition")
+	assert.Contains(t, h.toasts[0], "boom")
+}
+
+func TestStaleNavResultIsDropped(t *testing.T) {
+	h := newHarness(t, navFiles())
+	putCaretOnReset(t, h)
+	h.nav.setResponse(NavDefinition, NavResult{
+		Sites: []Site{{Path: h.absJoin("a.go"), Line: 4}},
+	})
+	h.key(t, 'g')
+	h.key(t, 'd')
+
+	// The reader moves on while the query is in flight; the late answer is
+	// stale by token and must not yank the reader back.
+	h.pane.OpenAt("widget/widget.go", 1)
+	h.pane.drainNav()
+
+	assert.Contains(t, h.pane.abs, "widget.go", "the stale answer must not yank the reader back")
+	assert.Empty(t, h.toasts)
+	assert.False(t, h.pane.sites.Open)
+}
+
+func TestNewerNavTokenSupersedesOldResult(t *testing.T) {
+	h := newHarness(t, navFiles())
+	putCaretOnReset(t, h)
+	h.nav.setResponse(NavDefinition, NavResult{
+		Sites: []Site{{Path: h.absJoin("widget/widget.go"), Line: 4}},
+	})
+	h.nav.setResponse(NavReferences, NavResult{Sites: []Site{
+		{Path: h.absJoin("a.go"), Line: 4},
+		{Path: h.absJoin("widget/widget.go"), Line: 4},
+	}})
+	h.key(t, 'g')
+	h.key(t, 'd') // request 1 goes stale the moment request 2 is made
+	h.key(t, 'g')
+	h.key(t, 'r') // request 2
+	h.settle(t)
+
+	// Whatever order the goroutines land in, the definition answer is stale by
+	// token and the references answer wins the inbox.
+	assert.Contains(t, h.pane.abs, "a.go", "the stale definition answer must not jump")
+	assert.True(t, h.pane.sites.Open, "the references answer opens its list")
+	assert.Len(t, h.pane.sites.Items, 2)
+}
+
+var errTestBoom = errors.New("boom")
+
+func TestNavWithoutAdapterToasts(t *testing.T) {
+	h := newHarness(t, navFiles())
+	h.pane.nav = nil
+	h.pane.OpenAt("a.go", 4)
+
+	h.key(t, 'g')
+	h.key(t, 'd')
+
+	assert.Empty(t, h.nav.requests())
+	require.Len(t, h.toasts, 1)
+	assert.Equal(t, "code navigation unavailable", h.toasts[0])
+}
+
+func TestNavWithoutSymbolUnderCaretToasts(t *testing.T) {
+	h := newHarness(t, navFiles())
+	h.pane.OpenAt("a.go", 2) // blank line
+
+	h.key(t, 'g')
+	h.key(t, 'd')
+
+	assert.Empty(t, h.nav.requests())
+	require.Len(t, h.toasts, 1)
+	assert.Equal(t, "no symbol under cursor", h.toasts[0])
+}
+
+func TestJumpBackWithoutMarkToasts(t *testing.T) {
+	h := newHarness(t, navFiles())
+	h.pane.OpenAt("a.go", 1)
+
+	h.chord(t, 'o')
+
+	require.Len(t, h.toasts, 1)
+	assert.Contains(t, h.toasts[0], "back")
+}
+
+func TestNavPendingShowsInStatusRow(t *testing.T) {
+	h := newHarness(t, navFiles())
+	putCaretOnReset(t, h)
+	h.nav.setResponse(NavDefinition, NavResult{})
+	h.key(t, 'g')
+	h.key(t, 'd')
+
+	assert.Contains(t, h.pane.status(), "definition")
+	assert.Contains(t, h.pane.status(), "Reset")
+
+	h.settle(t)
+	assert.NotContains(t, h.pane.status(), "definition", "the pending marker clears with the answer")
+}
+
+func TestOpenAtInvalidatesPendingNav(t *testing.T) {
+	h := newHarness(t, navFiles())
+	putCaretOnReset(t, h)
+	h.key(t, 'g')
+	h.key(t, 'd')
+
+	require.NotEqual(t, NavNone, h.pane.navKind)
+	h.pane.OpenAt("a.go", 1)
+	assert.Equal(t, NavNone, h.pane.navKind, "a file switch forgets the in-flight query")
+	assert.False(t, h.pane.sites.Open)
 }

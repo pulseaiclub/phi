@@ -9,6 +9,7 @@ import (
 	"github.com/pulseaiclub/xui"
 
 	"github.com/pulseaiclub/phi/internal/components/app"
+	"github.com/pulseaiclub/phi/internal/lsp"
 	"github.com/pulseaiclub/phi/internal/project"
 	"github.com/pulseaiclub/phi/internal/tui/controller"
 	"github.com/pulseaiclub/phi/internal/tui/editor"
@@ -79,11 +80,17 @@ func runTUI() error {
 		return exitCode(ExitError)
 	}
 
+	// The language servers behind /code navigation live for the whole run;
+	// servers spawn lazily per file type, and Close reaps them at exit.
+	lspm := lsp.NewManager(cwd)
+	defer lspm.Close()
+
 	application := app.NewApp(vx, app.WithAnim(true))
 	ui := editor.NewEditor(
 		application,
 		bus,
 		ctrl,
+		lspm,
 		vx,
 		proj.Config().Theme(),
 		cwd,
@@ -91,6 +98,7 @@ func runTUI() error {
 		proj.Config().SkillPaths,
 		modelNames,
 	)
+
 	redraw.Bind(ui.RequestRedraw)
 	ui.StartUpdateCheck(proj.Global().Root())
 	ui.StartBranchWatch()
