@@ -27,7 +27,7 @@ func loadExt(t *testing.T, host core.HostConfig, mainGo string) *core.Runner {
 	root := t.TempDir()
 	extDir := filepath.Join(root, "test")
 	require.NoError(t, create.Materialize(t.Context(), extDir, "test", "0.0.1", mainGo))
-	r, warns, err := extension.LoadWithHost(root, "", host)
+	r, warns, err := extension.LoadWithHost(t.Context(), root, "", host)
 	require.NoError(t, err)
 	require.Empty(t, warns, "unexpected warnings: %v", warns)
 	t.Cleanup(r.Close)

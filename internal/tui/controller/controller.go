@@ -421,6 +421,7 @@ func loadStartupExtensions(
 		RefreshTools: func() { bus.Publish(ExtTopologyChangedMsg{}) },
 	}
 	r, warns, err := extension.LoadWithHost(
+		context.Background(),
 		proj.Global().ExtensionsDir(),
 		proj.ExtensionsDir(),
 		core.HostConfig{
@@ -480,6 +481,7 @@ func (c *EngineController) loadExtensions(sess *agent.Session) (*core.Runner, []
 		RefreshTools: c.requestTopologyRefresh,
 	}
 	r, warns, err := extension.LoadWithHost(
+		context.Background(),
 		c.proj.Global().ExtensionsDir(),
 		c.proj.ExtensionsDir(),
 		core.HostConfig{

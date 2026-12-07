@@ -12,12 +12,16 @@ import (
 
 // Load discovers PXB extensions and spawns each subprocess.
 func Load(userDir, projectDir string) (*core.Runner, []loader.Warning, error) {
-	return LoadWithHost(userDir, projectDir, core.HostConfig{})
+	return LoadWithHost(context.Background(), userDir, projectDir, core.HostConfig{})
 }
 
 // LoadWithHost discovers PXB extensions and starts them with the host state
 // already installed. Initial topology changes are intentionally silent.
-func LoadWithHost(userDir, projectDir string, cfg core.HostConfig) (*core.Runner, []loader.Warning, error) {
+func LoadWithHost(
+	ctx context.Context,
+	userDir, projectDir string,
+	cfg core.HostConfig,
+) (*core.Runner, []loader.Warning, error) {
 	found, warns, err := loader.Discover(userDir, projectDir)
 	if err != nil {
 		return nil, warns, err
@@ -42,7 +46,6 @@ func LoadWithHost(userDir, projectDir string, cfg core.HostConfig) (*core.Runner
 		SessionID:  cfg.Host.SessionID,
 		Transports: cfg.Transports,
 	}
-	ctx := context.Background()
 	for _, d := range found {
 		f := core.NewFiber(d.Manifest.Name, d)
 		if err := f.Load(ctx, env); err != nil {

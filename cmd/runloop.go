@@ -162,7 +162,7 @@ func runHeadless(opts runOptions) error {
 	}
 
 	rt := agent.Runtime{MCP: mcpPool, Jobs: jobs}
-	extRunner = loadRunExtensions(bs, core.HostConfig{
+	extRunner = loadRunExtensions(ctx, bs, core.HostConfig{
 		Host: ext.HostOpts{
 			Cwd: sess.Cwd(), SessionID: sess.ID(),
 			// No interactive surface: toasts go to stderr, confirms are refused.
@@ -193,8 +193,8 @@ func runHeadless(opts runOptions) error {
 
 // loadRunExtensions discovers user + project extensions for headless `phi run`.
 // Failures are non-fatal (fail-open). Warnings go to stderr as a one-line hint.
-func loadRunExtensions(bs *runBootstrap, host core.HostConfig) *core.Runner {
-	r, warns, err := extension.LoadWithHost(bs.Proj.Global().ExtensionsDir(), bs.Proj.ExtensionsDir(), host)
+func loadRunExtensions(ctx context.Context, bs *runBootstrap, host core.HostConfig) *core.Runner {
+	r, warns, err := extension.LoadWithHost(ctx, bs.Proj.Global().ExtensionsDir(), bs.Proj.ExtensionsDir(), host)
 	if err != nil {
 		fmt.Fprintln(os.Stderr, "warning: extensions:", err)
 		return nil
