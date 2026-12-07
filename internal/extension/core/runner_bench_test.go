@@ -36,7 +36,7 @@ func benchRunner(n int) *Runner {
 		})
 
 		name := fmt.Sprintf("ext%02d", i)
-		f := NewFiber(name, loader.Discovered{Manifest: loader.Manifest{Name: name}})
+		f := NewFiber(name, loader.Extension{Manifest: loader.Manifest{Name: name}})
 		f.Attach(api, FiberActive)
 		fibers[name] = f
 	}

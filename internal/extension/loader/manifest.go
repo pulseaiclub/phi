@@ -16,7 +16,7 @@ type Manifest struct {
 	Exec    string   `yaml:"exec"              json:"exec"`
 	Args    []string `yaml:"args,omitempty"    json:"args,omitempty"`
 	// Transport selects the carrier: empty or "pxb" is a subprocess speaking
-	// PXB over stdio. The kernel resolves the name (core.TransportSet); the
+	// PXB over stdio. The host resolves the name (transport.Set); the
 	// loader only carries it.
 	Transport   string `yaml:"transport,omitempty"   json:"transport,omitempty"`
 	Description string `yaml:"description,omitempty" json:"description,omitempty"`
