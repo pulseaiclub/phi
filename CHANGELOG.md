@@ -16,6 +16,7 @@ This project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.htm
 
 ### Fixed
 
+- Tables in the Japanese README render without an empty first column.
 - Sub-agent jobs now publish a reliable terminal update on LLM API failure. The
   originating agent row shows the failure and its error even before `agent_wait`
   returns, instead of remaining visually stuck in `running`. Completed jobs stay
