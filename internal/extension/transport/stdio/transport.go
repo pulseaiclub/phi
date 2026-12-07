@@ -45,7 +45,6 @@ type Transport struct {
 	wr *pxb.Writer
 	rd *pxb.Reader
 
-	hello     pxb.Hello
 	cmds      []pxb.RegisterCommand
 	tools     []pxb.RegisterTool
 	models    []pxb.RegisterModel
@@ -135,7 +134,7 @@ func (s *modelStream) close() {
 }
 
 // Start launches manifest.Exec and completes the PXB handshake.
-func Start(ctx context.Context, m loader.Manifest, dir, logDir, cwd, sessionID string) (*Transport, error) {
+func Start(ctx context.Context, m loader.Manifest, dir, logDir, cwd, sessionID string) (t *Transport, err error) {
 	if m.Exec == "" {
 		return nil, errors.New("extension: empty exec")
 	}
@@ -157,29 +156,34 @@ func Start(ctx context.Context, m loader.Manifest, dir, logDir, cwd, sessionID s
 	if err != nil {
 		return nil, err
 	}
+	defer func() {
+		if t == nil {
+			_ = logFile.Close()
+		}
+	}()
 
 	cmd := exec.CommandContext(ctx, execPath, m.Args...)
 	cmd.Dir = dir
 	cmd.Stderr = logFile
 	stdin, err := cmd.StdinPipe()
 	if err != nil {
-		_ = logFile.Close()
 		return nil, err
 	}
 	stdout, err := cmd.StdoutPipe()
 	if err != nil {
-		_ = stdin.Close()
-		_ = logFile.Close()
 		return nil, err
 	}
+	defer func() {
+		if t == nil {
+			_ = stdin.Close()
+			_ = stdout.Close()
+		}
+	}()
 	if err := cmd.Start(); err != nil {
-		_ = stdin.Close()
-		_ = stdout.Close()
-		_ = logFile.Close()
 		return nil, fmt.Errorf("extension %q: start: %w", m.Name, err)
 	}
 
-	t := &Transport{
+	t = &Transport{
 		Manifest:  m,
 		Dir:       dir,
 		LogPath:   logPath,
@@ -231,7 +235,6 @@ func (t *Transport) handshake(ctx context.Context, cwd, sessionID string) error 
 			pxb.ProtocolVersion,
 		)
 	}
-	t.hello = hello
 	// Extensions advertising CapLargeFrames accept ModelInvoke frames past the
 	// 16 MiB default — full conversation histories get big. Older extensions
 	// keep the default cap and fail exactly as before.

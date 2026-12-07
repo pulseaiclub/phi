@@ -15,7 +15,6 @@ import (
 	ext "github.com/pulseaiclub/phi/ext/go"
 	"github.com/pulseaiclub/phi/ext/go/pxb"
 	"github.com/pulseaiclub/phi/internal/extension"
-	"github.com/pulseaiclub/phi/internal/extension/create"
 )
 
 func TestLoadAndPreToolBlock(t *testing.T) {
@@ -49,7 +48,7 @@ func main() {
 	_ = m.Run()
 }
 `
-	require.NoError(t, create.Materialize(t.Context(), extDir, "guard", "0.0.1", src))
+	require.NoError(t, extension.Materialize(t.Context(), extDir, "guard", "0.0.1", src))
 
 	r, warns, err := extension.Load(root, "")
 	require.NoError(t, err)
@@ -110,7 +109,7 @@ func main() {
 	_ = m.Run()
 }
 `
-	require.NoError(t, create.Materialize(t.Context(), extDir, "greet", "0.0.1", src))
+	require.NoError(t, extension.Materialize(t.Context(), extDir, "greet", "0.0.1", src))
 	r, warns, err := extension.Load(root, "")
 	require.NoError(t, err)
 	require.Empty(t, warns, "%v", warns)
@@ -153,7 +152,7 @@ func main() {
 	_ = m.Run()
 }
 `
-	require.NoError(t, create.Materialize(t.Context(), extDir, "slow", "0.0.1", src))
+	require.NoError(t, extension.Materialize(t.Context(), extDir, "slow", "0.0.1", src))
 	m, err := loader.ReadManifest(extDir)
 	require.NoError(t, err)
 	proc, err := stdio.Start(t.Context(), m, extDir, t.TempDir(), root, "")
@@ -193,7 +192,7 @@ func main() {
 	_ = m.Run()
 }
 `
-	require.NoError(t, create.Materialize(t.Context(), extDir, "detail", "0.0.1", src))
+	require.NoError(t, extension.Materialize(t.Context(), extDir, "detail", "0.0.1", src))
 	m, err := loader.ReadManifest(extDir)
 	require.NoError(t, err)
 	proc, err := stdio.Start(t.Context(), m, extDir, t.TempDir(), root, "")
@@ -234,7 +233,7 @@ func main() {
 	_ = m.Run()
 }
 `
-	require.NoError(t, create.Materialize(t.Context(), extDir, "readable", "0.0.1", src))
+	require.NoError(t, extension.Materialize(t.Context(), extDir, "readable", "0.0.1", src))
 	m, err := loader.ReadManifest(extDir)
 	require.NoError(t, err)
 	proc, err := stdio.Start(t.Context(), m, extDir, t.TempDir(), root, "")
@@ -272,7 +271,7 @@ func main() {
 	_ = m.Run()
 }
 `
-	require.NoError(t, create.Materialize(t.Context(), extDir, "plan", "0.0.1", src))
+	require.NoError(t, extension.Materialize(t.Context(), extDir, "plan", "0.0.1", src))
 	m, err := loader.ReadManifest(extDir)
 	require.NoError(t, err)
 	proc, err := stdio.Start(t.Context(), m, extDir, t.TempDir(), root, "")
