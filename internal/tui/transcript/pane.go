@@ -80,6 +80,7 @@ func NewTranscriptPane(theme components.Theme, spin *status.Spinner, brand strin
 	t.mapper.Children = t.subagents.Children
 	t.mapper.ChildrenByJob = t.subagents.ChildrenByJob
 	t.mapper.LabelByJob = t.subagents.Label
+	t.mapper.ResultByJob = t.subagents.Result
 	return t
 }
 
@@ -182,6 +183,7 @@ func (t *TranscriptPane) ResetSubagents() {
 	t.mapper.Children = t.subagents.Children
 	t.mapper.ChildrenByJob = t.subagents.ChildrenByJob
 	t.mapper.LabelByJob = t.subagents.Label
+	t.mapper.ResultByJob = t.subagents.Result
 }
 
 // SetTheme updates transcript chrome and existing widgets.

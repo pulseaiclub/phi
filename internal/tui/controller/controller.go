@@ -128,6 +128,9 @@ func NewController(bus *Bus, proj *project.Project) (controller *EngineControlle
 		func() extension.Extensions {
 			return c.Extensions()
 		},
+		job.WithOnTerminal(func(p job.Progress) {
+			c.publish(JobProgressMsg{Progress: p})
+		}),
 	)
 	if err != nil {
 		return nil, err
@@ -199,6 +202,9 @@ type progressSig struct {
 }
 
 func (c *EngineController) shouldPublishJobProgress(p job.Progress) bool {
+	if p.JobStatus.Terminal() {
+		return true
+	}
 	slot := progressSlot{job: p.JobID, tool: p.ToolUseID}
 	if p.ToolUseID == "" {
 		slot.name = p.Name

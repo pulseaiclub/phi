@@ -6,6 +6,7 @@ import (
 	"github.com/pulseaiclub/phi/internal/components"
 	"github.com/pulseaiclub/phi/internal/components/block"
 	"github.com/pulseaiclub/phi/internal/components/status"
+	"github.com/pulseaiclub/phi/internal/job"
 	"github.com/pulseaiclub/phi/internal/session"
 	"github.com/pulseaiclub/phi/internal/tools/agenttool"
 )
@@ -23,6 +24,8 @@ type Mapper struct {
 	ChildrenByJob func(jobID string) []block.ChildTool
 	// LabelByJob returns the human label of a job id ("explore: find auth").
 	LabelByJob func(jobID string) string
+	// ResultByJob returns a terminal update received independently of agent_wait.
+	ResultByJob func(jobID string) agenttool.AgentResult
 }
 
 // NewMapper builds a Mapper with the given theme, spinner, and invalidation callback.
@@ -64,8 +67,6 @@ func (m *Mapper) Sync(
 		case *block.ToolBlock:
 			m.expanded[id] = b.Expanded
 		case *block.BashBlock:
-			m.expanded[id] = b.Expanded
-		case *block.AgentBlock:
 			m.expanded[id] = b.Expanded
 		}
 	}
@@ -383,6 +384,24 @@ func (m *Mapper) fillAgentBlock(a *block.AgentBlock, it session.Item) {
 	a.Error = run.Error
 
 	parsed := agenttool.ParseAgentResult(run.Output)
+	if a.HideName && m.ResultByJob != nil && parsed.JobID != "" {
+		if latest := m.ResultByJob(parsed.JobID); latest.OK {
+			parsed = latest
+		}
+	}
+	if parsed.Terminal() {
+		switch job.Status(parsed.Status) {
+		case job.StatusFailed, job.StatusTimedOut:
+			a.Status = status.ToolError
+		case job.StatusCancelled:
+			a.Status = status.ToolCancelled
+		default:
+			a.Status = status.ToolDone
+		}
+	}
+	if a.Error == "" {
+		a.Error = parsed.Error
+	}
 	if sum := parsed.RenderableSummary(); sum != "" {
 		a.Summary = sum
 	} else {
@@ -401,7 +420,7 @@ func (m *Mapper) fillAgentBlock(a *block.AgentBlock, it session.Item) {
 
 	if exp, ok := m.expanded[it.ID]; ok {
 		a.Expanded = exp
-	} else if a.Status == status.ToolRunning || len(a.Children) > 0 || a.Summary != "" {
+	} else if a.Status == status.ToolRunning || len(a.Children) > 0 || a.Summary != "" || a.Error != "" {
 		a.Expanded = true
 	}
 }

@@ -77,6 +77,44 @@ func TestMapperAgentBlockSummaryAndChildren(t *testing.T) {
 	assert.NotContains(t, txt, "agent_spawn", "tool name is noise next to the label")
 }
 
+func TestMapperAgentFailureUsesTerminalProgress(t *testing.T) {
+	store := transcript.NewSubagentStore()
+	m := transcript.NewMapper(components.DefaultTheme(), nil, nil)
+	m.ResultByJob = store.Result
+	snap := session.Snapshot{
+		Messages: []session.Message{{
+			ID: "m1", Role: session.RoleAssistant, State: session.StateComplete,
+			Content: []session.ContentBlock{{
+				Type: session.BlockToolUse, ID: "call_agent", Name: "agent_spawn",
+				Input: `{"prompt":"p"}`, Complete: true,
+			}},
+		}},
+		Tools: map[string]session.ToolRun{
+			"call_agent": {
+				ToolUseID: "call_agent", Name: "agent_spawn", Status: session.ToolDone,
+				Output: `{"job_id":"job_failed","status":"running"}`,
+			},
+		},
+	}
+
+	entries, ids, _ := m.Sync(nil, nil, snap)
+	store.ApplyProgress(job.Progress{
+		JobID: "job_failed", ParentToolUseID: "call_agent", JobStatus: job.StatusFailed,
+		Error: "LLM API error (401): invalid API key",
+	})
+	entries, _, dirty := m.Sync(entries, ids, snap)
+	require.Equal(t, []int{0}, dirty)
+	agentBlock, ok := entries[0].(*block.AgentBlock)
+	require.True(t, ok)
+	assert.Equal(t, status.ToolError, agentBlock.Status)
+	assert.Equal(t, "LLM API error (401): invalid API key", agentBlock.Error)
+	assert.True(t, agentBlock.Expanded)
+	rendered := components.SurfaceText(agentBlock.Draw(components.DrawContext{
+		Max: components.Size{Width: 100, Height: 20},
+	}))
+	assert.Contains(t, rendered, "LLM API error (401)")
+}
+
 func TestMapperAgentWaitSummaryOnly(t *testing.T) {
 	store := transcript.NewSubagentStore()
 	store.ApplyProgress(job.Progress{

@@ -21,6 +21,7 @@ type managerConfig struct {
 	roleModels         map[Role]core.ModelConfig
 	recovery           RecoveryMode
 	onStoreError       func(op, jobID string, err error)
+	onTerminal         func(Progress)
 	store              Store
 }
 
@@ -49,6 +50,12 @@ func WithOnStoreError(fn func(op, jobID string, err error)) Option {
 	return func(c *managerConfig) { c.onStoreError = fn }
 }
 
+// WithOnTerminal registers a reliable terminal-state callback. It runs after
+// the job metadata is terminal and the live job has been removed.
+func WithOnTerminal(fn func(Progress)) Option {
+	return func(c *managerConfig) { c.onTerminal = fn }
+}
+
 // WithStore replaces the default filesystem-backed job store.
 func WithStore(store Store) Option {
 	return func(c *managerConfig) { c.store = store }
@@ -61,6 +68,7 @@ type Manager struct {
 	maxConcurrent      int
 	progressBufferSize int
 	onStoreError       func(op, jobID string, err error)
+	onTerminal         func(Progress)
 
 	mu         sync.Mutex
 	roleModels map[Role]core.ModelConfig
@@ -118,6 +126,7 @@ func New(root string, runner Runner, opts ...Option) (*Manager, error) {
 		maxConcurrent:      cfg.maxConcurrent,
 		progressBufferSize: cfg.progressBufferSize,
 		onStoreError:       cfg.onStoreError,
+		onTerminal:         cfg.onTerminal,
 		roleModels:         maps.Clone(cfg.roleModels),
 		slots:              make(chan struct{}, cfg.maxConcurrent),
 		jobs:               make(map[string]*liveJob),
@@ -346,6 +355,13 @@ func (m *Manager) run(ctx context.Context, lj *liveJob) {
 	m.mu.Lock()
 	delete(m.jobs, meta.ID)
 	m.mu.Unlock()
+
+	if m.onTerminal != nil {
+		m.onTerminal(Progress{
+			JobID: meta.ID, ParentToolUseID: lj.parentToolUseID,
+			JobStatus: meta.Status, Result: summary, Error: meta.Error, Time: time.Now().UTC(),
+		})
+	}
 }
 
 func (m *Manager) setLiveMeta(meta Meta) {

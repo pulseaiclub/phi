@@ -13,6 +13,7 @@ import (
 	"sync"
 	"sync/atomic"
 	"testing"
+	"time"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -44,6 +45,36 @@ func jsonMarshalDelta(content string) string {
 	content = strings.ReplaceAll(content, `"`, `\"`)
 	content = strings.ReplaceAll(content, "\n", `\n`)
 	return `{"choices":[{"delta":{"role":"assistant","content":"` + content + `"}}]}`
+}
+
+func TestEngineRunnerAPIErrorFailsJob(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		http.Error(w, "invalid API key", http.StatusUnauthorized)
+	}))
+	defer srv.Close()
+
+	updates := make(chan job.Progress, 1)
+	mgr, err := agent.NewJobManager(t.TempDir(), map[job.Role]core.ModelConfig{
+		job.RoleExplore: {Name: "fake", BaseURL: srv.URL, APIKey: "bad"},
+	}, nil, job.WithOnTerminal(func(p job.Progress) { updates <- p }))
+	require.NoError(t, err)
+	t.Cleanup(func() { _ = mgr.Close(t.Context()) })
+
+	info, err := mgr.Spawn(t.Context(), job.SpawnRequest{Prompt: "fail", WorkDir: t.TempDir()})
+	require.NoError(t, err)
+	res, err := mgr.Wait(t.Context(), info.ID)
+	require.NoError(t, err)
+	assert.Equal(t, job.StatusFailed, res.Info.Status)
+	assert.Contains(t, res.Info.Error, "LLM API error (401)")
+
+	select {
+	case terminal := <-updates:
+		assert.Equal(t, info.ID, terminal.JobID)
+		assert.Equal(t, res.Info.Status, terminal.JobStatus)
+		assert.Equal(t, res.Info.Error, terminal.Error)
+	case <-time.After(time.Second):
+		t.Fatal("terminal job update was not published")
+	}
 }
 
 func TestEngineRunnerViaJobManager(t *testing.T) {

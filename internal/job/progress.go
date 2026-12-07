@@ -10,5 +10,8 @@ type Progress struct {
 	Name            string
 	Status          string // session.ToolStatus.String(); decode with session.ParseToolStatus
 	Detail          string
+	JobStatus       Status // terminal job lifecycle update; empty for tool progress
+	Result          string
+	Error           string
 	Time            time.Time
 }

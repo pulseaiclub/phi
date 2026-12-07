@@ -22,6 +22,9 @@ type subagentView struct {
 	ParentToolUseID string
 	Label           string // "explore: find auth"; never a job id
 	Children        []block.ChildTool
+	Status          job.Status
+	Result          string
+	Error           string
 	childIdx        map[childKey]int // never nil; created with the view
 }
 
@@ -76,7 +79,7 @@ func (s *SubagentStore) lookupLocked(jobID, parentToolUseID string) *subagentVie
 	return nil
 }
 
-// ApplyProgress upserts a child tool row under the parent agent tool.
+// ApplyProgress upserts a child tool row or records a terminal job result.
 // Returns true when the nested tree view actually changed.
 func (s *SubagentStore) ApplyProgress(p job.Progress) bool {
 	if p.JobID == "" && p.ParentToolUseID == "" {
@@ -85,6 +88,15 @@ func (s *SubagentStore) ApplyProgress(p job.Progress) bool {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	v := s.viewLocked(p.JobID, p.ParentToolUseID)
+	if p.JobStatus.Terminal() {
+		if v.Status == p.JobStatus && v.Result == p.Result && v.Error == p.Error {
+			return false
+		}
+		v.Status = p.JobStatus
+		v.Result = p.Result
+		v.Error = p.Error
+		return true
+	}
 	key := childKey{tool: p.ToolUseID}
 	if p.ToolUseID == "" {
 		key.name, key.detail = p.Name, p.Detail
@@ -116,6 +128,24 @@ func (s *SubagentStore) ApplyResult(parentToolUseID string, r agenttool.AgentRes
 	v := s.viewLocked(r.JobID, parentToolUseID)
 	if r.Label != "" {
 		v.Label = r.Label
+	}
+	if r.Terminal() && !v.Status.Terminal() {
+		v.Status = job.Status(r.Status)
+		v.Result = r.Summary
+		v.Error = r.Error
+	}
+}
+
+// Result returns the terminal state of a job, or an empty result while running.
+func (s *SubagentStore) Result(jobID string) agenttool.AgentResult {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	v := s.byJob[jobID]
+	if v == nil || !v.Status.Terminal() {
+		return agenttool.AgentResult{}
+	}
+	return agenttool.AgentResult{
+		JobID: v.JobID, Status: string(v.Status), Summary: v.Result, Error: v.Error, OK: true,
 	}
 }
 
