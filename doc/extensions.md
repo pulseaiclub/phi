@@ -532,10 +532,11 @@ them under management.
 | `internal/extension/ui` | host UI | composable `ext.UI`: `Funcs` / `Interceptor` / `Chain` / `Multi` plus the ready-made `MinLevel` / `AutoConfirm` / `Log` layers (see [extension-architecture.md](extension-architecture.md#host-ui)) |
 | `internal/extension/loader` | config | `phi.yaml` (`Manifest`) and directory discovery |
 | `internal/extension/install` | distribution | the extensions dir as a store: install / update / remove / list + install metadata |
-| `internal/extension/create` | scaffolding | `Materialize` (test and example extensions) |
+
+`internal/extension.Materialize` builds test extension fixtures without shipping precompiled binaries.
 
 Imports point down only: `extension/ui → ext` (SDK types only), `core → transport → loader`,
-`transport/stdio → transport`, `install → loader`; `create` stands alone.
+`transport/stdio → transport`, `install → loader`.
 `agent` and `tui` import the top package for `Load` plus `core` and `ui` directly;
 `cmd` is the sole importer of `install`.
 
