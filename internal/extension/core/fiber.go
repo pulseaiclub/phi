@@ -58,8 +58,8 @@ func (s FiberState) String() string {
 //     err) and is the only lock read paths take.
 type Fiber struct {
 	// Immutable after construction.
-	ID         string
-	Discovered loader.Discovered
+	ID        string
+	Extension loader.Extension
 
 	opMu sync.Mutex
 
@@ -82,8 +82,8 @@ type StartEnv struct {
 }
 
 // NewFiber creates a fiber from a discovered extension. No transport is started.
-func NewFiber(id string, discovered loader.Discovered) *Fiber {
-	return &Fiber{ID: id, Discovered: discovered, state: FiberPending}
+func NewFiber(id string, extension loader.Extension) *Fiber {
+	return &Fiber{ID: id, Extension: extension, state: FiberPending}
 }
 
 // Attach installs an API and state without a transport. Host-side benchmarks
@@ -258,7 +258,7 @@ func (f *Fiber) Unload() error {
 // the API from its registrations. Start failures surface here, so callers
 // never publish a half-ready transport.
 func (f *Fiber) startTransport(ctx context.Context, env StartEnv) (Transport, *ext.API, error) {
-	tr, err := env.Transports.Start(ctx, f.Discovered, env)
+	tr, err := env.Transports.Start(ctx, f.Extension, env)
 	if err != nil {
 		return nil, nil, fmt.Errorf("start: %w", err)
 	}

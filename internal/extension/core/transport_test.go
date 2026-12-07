@@ -117,7 +117,7 @@ func (f *fakeTransport) Close() error {
 func (f *fakeTransport) Closed() bool { return f.closed.Load() }
 
 func TestTransportSetSelectsByManifest(t *testing.T) {
-	d := loader.Discovered{Manifest: loader.Manifest{Name: "x"}}
+	d := loader.Extension{Manifest: loader.Manifest{Name: "x"}}
 
 	// No transport named and no set: the PXB subprocess, which here fails on
 	// the missing exec — proof the default still funnels into StartProc.
@@ -132,7 +132,7 @@ func TestTransportSetSelectsByManifest(t *testing.T) {
 
 	fake := newFakeTransport()
 	factory := TransportFactoryFn(
-		func(_ context.Context, got loader.Discovered, env StartEnv) (Transport, error) {
+		func(_ context.Context, got loader.Extension, env StartEnv) (Transport, error) {
 			assert.Equal(t, "x", got.Manifest.Name)
 			assert.Equal(t, "/logs", env.LogDir)
 			assert.Equal(t, "/work", env.Cwd)

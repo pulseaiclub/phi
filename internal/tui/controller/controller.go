@@ -37,7 +37,7 @@ type ExtRunner interface {
 	extension.Extensions
 
 	// Lifecycle management.
-	Loaded() []loader.Discovered
+	Loaded() []loader.Extension
 	ListExtensions() map[string]core.FiberState
 	UnloadExtension(name string) error
 	ReloadExtension(name string) error
@@ -355,7 +355,7 @@ func (c *EngineController) swapExtensionRunner(r *core.Runner) {
 	c.publish(ExtSessionEffectsMsg{Status: "", StatusSet: true})
 }
 
-func (c *EngineController) ListExtensions() ([]loader.Discovered, []loader.Warning, error) {
+func (c *EngineController) ListExtensions() ([]loader.Extension, []loader.Warning, error) {
 	return loader.Discover(c.proj.Global().ExtensionsDir(), c.proj.ExtensionsDir())
 }
 

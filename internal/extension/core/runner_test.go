@@ -24,7 +24,7 @@ func TestRunnerDispatchesThroughTransport(t *testing.T) {
 	fake.tools = []pxb.RegisterTool{{Name: "ping"}}
 	fake.cmds = []pxb.RegisterCommand{{Name: "go"}}
 	fake.models = []pxb.RegisterModel{{Name: "m", Conn: pxb.ConnExt}}
-	factory := TransportFactoryFn(func(context.Context, loader.Discovered, StartEnv) (Transport, error) {
+	factory := TransportFactoryFn(func(context.Context, loader.Extension, StartEnv) (Transport, error) {
 		return fake, nil
 	})
 
@@ -33,7 +33,7 @@ func TestRunnerDispatchesThroughTransport(t *testing.T) {
 		Transports: TransportSet{"fake": factory},
 	})
 
-	require.NoError(t, r.LoadExtension(t.Context(), loader.Discovered{
+	require.NoError(t, r.LoadExtension(t.Context(), loader.Extension{
 		Manifest: loader.Manifest{Name: "fake", Transport: "fake"},
 	}))
 	assert.Equal(t, FiberActive, r.ListExtensions()["fake"])

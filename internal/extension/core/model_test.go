@@ -24,7 +24,7 @@ import (
 // failed, disposed) belong in the fiber and lifecycle tests instead.
 func handBuiltFiber(name string) (*Fiber, *ext.API) {
 	api := ext.NewAPI()
-	f := NewFiber(name, loader.Discovered{Manifest: loader.Manifest{Name: name}})
+	f := NewFiber(name, loader.Extension{Manifest: loader.Manifest{Name: name}})
 	f.Attach(api, FiberActive)
 	return f, api
 }
@@ -177,7 +177,7 @@ func TestRunnerLifecycleNotifications(t *testing.T) {
 	// A failed reload still reports the transition, because the fiber may have
 	// flipped to failed and the host has to refresh what it shows.
 	bad, _ := handBuiltFiber("beta")
-	bad.Discovered = loader.Discovered{
+	bad.Extension = loader.Extension{
 		Manifest: loader.Manifest{Name: "beta", Exec: "/nonexistent/phi-test-ext"},
 	}
 	r.mu.Lock()
@@ -190,7 +190,7 @@ func TestRunnerLifecycleNotifications(t *testing.T) {
 
 func TestRunnerLoadExtensionRejectsDuplicate(t *testing.T) {
 	r := NewRunner(t.TempDir())
-	discovered := loader.Discovered{
+	discovered := loader.Extension{
 		Manifest: loader.Manifest{Name: "dup", Exec: "/nonexistent/phi-test-ext"},
 	}
 	assert.Error(t, r.LoadExtension(t.Context(), discovered))
@@ -232,7 +232,7 @@ func TestRunnerCloseUnloadsEverything(t *testing.T) {
 	r.Close() // idempotent
 
 	// A closed runner must refuse instead of writing into a nil map.
-	assert.ErrorContains(t, r.LoadExtension(t.Context(), loader.Discovered{
+	assert.ErrorContains(t, r.LoadExtension(t.Context(), loader.Extension{
 		Manifest: loader.Manifest{Name: "late", Exec: "/nonexistent/phi-test-ext"},
 	}), "closed")
 	assert.Empty(t, r.Loaded())

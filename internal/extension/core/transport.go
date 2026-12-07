@@ -68,14 +68,14 @@ type HostSink interface {
 // carries the log dir and the session context the extension is told about.
 // Start must return a live transport on success and a nil transport on error.
 type TransportFactory interface {
-	Start(ctx context.Context, d loader.Discovered, env StartEnv) (Transport, error)
+	Start(ctx context.Context, d loader.Extension, env StartEnv) (Transport, error)
 }
 
 // TransportFactoryFn adapts a function to TransportFactory.
-type TransportFactoryFn func(ctx context.Context, d loader.Discovered, env StartEnv) (Transport, error)
+type TransportFactoryFn func(ctx context.Context, d loader.Extension, env StartEnv) (Transport, error)
 
 // Start implements TransportFactory.
-func (fn TransportFactoryFn) Start(ctx context.Context, d loader.Discovered, env StartEnv) (Transport, error) {
+func (fn TransportFactoryFn) Start(ctx context.Context, d loader.Extension, env StartEnv) (Transport, error) {
 	return fn(ctx, d, env)
 }
 
@@ -85,7 +85,7 @@ func (fn TransportFactoryFn) Start(ctx context.Context, d loader.Discovered, env
 type TransportSet map[string]TransportFactory
 
 // Start implements TransportFactory.
-func (s TransportSet) Start(ctx context.Context, d loader.Discovered, env StartEnv) (Transport, error) {
+func (s TransportSet) Start(ctx context.Context, d loader.Extension, env StartEnv) (Transport, error) {
 	name := d.Manifest.Transport
 	if name == "" {
 		name = TransportPXB

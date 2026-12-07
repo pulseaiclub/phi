@@ -48,6 +48,7 @@ func LoadWithHost(
 	}
 	for _, d := range found {
 		f := core.NewFiber(d.Manifest.Name, d)
+		// A failed extension must not prevent the remaining extensions from loading.
 		if err := f.Load(ctx, env); err != nil {
 			warns = append(warns, loader.Warning{Path: d.Path, Message: err.Error()})
 			debuglog.Logf("extension: load %s: %v", d.Path, err)

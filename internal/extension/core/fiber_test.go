@@ -14,7 +14,7 @@ import (
 )
 
 func TestFiberLoadFailureAndDispose(t *testing.T) {
-	discovered := loader.Discovered{
+	discovered := loader.Extension{
 		Manifest: loader.Manifest{Name: "broken", Exec: "/nonexistent/phi-test-ext"},
 		Path:     t.TempDir(),
 	}
@@ -36,7 +36,7 @@ func TestFiberLoadFailureAndDispose(t *testing.T) {
 }
 
 func TestFiberStateMachineGuards(t *testing.T) {
-	f := NewFiber("idle", loader.Discovered{Manifest: loader.Manifest{Name: "idle"}})
+	f := NewFiber("idle", loader.Extension{Manifest: loader.Manifest{Name: "idle"}})
 
 	// A disposed fiber refuses reloads instead of starting a second process.
 	require.NoError(t, f.Unload())
@@ -49,13 +49,13 @@ func TestFiberStateMachineGuards(t *testing.T) {
 func TestFiberLifecycleThroughTransportFactory(t *testing.T) {
 	var started []*fakeTransport
 	var envs []StartEnv
-	factory := TransportFactoryFn(func(_ context.Context, _ loader.Discovered, env StartEnv) (Transport, error) {
+	factory := TransportFactoryFn(func(_ context.Context, _ loader.Extension, env StartEnv) (Transport, error) {
 		fake := newFakeTransport()
 		started = append(started, fake)
 		envs = append(envs, env)
 		return fake, nil
 	})
-	f := NewFiber("fake", loader.Discovered{Manifest: loader.Manifest{Name: "fake", Transport: "fake"}})
+	f := NewFiber("fake", loader.Extension{Manifest: loader.Manifest{Name: "fake", Transport: "fake"}})
 	env := StartEnv{LogDir: t.TempDir(), Transports: TransportSet{"fake": factory}}
 
 	require.NoError(t, f.Load(t.Context(), env))
@@ -81,10 +81,10 @@ func TestFiberLifecycleThroughTransportFactory(t *testing.T) {
 
 func TestFiberReportsClosedTransport(t *testing.T) {
 	tr := newFakeTransport()
-	factory := TransportFactoryFn(func(context.Context, loader.Discovered, StartEnv) (Transport, error) {
+	factory := TransportFactoryFn(func(context.Context, loader.Extension, StartEnv) (Transport, error) {
 		return tr, nil
 	})
-	f := NewFiber("fake", loader.Discovered{Manifest: loader.Manifest{Name: "fake", Transport: "fake"}})
+	f := NewFiber("fake", loader.Extension{Manifest: loader.Manifest{Name: "fake", Transport: "fake"}})
 	require.NoError(t, f.Load(t.Context(), StartEnv{Transports: TransportSet{"fake": factory}}))
 	require.NoError(t, tr.Close())
 	assert.Equal(t, FiberFailed, f.State())
@@ -95,10 +95,10 @@ func TestFiberReloadRejectsNilTransport(t *testing.T) {
 	old := newFakeTransport()
 	old.tools = []pxb.RegisterTool{{Name: "ping"}}
 	var next Transport = old
-	factory := TransportFactoryFn(func(context.Context, loader.Discovered, StartEnv) (Transport, error) {
+	factory := TransportFactoryFn(func(context.Context, loader.Extension, StartEnv) (Transport, error) {
 		return next, nil
 	})
-	f := NewFiber("fake", loader.Discovered{Manifest: loader.Manifest{Name: "fake", Transport: "fake"}})
+	f := NewFiber("fake", loader.Extension{Manifest: loader.Manifest{Name: "fake", Transport: "fake"}})
 	env := StartEnv{Transports: TransportSet{"fake": factory}}
 	require.NoError(t, f.Load(t.Context(), env))
 
@@ -114,7 +114,7 @@ func TestFiberReloadRejectsNilTransport(t *testing.T) {
 }
 
 func TestFiberLoadRejectsBadTransport(t *testing.T) {
-	d := loader.Discovered{Manifest: loader.Manifest{Name: "x", Transport: "carrier"}}
+	d := loader.Extension{Manifest: loader.Manifest{Name: "x", Transport: "carrier"}}
 
 	t.Run("unknown name", func(t *testing.T) {
 		f := NewFiber("x", d)
@@ -127,7 +127,7 @@ func TestFiberLoadRejectsBadTransport(t *testing.T) {
 	t.Run("factory error", func(t *testing.T) {
 		boom := errors.New("dial: refused")
 		f := NewFiber("x", d)
-		failing := TransportFactoryFn(func(context.Context, loader.Discovered, StartEnv) (Transport, error) {
+		failing := TransportFactoryFn(func(context.Context, loader.Extension, StartEnv) (Transport, error) {
 			return nil, boom
 		})
 		err := f.Load(t.Context(), StartEnv{Transports: TransportSet{"carrier": failing}})

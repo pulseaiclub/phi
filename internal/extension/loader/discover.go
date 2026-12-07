@@ -30,9 +30,9 @@ func (w Warning) String() string {
 	return w.Path + ": " + w.Message
 }
 
-// Discovered is one extension directory with a phi.yaml manifest.
-type Discovered struct {
-	ID       string // directory name / manifest name
+// Extension is one extension directory with a phi.yaml manifest.
+type Extension struct {
+	ID       string // Manifest name, or directory name when the manifest omits it.
 	Path     string // absolute path to extension directory
 	Manifest Manifest
 	Source   string
@@ -48,12 +48,12 @@ func ExtensionsDisabled() bool {
 // Same ID: project replaces user. Layout:
 //
 //	<dir>/<id>/phi.yaml   (exec points at a PXB binary)
-func Discover(userDir, projectDir string) ([]Discovered, []Warning, error) {
+func Discover(userDir, projectDir string) ([]Extension, []Warning, error) {
 	if ExtensionsDisabled() {
 		return nil, nil, nil
 	}
 
-	byID := make(map[string]Discovered)
+	byID := make(map[string]Extension)
 	var warnings []Warning
 
 	load := func(dir, source string) error {
@@ -78,7 +78,7 @@ func Discover(userDir, projectDir string) ([]Discovered, []Warning, error) {
 		return nil, warnings, err
 	}
 
-	out := make([]Discovered, 0, len(byID))
+	out := make([]Extension, 0, len(byID))
 	for _, d := range byID {
 		out = append(out, d)
 	}
@@ -86,7 +86,7 @@ func Discover(userDir, projectDir string) ([]Discovered, []Warning, error) {
 	return out, warnings, nil
 }
 
-func scanDir(dir, source string) ([]Discovered, []Warning, error) {
+func scanDir(dir, source string) ([]Extension, []Warning, error) {
 	entries, err := os.ReadDir(dir)
 	if err != nil {
 		if os.IsNotExist(err) {
@@ -96,7 +96,7 @@ func scanDir(dir, source string) ([]Discovered, []Warning, error) {
 	}
 
 	var (
-		out      []Discovered
+		out      []Extension
 		warnings []Warning
 		seen     = make(map[string]string)
 	)
@@ -136,12 +136,12 @@ func scanDir(dir, source string) ([]Discovered, []Warning, error) {
 			continue
 		}
 		seen[id] = full
-		out = append(out, Discovered{ID: id, Path: full, Manifest: m, Source: source})
+		out = append(out, Extension{ID: id, Path: full, Manifest: m, Source: source})
 	}
 	return out, warnings, nil
 }
 
-// FormatDiscovered returns a one-line status for palette / logs.
-func FormatDiscovered(d Discovered) string {
+// FormatExtension returns a one-line status for palette / logs.
+func FormatExtension(d Extension) string {
 	return fmt.Sprintf("%s  [%s]  %s", d.ID, d.Source, d.Path)
 }

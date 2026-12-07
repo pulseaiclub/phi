@@ -17,9 +17,9 @@ import (
 // read-model cache cannot be forgotten.
 
 // LoadExtension loads a single extension and wires it to the host.
-func (r *Runner) LoadExtension(ctx context.Context, discovered loader.Discovered) error {
-	name := discovered.Manifest.Name
-	f := NewFiber(name, discovered)
+func (r *Runner) LoadExtension(ctx context.Context, extension loader.Extension) error {
+	name := extension.Manifest.Name
+	f := NewFiber(name, extension)
 
 	// Reserve the name before the slow start so two concurrent loads of the
 	// same extension cannot both win.

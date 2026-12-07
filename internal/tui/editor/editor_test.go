@@ -970,7 +970,7 @@ func forkEditor(t *testing.T) *Editor {
 func TestQueuedExtensionPromptStaysWithRunnerAndSession(t *testing.T) {
 	e := forkEditor(t)
 	api := ext.NewAPI()
-	f := core.NewFiber("sender", loader.Discovered{})
+	f := core.NewFiber("sender", loader.Extension{})
 	f.Attach(api, core.FiberActive)
 	e.ctrl.Extensions().(*core.Runner).AddFiberInitial(f)
 

@@ -135,15 +135,15 @@ func (r *Runner) Close() {
 }
 
 // Loaded returns discovered extensions that were loaded, in name order.
-func (r *Runner) Loaded() []loader.Discovered {
+func (r *Runner) Loaded() []loader.Extension {
 	if r == nil {
 		return nil
 	}
 	names := r.Names()
-	out := make([]loader.Discovered, 0, len(names))
+	out := make([]loader.Extension, 0, len(names))
 	for _, name := range names {
 		if f := r.Fiber(name); f != nil {
-			out = append(out, f.Discovered)
+			out = append(out, f.Extension)
 		}
 	}
 	return out
