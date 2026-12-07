@@ -10,6 +10,21 @@ This project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.htm
 
 ### Added
 
+### Removed
+
+### Changed
+
+### Fixed
+
+### Security
+
+<!-- Released section -->
+<!-- Don't change this section unless doing release -->
+
+## [0.30.4] - 2026-12-07
+
+### Added
+
 - tui: `/code` renders Mermaid diagrams (`*.mmd`, `*.mermaid`, `*.flow`)
   full-screen as Unicode art, fitted to the terminal and painted with the
   theme's colors, via
@@ -71,9 +86,6 @@ This project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.htm
   instead of exposing Git's raw error output outside a repository.
 
 ### Security
-
-<!-- Released section -->
-<!-- Don't change this section unless doing release -->
 
 ## [0.30.3] - 2026-11-30
 
@@ -1790,7 +1802,8 @@ Earlier releases are available from GitHub tags only.
 
 <!-- Released section ended -->
 
-[Unreleased]: https://github.com/pulseaiclub/phi/compare/v0.30.3...HEAD
+[Unreleased]: https://github.com/pulseaiclub/phi/compare/v0.30.4...HEAD
+[0.30.4]: https://github.com/pulseaiclub/phi/releases/tag/v0.30.4
 [0.30.3]: https://github.com/pulseaiclub/phi/releases/tag/v0.30.3
 [0.30.2]: https://github.com/pulseaiclub/phi/releases/tag/v0.30.2
 [0.30.1]: https://github.com/pulseaiclub/phi/releases/tag/v0.30.1
