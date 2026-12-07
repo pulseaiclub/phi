@@ -61,7 +61,7 @@ make fmt-check   # fail if formatting would change files (same as CI)
 make lint        # golangci-lint run ./...
 make lint-markdown # markdownlint via Docker (needs a local daemon)
 make deadcode    # unreachable functions vs baseline (deadcode -test)
-make check       # fmt-check + lint + deadcode (same as CI)
+make check       # fmt-check + lint + deadcode + generate-check (same as CI)
 ```
 
 Install `golangci-lint` (required for `fmt` / `fmt-check` / `lint` / `check`, pinned to match CI):
@@ -69,6 +69,15 @@ Install `golangci-lint` (required for `fmt` / `fmt-check` / `lint` / `check`, pi
 ```sh
 go install github.com/golangci/golangci-lint/v2/cmd/golangci-lint@v2.13.0
 ```
+
+After editing `ext/go/pxb/schema.go`, run `make generate` to regenerate
+`ext/go/pxb/msg_gen.go`. Run `make generate-check` to detect stale wire code
+without rewriting it; `make check` and CI also run this check.
+
+Run `make sync-models` when updating the built-in model presets. It reads the
+mappings in `internal/project/model/sources.json`, fetches the models.dev
+catalog, and regenerates `internal/project/model/specs_gen.go`. Do not edit
+either generated file by hand.
 
 If you add or change dependencies, run `go mod tidy` so `go.mod`/`go.sum`
 stay clean.
