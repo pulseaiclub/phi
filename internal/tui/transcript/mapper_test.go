@@ -52,8 +52,7 @@ func TestMapperAgentBlockSummaryAndChildren(t *testing.T) {
 				Detail:    "completed",
 				Output: `{
   "job_id": "job_1",
-  "status": "completed",
-  "summary": "## Findings\n\n- ok"
+  "status": "running"
 }`,
 			},
 		},
@@ -65,8 +64,7 @@ func TestMapperAgentBlockSummaryAndChildren(t *testing.T) {
 	require.Equal(t, []int{0}, dirty)
 	ab, ok := entries[0].(*block.AgentBlock)
 	require.True(t, ok, "expected *block.AgentBlock, got %T", entries[0])
-	assert.NotEmpty(t, ab.Summary)
-	assert.Contains(t, ab.Summary, "Findings")
+	assert.Empty(t, ab.Summary, "spawn output has no summary to render")
 	require.Len(t, ab.Children, 1)
 	require.Equal(t, "read", ab.Children[0].Name)
 	require.Equal(t, status.ToolDone, ab.Status)
@@ -75,6 +73,42 @@ func TestMapperAgentBlockSummaryAndChildren(t *testing.T) {
 	txt := components.SurfaceText(surf)
 	assert.NotContains(t, txt, `"job_id"`, "raw json leaked")
 	assert.NotContains(t, txt, "agent_spawn", "tool name is noise next to the label")
+}
+
+// A completed job must stay silent on its spawn row: the summary is
+// agent_wait's payload and showing both would duplicate it.
+func TestMapperAgentSpawnRowHidesCompletedSummary(t *testing.T) {
+	store := transcript.NewSubagentStore()
+	m := transcript.NewMapper(components.DefaultTheme(), nil, nil)
+	m.ResultByJob = store.Result
+	snap := session.Snapshot{
+		Messages: []session.Message{{
+			ID: "m1", Role: session.RoleAssistant, State: session.StateComplete,
+			Content: []session.ContentBlock{{
+				Type: session.BlockToolUse, ID: "call_agent", Name: "agent_spawn",
+				Input: `{"prompt":"p"}`, Complete: true,
+			}},
+		}},
+		Tools: map[string]session.ToolRun{
+			"call_agent": {
+				ToolUseID: "call_agent", Name: "agent_spawn", Status: session.ToolDone,
+				Output: `{"job_id":"job_ok","status":"running"}`,
+			},
+		},
+	}
+
+	entries, ids, _ := m.Sync(nil, nil, snap)
+	store.ApplyProgress(job.Progress{
+		JobID: "job_ok", ParentToolUseID: "call_agent",
+		JobStatus: job.StatusCompleted, Result: "## Findings\n\n- ok",
+	})
+	entries, _, dirty := m.Sync(entries, ids, snap)
+	require.Empty(t, dirty, "a completed summary changes nothing on the spawn row")
+	ab, ok := entries[0].(*block.AgentBlock)
+	require.True(t, ok)
+	assert.Equal(t, status.ToolDone, ab.Status)
+	assert.Empty(t, ab.Summary, "completed summary belongs to agent_wait")
+	assert.Empty(t, ab.Error)
 }
 
 func TestMapperAgentFailureUsesTerminalProgress(t *testing.T) {

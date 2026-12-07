@@ -385,7 +385,9 @@ func (m *Mapper) fillAgentBlock(a *block.AgentBlock, it session.Item) {
 
 	parsed := agenttool.ParseAgentResult(run.Output)
 	if a.HideName && m.ResultByJob != nil && parsed.JobID != "" {
-		if latest := m.ResultByJob(parsed.JobID); latest.OK {
+		// The spawn row mirrors only job failures; a completed job's summary
+		// belongs to its agent_wait row and would just duplicate it here.
+		if latest := m.ResultByJob(parsed.JobID); latest.OK && job.Status(latest.Status) != job.StatusCompleted {
 			parsed = latest
 		}
 	}
