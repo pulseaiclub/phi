@@ -1,6 +1,6 @@
 # TUI architecture
 
-Phi’s interactive UI follows a **panda-style** split: a thin `Editor` root widget, domain handlers that **own their state**, and dumb widgets under `internal/components`. Agent lifecycle lives in `internal/tui/controller`; session→widget projection lives in `internal/tui/transcript`.
+Phi’s interactive UI follows a thin-root split: a thin `Editor` root widget, domain handlers that **own their state**, and dumb widgets under `internal/components`. Agent lifecycle lives in `internal/tui/controller`; session→widget projection lives in `internal/tui/transcript`.
 
 ## Object aggregation
 
@@ -317,4 +317,4 @@ store call backs `phi sessions remove`.
 | `internal/tui/controller` | Agent engine, jobs, extensions/MCP |
 | `cmd` | Config, xui, bus/controller construction, `NewEditor` |
 
-Reference implementation patterns: panda `interactive.go` (assembly), `message.go` (transcript), `submit.go` (submit/cancel/bash).
+Reference implementation patterns: `internal/tui/editor/editor.go` (assembly; `NewEditor` wires bus/controller/app), `internal/tui/transcript/mapper.go` (transcript projection), `internal/tui/submit/submitter.go` (submit/cancel/bash).
