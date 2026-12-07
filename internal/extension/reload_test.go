@@ -12,7 +12,6 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/pulseaiclub/phi/internal/extension"
-	"github.com/pulseaiclub/phi/internal/extension/create"
 
 	"github.com/pulseaiclub/phi/internal/extension/core"
 )
@@ -98,7 +97,7 @@ func startFixture(t *testing.T, source string) (*core.Runner, string, string) {
 	aliveDir := t.TempDir()
 	t.Setenv(aliveDirEnv, aliveDir)
 
-	require.NoError(t, create.Materialize(t.Context(), extDir, "hot", "0.0.1", source))
+	require.NoError(t, extension.Materialize(t.Context(), extDir, "hot", "0.0.1", source))
 
 	runner, warns, err := extension.Load(root, "")
 	require.NoError(t, err)
@@ -122,7 +121,7 @@ func TestReloadSwapsRunningExtension(t *testing.T) {
 	require.Len(t, markers(t, aliveDir), 1)
 
 	// Rebuild the same directory and hot swap it.
-	require.NoError(t, create.Materialize(
+	require.NoError(t, extension.Materialize(
 		t.Context(), extDir, "hot", "0.0.2", fixtureSource("v2", ""),
 	))
 	require.NoError(t, runner.ReloadExtension("hot"))
@@ -144,7 +143,7 @@ func TestReloadFailureKeepsOldProcessServing(t *testing.T) {
 	require.Equal(t, []string{"v1"}, commandNames(runner))
 
 	// A binary that exits instead of handshaking: the replacement cannot start.
-	require.NoError(t, create.Materialize(
+	require.NoError(t, extension.Materialize(
 		t.Context(), extDir, "hot", "0.0.1", "package main\n\nfunc main() {}\n",
 	))
 	assert.ErrorContains(t, runner.ReloadExtension("hot"), "reload")
@@ -156,7 +155,7 @@ func TestReloadFailureKeepsOldProcessServing(t *testing.T) {
 	assert.Equal(t, []string{"v1"}, commandNames(runner))
 
 	// And a good build still swaps in afterwards.
-	require.NoError(t, create.Materialize(
+	require.NoError(t, extension.Materialize(
 		t.Context(), extDir, "hot", "0.0.3", fixtureSource("v3", ""),
 	))
 	require.NoError(t, runner.ReloadExtension("hot"))

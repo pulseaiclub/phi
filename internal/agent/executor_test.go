@@ -16,7 +16,6 @@ import (
 	domain "github.com/pulseaiclub/phi/internal/core"
 	"github.com/pulseaiclub/phi/internal/extension"
 	"github.com/pulseaiclub/phi/internal/extension/core"
-	"github.com/pulseaiclub/phi/internal/extension/create"
 	"github.com/pulseaiclub/phi/internal/job"
 	"github.com/pulseaiclub/phi/internal/session"
 	"github.com/pulseaiclub/phi/internal/tools/tooldef"
@@ -26,8 +25,8 @@ func loadExt(t *testing.T, host core.HostConfig, mainGo string) *core.Runner {
 	t.Helper()
 	root := t.TempDir()
 	extDir := filepath.Join(root, "test")
-	require.NoError(t, create.Materialize(t.Context(), extDir, "test", "0.0.1", mainGo))
-	r, warns, err := extension.LoadWithHost(root, "", host)
+	require.NoError(t, extension.Materialize(t.Context(), extDir, "test", "0.0.1", mainGo))
+	r, warns, err := extension.LoadWithHost(t.Context(), root, "", host)
 	require.NoError(t, err)
 	require.Empty(t, warns, "unexpected warnings: %v", warns)
 	t.Cleanup(r.Close)

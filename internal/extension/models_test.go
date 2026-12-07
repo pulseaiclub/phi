@@ -13,7 +13,6 @@ import (
 	"github.com/pulseaiclub/phi/ext/go/pxb"
 	"github.com/pulseaiclub/phi/internal/extension"
 	"github.com/pulseaiclub/phi/internal/extension/core"
-	"github.com/pulseaiclub/phi/internal/extension/create"
 )
 
 const modelExtSrc = `package main
@@ -77,7 +76,7 @@ func main() {
 func loadModelExtension(t *testing.T) *core.Runner {
 	t.Helper()
 	root := t.TempDir()
-	require.NoError(t, create.Materialize(t.Context(), root+"/models", "models", "0.0.1", modelExtSrc))
+	require.NoError(t, extension.Materialize(t.Context(), root+"/models", "models", "0.0.1", modelExtSrc))
 	r, warns, err := extension.Load(root, "")
 	require.NoError(t, err)
 	require.Empty(t, warns, "%v", warns)
@@ -151,7 +150,7 @@ func TestExtensionModelsRegisterAndStream(t *testing.T) {
 // subprocess pipe. This is the shape of a long session's ModelInvoke.
 func TestExtensionModelLargeHistoryStream(t *testing.T) {
 	root := t.TempDir()
-	require.NoError(t, create.Materialize(t.Context(), root+"/big", "big", "0.0.1", bigHistoryExtSrc))
+	require.NoError(t, extension.Materialize(t.Context(), root+"/big", "big", "0.0.1", bigHistoryExtSrc))
 	r, warns, err := extension.Load(root, "")
 	require.NoError(t, err)
 	require.Empty(t, warns, "%v", warns)
@@ -243,7 +242,7 @@ func main() {
 	}
 }
 `
-	require.NoError(t, create.Materialize(t.Context(), root+"/bogus", "bogus", "0.0.1", src))
+	require.NoError(t, extension.Materialize(t.Context(), root+"/bogus", "bogus", "0.0.1", src))
 	// Load is fail-open: a rejected registration becomes a warning, and the
 	// extension is not loaded rather than poisoning the host.
 	r, warns, err := extension.Load(root, "")

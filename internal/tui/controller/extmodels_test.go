@@ -11,7 +11,6 @@ import (
 	domain "github.com/pulseaiclub/phi/internal/core"
 	"github.com/pulseaiclub/phi/internal/extension"
 	"github.com/pulseaiclub/phi/internal/extension/core"
-	"github.com/pulseaiclub/phi/internal/extension/create"
 
 	"github.com/pulseaiclub/phi/internal/project"
 )
@@ -45,7 +44,7 @@ func main() {
 func loadResolveModelRunner(t *testing.T) *core.Runner {
 	t.Helper()
 	root := t.TempDir()
-	require.NoError(t, create.Materialize(
+	require.NoError(t, extension.Materialize(
 		t.Context(), filepath.Join(root, "models"), "models", "0.0.1", resolveModelExtSrc))
 	r, warns, err := extension.Load(root, "")
 	require.NoError(t, err)

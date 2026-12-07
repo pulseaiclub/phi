@@ -27,7 +27,6 @@ import (
 	"github.com/pulseaiclub/phi/internal/session"
 
 	"github.com/pulseaiclub/phi/internal/extension"
-	"github.com/pulseaiclub/phi/internal/extension/create"
 
 	"github.com/pulseaiclub/phi/internal/job"
 )
@@ -717,7 +716,7 @@ func main() {
 	_ = m.Run()
 }
 `
-	require.NoError(t, create.Materialize(t.Context(), extDir, "lifecycle", "0.0.1", src))
+	require.NoError(t, extension.Materialize(t.Context(), extDir, "lifecycle", "0.0.1", src))
 	// Build before isolating HOME so Go can use its existing module cache.
 	home := t.TempDir()
 	t.Setenv("HOME", home)

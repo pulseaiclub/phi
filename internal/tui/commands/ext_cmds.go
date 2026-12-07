@@ -277,7 +277,7 @@ func (h *ExtCommands) buildExtensionList() []palette.PaletteCommand {
 			state = s
 		}
 
-		verb := fmt.Sprintf("%s [%s]", loader.FormatDiscovered(d), state)
+		verb := fmt.Sprintf("%s [%s]", loader.FormatExtension(d), state)
 		if d.Manifest.Enabled != nil && !*d.Manifest.Enabled {
 			verb += " (disabled)"
 		}

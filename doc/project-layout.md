@@ -80,9 +80,8 @@
 | `internal/util/gitx/` | Runs `git` for TUI overlays that need repo state |
 | `internal/util/image/` | Loads image files from disk as raw bytes plus a content-sniffed MIME type |
 | `internal/util/platform/` | Small operating-system adaptations shared across packages |
-| `internal/extension/`    | PXB extension host: runner + layers (`core`/`loader`/`install`/`create`) |
+| `internal/extension/`    | PXB extension host: runner + layers (`core`/`loader`/`install`) and test extension scaffolding |
 | `internal/extension/core/` | Extension kernel handling PXB transport, subprocess lifecycle, and aggregation |
-| `internal/extension/create/` | Scaffolds a PXB extension and compiles it |
 | `internal/extension/install/` | On-disk extension store (`~/.phi/extensions`): install, refresh, and removal |
 | `internal/extension/loader/` | Extension config discovery (`phi.yaml` manifests) without spawning processes |
 | `internal/extension/ui/` | Composable host UI for extension effects: `Funcs` / `Interceptor` / `Chain` / `Multi`, severity and confirm policies (notify, confirm, status) |

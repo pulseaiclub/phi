@@ -1,4 +1,4 @@
-package create
+package extension
 
 import (
 	"os"

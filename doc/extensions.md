@@ -526,14 +526,17 @@ them under management.
 | Path | Layer | Owns |
 |------|-------|------|
 | `internal/extension` | bootstrap | `Load` — discover via `loader`, start via `core` |
-| `internal/extension/core` | kernel | the `Transport` interface (one live connection per extension, carrier chosen per manifest via `TransportSet`), `Proc` — the PXB subprocess behind it (framing, handshake, RPC + timeouts, teardown), the `Fiber` state machine around a transport, and the `Runner` that aggregates fibers into the read model and owns load/unload/reload |
+| `internal/extension/core` | kernel | the `Fiber` state machine around a transport and the `Runner` that aggregates fibers into the read model and owns load/unload/reload |
+| `internal/extension/transport` | carrier API | `Transport` (one live connection per extension), `HostSink`, and the `Set` of factories selected per manifest |
+| `internal/extension/transport/stdio` | PXB carrier | `Transport` — the PXB subprocess connection (framing, handshake, RPC + timeouts, teardown) |
 | `internal/extension/ui` | host UI | composable `ext.UI`: `Funcs` / `Interceptor` / `Chain` / `Multi` plus the ready-made `MinLevel` / `AutoConfirm` / `Log` layers (see [extension-architecture.md](extension-architecture.md#host-ui)) |
 | `internal/extension/loader` | config | `phi.yaml` (`Manifest`) and directory discovery |
 | `internal/extension/install` | distribution | the extensions dir as a store: install / update / remove / list + install metadata |
-| `internal/extension/create` | scaffolding | `Materialize` (test and example extensions) |
 
-Imports point down only: `extension/ui → ext` (SDK types only), `core → loader`,
-`install → loader`; `create` stands alone.
+`internal/extension.Materialize` builds test extension fixtures without shipping precompiled binaries.
+
+Imports point down only: `extension/ui → ext` (SDK types only), `core → transport → loader`,
+`transport/stdio → transport`, `install → loader`.
 `agent` and `tui` import the top package for `Load` plus `core` and `ui` directly;
 `cmd` is the sole importer of `install`.
 
@@ -542,7 +545,7 @@ so its mechanisms can be lifted one at a time:
 
 | cordis | here |
 |--------|------|
-| `core` (Context / Fiber / Service / Registry) | `core` — `transport.go` (`Transport` + carrier selection), `proc.go` (`Proc`, the PXB carrier), `fiber.go` (`Fiber`: pending → active → disposed), `runner.go`/`view.go`/`manage.go` (`Runner` + read model): one package, like cordis |
+| `core` (Context / Fiber / Service / Registry) | `core` — `fiber.go` (`Fiber`: pending → active → disposed), `runner.go`/`view.go`/`manage.go` (`Runner` + read model); carriers live under `transport` |
 | `loader` (config entry → plugin runtime) | `loader` (entries) + `Load` (entry → running process) |
 | `include` (durable entry set, add/remove) | `install` — `.phi-install.json` is the entry journal |
 | `create` | `create` |
