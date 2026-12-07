@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"iter"
+	"sync"
 	"sync/atomic"
 	"testing"
 
@@ -13,6 +14,7 @@ import (
 	ext "github.com/pulseaiclub/phi/ext/go"
 	"github.com/pulseaiclub/phi/ext/go/pxb"
 	"github.com/pulseaiclub/phi/internal/extension/loader"
+	"github.com/pulseaiclub/phi/internal/extension/transport"
 )
 
 // fakeTransport is a hand-built Transport with no PXB behind it: the kernel
@@ -24,17 +26,19 @@ type fakeTransport struct {
 	events    map[uint16]struct{}
 	intercept map[uint16]struct{}
 
-	sink       HostSink
+	sink       transport.HostSink
 	calls      []string // CallTool names
 	invoked    []string // CallCommand "name args"
 	intercepts []pxb.InterceptReq
 	emitted    []pxb.EventNotify
 	metas      [][2]string
 	replies    []pxb.HostResult
+	replyCh    chan pxb.HostResult
+	replyOnce  sync.Once
 	closed     atomic.Bool
 }
 
-var _ Transport = (*fakeTransport)(nil)
+var _ transport.Transport = (*fakeTransport)(nil)
 
 func newFakeTransport() *fakeTransport {
 	return &fakeTransport{events: map[uint16]struct{}{}, intercept: map[uint16]struct{}{}}
@@ -105,9 +109,14 @@ func (f *fakeTransport) PushSessionMeta(sessionID, cwd string) {
 	f.metas = append(f.metas, [2]string{sessionID, cwd})
 }
 
-func (f *fakeTransport) ReplyHost(_ uint32, res pxb.HostResult) { f.replies = append(f.replies, res) }
+func (f *fakeTransport) ReplyHost(_ uint32, res pxb.HostResult) {
+	f.replies = append(f.replies, res)
+	if f.replyCh != nil {
+		f.replyOnce.Do(func() { f.replyCh <- res })
+	}
+}
 
-func (f *fakeTransport) SetHostSink(sink HostSink) { f.sink = sink }
+func (f *fakeTransport) SetHostSink(sink transport.HostSink) { f.sink = sink }
 
 func (f *fakeTransport) Close() error {
 	f.closed.Store(true)
@@ -118,21 +127,9 @@ func (f *fakeTransport) Closed() bool { return f.closed.Load() }
 
 func TestTransportSetSelectsByManifest(t *testing.T) {
 	d := loader.Extension{Manifest: loader.Manifest{Name: "x"}}
-
-	// No transport named and no set: the PXB subprocess, which here fails on
-	// the missing exec — proof the default still funnels into StartProc.
-	tr, err := TransportSet(nil).Start(t.Context(), d, StartEnv{})
-	require.ErrorContains(t, err, "empty exec")
-	assert.Equal(t, Transport(nil), tr, "a failed start must return a nil interface")
-
-	d.Manifest.Transport = TransportPXB
-	tr, err = TransportSet(nil).Start(t.Context(), d, StartEnv{})
-	require.ErrorContains(t, err, "empty exec")
-	assert.Equal(t, Transport(nil), tr, "a failed start must return a nil interface")
-
 	fake := newFakeTransport()
-	factory := TransportFactoryFn(
-		func(_ context.Context, got loader.Extension, env StartEnv) (Transport, error) {
+	factory := transport.FactoryFn(
+		func(_ context.Context, got loader.Extension, env StartEnv) (transport.Transport, error) {
 			assert.Equal(t, "x", got.Manifest.Name)
 			assert.Equal(t, "/logs", env.LogDir)
 			assert.Equal(t, "/work", env.Cwd)
@@ -141,14 +138,14 @@ func TestTransportSetSelectsByManifest(t *testing.T) {
 		},
 	)
 	env := StartEnv{LogDir: "/logs", Cwd: "/work", SessionID: "session"}
-	set := TransportSet{"carrier": factory}
+	set := transport.Set{"carrier": factory}
 	d.Manifest.Transport = "carrier"
 	got, err := set.Start(t.Context(), d, env)
 	require.NoError(t, err)
 	assert.Same(t, fake, got)
 
 	// A registered factory may also take over the PXB name.
-	set[TransportPXB] = factory
+	set[transport.PXB] = factory
 	d.Manifest.Transport = ""
 	got, err = set.Start(t.Context(), d, env)
 	require.NoError(t, err)
@@ -160,7 +157,7 @@ func TestTransportSetSelectsByManifest(t *testing.T) {
 	require.ErrorContains(t, err, `extension "x": unknown transport "typo"`)
 }
 
-// BuildAPI is the carrier-agnostic half of the old Proc.BuildAPI: every shim
+// BuildAPI adapts carrier registrations to host-side handlers: every shim
 // must forward through the Transport it was given.
 func TestBuildAPIWiresTransport(t *testing.T) {
 	fake := newFakeTransport()

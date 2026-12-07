@@ -15,18 +15,19 @@ Runner     one per phi process: owns the fiber set, dispatches host events
   ↓
 Fiber      one per extension: lifecycle, transport handle, last error
   ↓
-Transport  one live connection to an extension (core.Transport interface)
+Transport  one live connection (transport.Transport interface)
   ↓
-Proc       PXB over a subprocess's stdio — the default Transport
+stdio.Transport PXB over a subprocess's stdio — the default Transport
 ```
 
 `internal/extension` also holds `loader` (discovery + `phi.yaml`), `create`
 (materialising an extension module for tests and `phi ext create`), `install`
-(fetching extensions) and `core` (the `Transport` interface, the PXB
-subprocess behind it and its framing). Neither the Runner nor the Fiber names
-`*Proc`: the carrier is selected per manifest (`transport:`, empty = `pxb`)
-through a `TransportSet`, so another carrier — HTTP, say — is one more
-`Transport` plus a factory and no kernel change. The Runner never touches PXB
+(fetching extensions), `core` (lifecycle and aggregation) and `transport`
+(carrier contracts plus the `stdio` PXB implementation). Neither the Runner nor
+the Fiber names `*stdio.Transport`: the carrier is selected per manifest
+(`transport:`, empty = `pxb`) through a `transport.Set`, so another carrier —
+HTTP, say — is one more implementation plus a factory and no kernel change. The
+bootstrap installs the default stdio factory. The Runner never touches PXB
 directly; the Fiber never touches the TUI.
 
 ## Fiber states
@@ -90,7 +91,7 @@ Two properties fall out of the snapshot:
   wins" (tool-call blocking, prompt rewriting, user-input interception)
   reproducible.
 - **Cheap staleness.** Handler, tool and command registration is write-once: the
-  SDK serialises it during the handshake and `Proc` drops register frames
+  SDK serialises it during the handshake and `stdio.Transport` drops register frames
   afterwards, and a hot swap replaces the whole API. So the only thing that can
   invalidate the model is a topology change, and every mutation path calls
   `invalidateLocked`.
@@ -106,7 +107,9 @@ UI goroutine) cannot leave the palette showing commands that no longer exist.
 
 | Package | Contents |
 | --- | --- |
-| `core` | the kernel, one package like cordis: `transport.go` (`Transport` interface, carrier selection, `BuildAPI`), `proc.go` (PXB over stdio — the default `Transport`), `fiber.go` (the `Fiber` state machine), `runner.go` (event dispatch, host binding, `Close`), `view.go` (cached read model), `manage.go` (per-extension load/unload/reload) |
+| `core` | the kernel: `api.go` (`BuildAPI`), `fiber.go` (the `Fiber` state machine), `runner.go` (event dispatch, host binding, `Close`), `view.go` (cached read model), `manage.go` (per-extension load/unload/reload) |
+| `transport` | `Transport` and `HostSink` contracts, `Factory`, carrier selection via `Set` |
+| `transport/stdio` | `Transport`: PXB framing, handshake, RPC and teardown over a subprocess's stdio |
 | `ui` | composable host UI: `Funcs`, `Interceptor` / `Chain`, `Multi`, ready-made layers |
 
 `Load` (the `extension` package's `load.go`) is the bootstrap: discovery plus the

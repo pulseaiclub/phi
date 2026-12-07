@@ -18,7 +18,7 @@ import (
 // handBuiltFiber returns a fiber whose API is populated by hand.
 //
 // Registration is write-once before Ready — the SDK serializes tools, commands
-// and subscriptions during the handshake and Proc drops register frames
+// and subscriptions during the handshake and stdio drops register frames
 // afterwards — so a hand-built API is indistinguishable from a handshaken one
 // for the read paths. It has no process, so lifecycle assertions (active,
 // failed, disposed) belong in the fiber and lifecycle tests instead.

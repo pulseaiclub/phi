@@ -9,6 +9,7 @@ import (
 	ext "github.com/pulseaiclub/phi/ext/go"
 	"github.com/pulseaiclub/phi/internal/debuglog"
 	"github.com/pulseaiclub/phi/internal/extension/loader"
+	"github.com/pulseaiclub/phi/internal/extension/transport"
 )
 
 // FiberState represents the lifecycle state of an extension fiber.
@@ -64,22 +65,14 @@ type Fiber struct {
 	opMu sync.Mutex
 
 	mu        sync.RWMutex
-	transport Transport
+	transport transport.Transport
 	api       *ext.API
 	state     FiberState
 	err       error // last start/reload/close failure
 }
 
-// StartEnv is everything a fiber needs to start its transport: where to write
-// the child's log, the session context the extension is told about, and the
-// factory set that picks the carrier from the manifest.
-type StartEnv struct {
-	LogDir    string
-	Cwd       string
-	SessionID string
-	// Transports selects the carrier by Manifest.Transport; nil serves PXB only.
-	Transports TransportSet
-}
+// StartEnv is everything a fiber needs to start its transport.
+type StartEnv = transport.StartEnv
 
 // NewFiber creates a fiber from a discovered extension. No transport is started.
 func NewFiber(id string, extension loader.Extension) *Fiber {
@@ -121,7 +114,7 @@ func (f *Fiber) Error() error {
 }
 
 // Transport returns the live connection, or nil when the fiber has none.
-func (f *Fiber) Transport() Transport {
+func (f *Fiber) Transport() transport.Transport {
 	f.mu.RLock()
 	defer f.mu.RUnlock()
 	return f.transport
@@ -257,7 +250,7 @@ func (f *Fiber) Unload() error {
 // startTransport asks the factory set for the manifest's carrier and builds
 // the API from its registrations. Start failures surface here, so callers
 // never publish a half-ready transport.
-func (f *Fiber) startTransport(ctx context.Context, env StartEnv) (Transport, *ext.API, error) {
+func (f *Fiber) startTransport(ctx context.Context, env StartEnv) (transport.Transport, *ext.API, error) {
 	tr, err := env.Transports.Start(ctx, f.Extension, env)
 	if err != nil {
 		return nil, nil, fmt.Errorf("start: %w", err)

@@ -34,7 +34,7 @@ type model struct {
 // buildModelLocked snapshots the current topology. Caller holds r.mu for writing.
 //
 // Handler registration is write-once per extension: the SDK serializes tools,
-// commands and subscriptions during the handshake, and Proc rejects register
+// commands and subscriptions during the handshake, and stdio rejects register
 // frames afterwards, so a fiber's API is immutable once it is visible here. A
 // cached aggregate therefore cannot go stale on its own — only a topology
 // change can, and every mutation path calls invalidateLocked.

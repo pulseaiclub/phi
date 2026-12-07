@@ -3,7 +3,6 @@ package core
 import (
 	"context"
 	"encoding/json"
-	"io"
 	"testing"
 	"time"
 
@@ -13,6 +12,7 @@ import (
 	ext "github.com/pulseaiclub/phi/ext/go"
 	"github.com/pulseaiclub/phi/ext/go/pxb"
 	"github.com/pulseaiclub/phi/internal/extension/loader"
+	"github.com/pulseaiclub/phi/internal/extension/transport"
 	"github.com/pulseaiclub/phi/internal/extension/ui"
 )
 
@@ -24,13 +24,13 @@ func TestRunnerDispatchesThroughTransport(t *testing.T) {
 	fake.tools = []pxb.RegisterTool{{Name: "ping"}}
 	fake.cmds = []pxb.RegisterCommand{{Name: "go"}}
 	fake.models = []pxb.RegisterModel{{Name: "m", Conn: pxb.ConnExt}}
-	factory := TransportFactoryFn(func(context.Context, loader.Extension, StartEnv) (Transport, error) {
+	factory := transport.FactoryFn(func(context.Context, loader.Extension, StartEnv) (transport.Transport, error) {
 		return fake, nil
 	})
 
 	r := NewRunnerWithHost(t.TempDir(), HostConfig{
 		OnPrompt:   func(_ *Runner, _, text string) { prompted = append(prompted, text) },
-		Transports: TransportSet{"fake": factory},
+		Transports: transport.Set{"fake": factory},
 	})
 
 	require.NoError(t, r.LoadExtension(t.Context(), loader.Extension{
@@ -106,29 +106,27 @@ func TestHandleHostRequestSelectInputProgress(t *testing.T) {
 	} {
 		arg, err := json.Marshal(tc.arg)
 		require.NoError(t, err)
-		read, write := io.Pipe()
-		proc := &Proc{stdin: write, wr: pxb.NewWriter(write)}
-		go runner.handleHostRequest(
-			proc,
+		fake := newFakeTransport()
+		fake.replyCh = make(chan pxb.HostResult, 1)
+		runner.handleHostRequest(
+			fake,
 			tc.id,
 			true,
 			pxb.HostRequest{Method: tc.method, Arg: string(arg)},
 			surface,
 			nil,
 		)
-		frame, err := pxb.NewReader(read).Read()
-		require.NoError(t, err)
-		require.Equal(t, pxb.TypeHostResult, frame.Type)
-		require.Equal(t, tc.id, frame.ID)
-		result, err := pxb.DecodeHostResult(pxb.CloneBody(frame))
-		require.NoError(t, err)
+		var result pxb.HostResult
+		select {
+		case result = <-fake.replyCh:
+		case <-time.After(time.Second):
+			require.FailNow(t, "host request was not answered")
+		}
 		assert.True(t, result.OK)
 		var got any
 		require.NoError(t, json.Unmarshal([]byte(result.Body), &got))
 		assert.NotNil(t, got)
 		tc.check()
-		_ = read.Close()
-		_ = write.Close()
 	}
 
 	progressReq := ext.ProgressRequest{Key: "build", Label: "Building", Current: 3, Total: 5}

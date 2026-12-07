@@ -11,6 +11,7 @@ import (
 
 	"github.com/pulseaiclub/phi/internal/core"
 	"github.com/pulseaiclub/phi/internal/extension/loader"
+	"github.com/pulseaiclub/phi/internal/extension/transport"
 
 	ext "github.com/pulseaiclub/phi/ext/go"
 	"github.com/pulseaiclub/phi/ext/go/pxb"
@@ -32,8 +33,8 @@ type HostConfig struct {
 	BaseTools []tooldef.Tool
 	OnChange  func()
 	OnPrompt  func(runner *Runner, sessionID, text string)
-	// Transports selects the carrier per manifest; nil serves PXB only.
-	Transports TransportSet
+	// Transports selects the carrier per manifest; the host supplies defaults.
+	Transports transport.Set
 }
 
 // NewRunnerWithHost returns a runner with its initial host state installed.
@@ -97,7 +98,7 @@ type Runner struct {
 	mu         sync.RWMutex
 	fibers     map[string]*Fiber // key: extension name
 	view       *model            // cached read model; nil = rebuild from fibers
-	transports TransportSet      // carrier selection for new transports
+	transports transport.Set     // carrier selection for new transports
 	ui         ext.UI
 	cwd        string
 	session    string
@@ -200,7 +201,7 @@ func toolNames(infos []ext.ToolInfo) []string {
 // to the host: notifications turn into UI effects, host requests get answered.
 type transportSink struct {
 	runner    *Runner
-	transport Transport
+	transport transport.Transport
 	ui        ext.UI
 	sendUser  func(string)
 }
@@ -223,7 +224,7 @@ func (s transportSink) HostRequest(id uint32, hasID bool, req pxb.HostRequest) {
 }
 
 func (*Runner) handleHostRequest(
-	tr Transport,
+	tr transport.Transport,
 	id uint32,
 	hasID bool,
 	req pxb.HostRequest,
@@ -294,7 +295,7 @@ func (*Runner) handleHostRequest(
 
 // replyHostResult sends a typed HostRequest result when the extension asked for
 // one. ID-less fire-and-forget notifications have nothing to reply to.
-func replyHostResult(tr Transport, id uint32, hasID, ok bool, errText, body string) {
+func replyHostResult(tr transport.Transport, id uint32, hasID, ok bool, errText, body string) {
 	if !hasID {
 		return
 	}

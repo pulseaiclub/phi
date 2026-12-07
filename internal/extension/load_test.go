@@ -7,6 +7,7 @@ import (
 
 	"github.com/pulseaiclub/phi/internal/extension/core"
 	"github.com/pulseaiclub/phi/internal/extension/loader"
+	"github.com/pulseaiclub/phi/internal/extension/transport/stdio"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -155,7 +156,7 @@ func main() {
 	require.NoError(t, create.Materialize(t.Context(), extDir, "slow", "0.0.1", src))
 	m, err := loader.ReadManifest(extDir)
 	require.NoError(t, err)
-	proc, err := core.StartProc(t.Context(), m, extDir, t.TempDir(), root, "")
+	proc, err := stdio.Start(t.Context(), m, extDir, t.TempDir(), root, "")
 	require.NoError(t, err)
 	t.Cleanup(func() { _ = proc.Close() })
 	require.Len(t, proc.Tools(), 1)
@@ -195,7 +196,7 @@ func main() {
 	require.NoError(t, create.Materialize(t.Context(), extDir, "detail", "0.0.1", src))
 	m, err := loader.ReadManifest(extDir)
 	require.NoError(t, err)
-	proc, err := core.StartProc(t.Context(), m, extDir, t.TempDir(), root, "")
+	proc, err := stdio.Start(t.Context(), m, extDir, t.TempDir(), root, "")
 	require.NoError(t, err)
 	t.Cleanup(func() { _ = proc.Close() })
 	require.Len(t, proc.Tools(), 1)
@@ -236,7 +237,7 @@ func main() {
 	require.NoError(t, create.Materialize(t.Context(), extDir, "readable", "0.0.1", src))
 	m, err := loader.ReadManifest(extDir)
 	require.NoError(t, err)
-	proc, err := core.StartProc(t.Context(), m, extDir, t.TempDir(), root, "")
+	proc, err := stdio.Start(t.Context(), m, extDir, t.TempDir(), root, "")
 	require.NoError(t, err)
 	t.Cleanup(func() { _ = proc.Close() })
 	require.Len(t, proc.Tools(), 1)
@@ -274,7 +275,7 @@ func main() {
 	require.NoError(t, create.Materialize(t.Context(), extDir, "plan", "0.0.1", src))
 	m, err := loader.ReadManifest(extDir)
 	require.NoError(t, err)
-	proc, err := core.StartProc(t.Context(), m, extDir, t.TempDir(), root, "")
+	proc, err := stdio.Start(t.Context(), m, extDir, t.TempDir(), root, "")
 	require.NoError(t, err)
 	t.Cleanup(func() { _ = proc.Close() })
 	cmds := proc.Commands()

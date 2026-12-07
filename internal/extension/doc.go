@@ -9,22 +9,19 @@
 // graph, so an extension feature lands in exactly one place (Cordis-style):
 //
 //	extension/            bootstrap: Load (discover + start)          — agent/tui/cmd entry point
-//	├── core/             kernel: Proc (one subprocess) + Fiber (its  — spawn, handshake, RPC,
-//	│                         lifecycle state machine) + Runner       — dispose, topology, read model
+//	├── core/             kernel: Fiber lifecycle + Runner aggregation
+//	├── transport/        carrier contracts and factories
+//	│   └── stdio/        PXB over a subprocess's stdin/stdout
 //	├── ui/               composable host UI: Funcs / Interceptor / Chain / Multi
 //	├── loader/           config: phi.yaml manifest + discovery       — which extensions exist
 //	├── install/          distribution: install, update, remove, list — cmd is the only consumer
 //	└── create/           scaffolding: Materialize (dev/test helper)
 //
-// Load (load.go) bootstraps: it discovers directories through the loader and
-// starts every extension through core. Arrows point down only:
-// this package → core/loader, install → loader; create stands alone. Nothing
+// Load (load.go) bootstraps: it discovers directories through the loader,
+// installs the default stdio factory and starts every extension through core.
+// Dependencies point down only: this package → core/transport/loader,
+// core → transport → loader and install → loader; create stands alone. Nothing
 // imports upward, and loader knows nothing about the processes above it.
-//
-// The split mirrors cordis packages/core, which keeps Context / Fiber /
-// Registry as files of one package — here core is that package: proc.go
-// (PXB transport), fiber.go (state machine), runner.go / view.go / manage.go
-// (the Runner and its read model).
 //
 // See doc/extensions.md for the protocol and the author-facing SDK.
 package extension

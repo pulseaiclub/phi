@@ -1,4 +1,4 @@
-package core
+package stdio
 
 import (
 	"context"
@@ -41,7 +41,7 @@ func TestHostFirstCommandConfirmCollision(t *testing.T) {
 	defer childInput.Close()
 	defer childOutput.Close()
 	defer output.Close()
-	p := &Proc{
+	p := &Transport{
 		stdin:   childInput,
 		stdout:  childOutput,
 		wr:      pxb.NewWriter(childInput),
@@ -121,7 +121,7 @@ func TestHostProcessHelper(_ *testing.T) {
 	}
 }
 
-func hostTestProc(t *testing.T, mode string) (*Proc, <-chan struct{}) {
+func hostTestTransport(t *testing.T, mode string) (*Transport, <-chan struct{}) {
 	t.Helper()
 	cmd := exec.CommandContext(t.Context(), os.Args[0], "-test.run=^TestHostProcessHelper$")
 	cmd.Env = append(os.Environ(), "PHI_HOST_TEST_CHILD="+mode)
@@ -130,7 +130,7 @@ func hostTestProc(t *testing.T, mode string) (*Proc, <-chan struct{}) {
 	stdout, err := cmd.StdoutPipe()
 	require.NoError(t, err)
 	require.NoError(t, cmd.Start())
-	p := &Proc{
+	p := &Transport{
 		cmd:     cmd,
 		stdin:   stdin,
 		stdout:  stdout,
@@ -157,7 +157,7 @@ func hostAwait(t *testing.T, done <-chan struct{}) {
 func TestHostBackpressureCancellation(t *testing.T) {
 	for _, mode := range []string{"blocked", "running"} {
 		t.Run(mode, func(t *testing.T) {
-			p, ready := hostTestProc(t, mode)
+			p, ready := hostTestTransport(t, mode)
 			ctx, cancel := context.WithCancel(t.Context())
 			defer cancel()
 			done := make(chan struct{})
@@ -187,7 +187,7 @@ func TestHostBackpressureCancellation(t *testing.T) {
 func TestHostBackpressureTimeout(t *testing.T) {
 	for _, mode := range []string{"blocked", "running"} {
 		t.Run(mode, func(t *testing.T) {
-			p, ready := hostTestProc(t, mode)
+			p, ready := hostTestTransport(t, mode)
 			body := pxb.EncodeToolInvoke(pxb.ToolInvoke{Name: "work"})
 			if mode == "blocked" {
 				hostAwait(t, ready)
@@ -202,7 +202,7 @@ func TestHostBackpressureTimeout(t *testing.T) {
 }
 
 func TestHostBackpressureClose(t *testing.T) {
-	p, ready := hostTestProc(t, "blocked")
+	p, ready := hostTestTransport(t, "blocked")
 	hostAwait(t, ready)
 	sent := make(chan struct{})
 	go func() { p.PushSessionMeta("session", strings.Repeat("x", 4<<20)); close(sent) }()
@@ -216,7 +216,7 @@ func TestHostBackpressureClose(t *testing.T) {
 }
 
 func TestHostCanceledBeforeDispatch(t *testing.T) {
-	p, ready := hostTestProc(t, "blocked")
+	p, ready := hostTestTransport(t, "blocked")
 	hostAwait(t, ready)
 	ctx, cancel := context.WithCancel(t.Context())
 	cancel()
@@ -227,7 +227,7 @@ func TestHostCanceledBeforeDispatch(t *testing.T) {
 }
 
 func TestHostEOFFailsSubsequentRPC(t *testing.T) {
-	p, _ := hostTestProc(t, "eof")
+	p, _ := hostTestTransport(t, "eof")
 	require.Eventually(t, p.closed.Load, 5*time.Second, time.Millisecond)
 	p.terminate()
 	require.NotNil(t, p.cmd.ProcessState)
@@ -235,8 +235,8 @@ func TestHostEOFFailsSubsequentRPC(t *testing.T) {
 	require.ErrorContains(t, err, "closed")
 }
 
-func testProc() *Proc {
-	return &Proc{
+func testTransport() *Transport {
+	return &Transport{
 		Manifest: loader.Manifest{Name: "x"},
 		streams:  make(map[uint32]*modelStream),
 	}
@@ -263,7 +263,7 @@ func collectStream(s *modelStream) []streamFrame {
 // leave no registration behind: late frames for the same id are dropped
 // quietly instead of panicking the read loop.
 func TestDeliverStreamCorruptFrameEndsStream(t *testing.T) {
-	p := testProc()
+	p := testTransport()
 	s := newModelStream()
 	p.streams[1] = s
 
@@ -339,7 +339,7 @@ func TestModelStreamDoneFrameSurvivesClose(t *testing.T) {
 // failStreams must not deadlock when a consumer abandoned the stream and the
 // buffer is full: detach under the lock, then close without pushing.
 func TestFailStreamsDetachesBeforeClose(t *testing.T) {
-	p := testProc()
+	p := testTransport()
 	s := newModelStream()
 	p.streams[7] = s
 	for range streamBuffer {
@@ -391,7 +391,7 @@ func TestRPCWaitDurationLegacyCtxReplacesDefault(t *testing.T) {
 }
 
 func TestToolRPCTimeoutLookup(t *testing.T) {
-	p := &Proc{tools: []pxb.RegisterTool{
+	p := &Transport{tools: []pxb.RegisterTool{
 		{Name: "fetch", TimeoutSec: 180},
 		{Name: "ping"},
 	}}

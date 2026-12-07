@@ -5,115 +5,17 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"iter"
 
 	ext "github.com/pulseaiclub/phi/ext/go"
 	"github.com/pulseaiclub/phi/ext/go/pxb"
 	"github.com/pulseaiclub/phi/internal/debuglog"
-	"github.com/pulseaiclub/phi/internal/extension/loader"
+	"github.com/pulseaiclub/phi/internal/extension/transport"
 )
-
-// TransportPXB names the default carrier in phi.yaml: a PXB subprocess over
-// stdin/stdout. An empty transport means the same.
-const TransportPXB = "pxb"
-
-// Transport is one live connection to an extension, whatever carries the
-// frames. *Proc speaks PXB over a subprocess's stdio; another carrier (HTTP,
-// ...) implements the same methods. The Fiber and the Runner only ever see
-// this interface, so adding a carrier is a new implementation plus a
-// TransportFactory — not a change to the kernel.
-//
-// Implementations must be safe for concurrent use: RPC callers, the inbound
-// side and lifecycle operations overlap on a live transport.
-type Transport interface {
-	// Registrations, settled once the transport is up (after the handshake).
-	Tools() []pxb.RegisterTool
-	Commands() []pxb.RegisterCommand
-	Models() []pxb.RegisterModel
-	HasCommand(name string) bool
-	WantsEvent(code uint16) bool
-	WantsIntercept(code uint16) bool
-
-	// Request/response calls.
-	CallTool(ctx context.Context, name string, args json.RawMessage) (ext.ToolResult, error)
-	CallToolDetail(ctx context.Context, name string, args json.RawMessage) (string, error)
-	CallCommand(ctx context.Context, name, args string) (pxb.CommandResponse, error)
-	Intercept(ctx context.Context, req pxb.InterceptReq) (pxb.InterceptResp, error)
-	StreamModel(ctx context.Context, req pxb.ModelInvoke) iter.Seq2[pxb.ModelStreamEvent, error]
-
-	// One-way pushes.
-	Emit(ev pxb.EventNotify)
-	PushSessionMeta(sessionID, cwd string)
-	ReplyHost(id uint32, res pxb.HostResult)
-
-	// SetHostSink installs the receiver for frames the extension sends on its
-	// own initiative (notifications, host requests). Without a sink those
-	// frames are dropped.
-	SetHostSink(sink HostSink)
-
-	// Lifecycle.
-	Close() error
-	Closed() bool
-}
-
-// HostSink receives frames the extension sends on its own initiative instead of
-// as an RPC reply: notifications and host requests (confirm, send_user_message).
-// Without a sink those frames are dropped.
-type HostSink interface {
-	Notify(pxb.NotifyMsg)
-	HostRequest(id uint32, hasID bool, req pxb.HostRequest)
-}
-
-// TransportFactory starts the Transport for one discovered extension. env
-// carries the log dir and the session context the extension is told about.
-// Start must return a live transport on success and a nil transport on error.
-type TransportFactory interface {
-	Start(ctx context.Context, d loader.Extension, env StartEnv) (Transport, error)
-}
-
-// TransportFactoryFn adapts a function to TransportFactory.
-type TransportFactoryFn func(ctx context.Context, d loader.Extension, env StartEnv) (Transport, error)
-
-// Start implements TransportFactory.
-func (fn TransportFactoryFn) Start(ctx context.Context, d loader.Extension, env StartEnv) (Transport, error) {
-	return fn(ctx, d, env)
-}
-
-// TransportSet is a TransportFactory that selects by the manifest's transport
-// name. PXB is always available, so the zero value is a valid set. An unknown
-// name is an error: a typo in phi.yaml must not silently start another carrier.
-type TransportSet map[string]TransportFactory
-
-// Start implements TransportFactory.
-func (s TransportSet) Start(ctx context.Context, d loader.Extension, env StartEnv) (Transport, error) {
-	name := d.Manifest.Transport
-	if name == "" {
-		name = TransportPXB
-	}
-	if f, ok := s[name]; ok {
-		tr, err := f.Start(ctx, d, env)
-		if err != nil {
-			return nil, err
-		}
-		if tr == nil {
-			return nil, fmt.Errorf("extension %q: factory for %q returned a nil transport", d.Manifest.Name, name)
-		}
-		return tr, nil
-	}
-	if name == TransportPXB {
-		proc, err := StartProc(ctx, d.Manifest, d.Path, env.LogDir, env.Cwd, env.SessionID)
-		if err != nil {
-			return nil, err
-		}
-		return proc, nil
-	}
-	return nil, fmt.Errorf("extension %q: unknown transport %q", d.Manifest.Name, name)
-}
 
 // BuildAPI installs shim handlers onto api from the transport's registrations:
 // every tool, command and subscribed event forwards through tr, so the API is
 // the same for every carrier. name is the extension name, for diagnostics.
-func BuildAPI(api *ext.API, name string, tr Transport) {
+func BuildAPI(api *ext.API, name string, tr transport.Transport) {
 	for _, t := range tr.Tools() {
 		toolName := t.Name
 		var params map[string]any
@@ -166,7 +68,7 @@ func BuildAPI(api *ext.API, name string, tr Transport) {
 }
 
 // registerInterceptShims forwards subscribed events through the extension's intercept hook.
-func registerInterceptShims(api *ext.API, name string, tr Transport) {
+func registerInterceptShims(api *ext.API, name string, tr transport.Transport) {
 	on := func(code uint16, event string, handler any) {
 		if tr.WantsIntercept(code) {
 			api.On(event, handler)
@@ -233,7 +135,7 @@ func registerInterceptShims(api *ext.API, name string, tr Transport) {
 }
 
 // registerEventShims forwards fire-and-forget lifecycle events to the extension.
-func registerEventShims(api *ext.API, tr Transport) {
+func registerEventShims(api *ext.API, tr transport.Transport) {
 	on := func(code uint16, event string, handler any) {
 		if tr.WantsEvent(code) {
 			api.On(event, handler)
