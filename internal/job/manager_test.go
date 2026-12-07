@@ -2,6 +2,7 @@ package job_test
 
 import (
 	"context"
+	"errors"
 	"os"
 	"path/filepath"
 	"strconv"
@@ -84,6 +85,33 @@ func (s *memoryStore) ReadResult(id string) (string, error) {
 }
 
 func (*memoryStore) ListIDs() ([]string, error) { return nil, nil }
+
+func TestManagerTerminalCallbackSurvivesFullBuffer(t *testing.T) {
+	terminals := make(chan job.Progress, 1)
+	m := newMgr(t, job.RunnerFunc(func(_ context.Context, env job.RunEnv) (string, error) {
+		env.OnProgress(job.Progress{Name: "read", Status: "done", Detail: "first"})
+		env.OnProgress(job.Progress{Name: "read", Status: "done", Detail: "second"})
+		return "", errors.New("LLM API error (401): invalid API key")
+	}), t.TempDir(), job.WithSubscribeBufferSize(1), job.WithOnTerminal(func(p job.Progress) {
+		terminals <- p
+	}))
+	_, cancel := m.Subscribe()
+	defer cancel()
+
+	info, err := m.Spawn(t.Context(), job.SpawnRequest{Prompt: "fail", ParentToolUseID: "call-1"})
+	require.NoError(t, err)
+	res, err := m.Wait(t.Context(), info.ID)
+	require.NoError(t, err)
+	require.Equal(t, job.StatusFailed, res.Info.Status)
+
+	terminal := <-terminals
+	assert.Equal(t, info.ID, terminal.JobID)
+	assert.Equal(t, "call-1", terminal.ParentToolUseID)
+	assert.Equal(t, job.StatusFailed, terminal.JobStatus)
+	assert.Contains(t, terminal.Error, "LLM API error (401)")
+	assert.Empty(t, terminal.Status, "job completion is not a child tool row")
+	assert.False(t, terminal.Time.IsZero())
+}
 
 func TestManagerUsesInjectedStore(t *testing.T) {
 	store := newMemoryStore()

@@ -70,7 +70,7 @@ func (b *Bus) Publish(m Msg) {
 			return
 		}
 	}
-	if jp, ok := m.(JobProgressMsg); ok {
+	if jp, ok := m.(JobProgressMsg); ok && !jp.Progress.JobStatus.Terminal() {
 		if i, ok := findCoalesceJobProgress(b.pending, jp); ok {
 			b.pending[i] = jp
 			b.mu.Unlock()

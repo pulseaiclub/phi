@@ -15,9 +15,11 @@ func NewJobManager(
 	root string,
 	models map[job.Role]core.ModelConfig,
 	getExt func() extension.Extensions,
+	opts ...job.Option,
 ) (*job.Manager, error) {
 	if root == "" {
 		return nil, errors.New("agent: jobs root is required")
 	}
-	return job.New(root, NewEngineRunner(nil, getExt), job.WithRoleModels(models))
+	opts = append(opts, job.WithRoleModels(models))
+	return job.New(root, NewEngineRunner(nil, getExt), opts...)
 }
