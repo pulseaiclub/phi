@@ -18,9 +18,6 @@ import (
 
 // LoadExtension loads a single extension and wires it to the host.
 func (r *Runner) LoadExtension(ctx context.Context, discovered loader.Discovered) error {
-	if r == nil {
-		return errors.New("extension: no runner")
-	}
 	name := discovered.Manifest.Name
 	f := NewFiber(name, discovered)
 
@@ -55,10 +52,6 @@ func (r *Runner) LoadExtension(ctx context.Context, discovered loader.Discovered
 
 // UnloadExtension unloads a single extension by name.
 func (r *Runner) UnloadExtension(name string) error {
-	if r == nil {
-		return errors.New("extension: no runner")
-	}
-
 	r.mu.Lock()
 	f, exists := r.fibers[name]
 	if exists {
@@ -84,9 +77,6 @@ func (r *Runner) UnloadExtension(name string) error {
 // started and handshaken before the old process is closed, so a reload that
 // fails leaves the running extension serving.
 func (r *Runner) ReloadExtension(name string) error {
-	if r == nil {
-		return errors.New("extension: no runner")
-	}
 	f := r.Fiber(name)
 	if f == nil {
 		return fmt.Errorf("extension %q not found", name)
@@ -106,9 +96,6 @@ func (r *Runner) ReloadExtension(name string) error {
 
 // GetExtensionState returns the state of an extension.
 func (r *Runner) GetExtensionState(name string) (FiberState, error) {
-	if r == nil {
-		return FiberDisposed, errors.New("extension: no runner")
-	}
 	f := r.Fiber(name)
 	if f == nil {
 		return FiberDisposed, fmt.Errorf("extension %q not found", name)
@@ -118,9 +105,6 @@ func (r *Runner) GetExtensionState(name string) (FiberState, error) {
 
 // ListExtensions returns a snapshot of all extension names and their states.
 func (r *Runner) ListExtensions() map[string]FiberState {
-	if r == nil {
-		return nil
-	}
 	names := r.Names()
 	out := make(map[string]FiberState, len(names))
 	for _, name := range names {
