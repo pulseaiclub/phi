@@ -27,6 +27,7 @@ type fakeBashPredictor struct {
 	err   error
 	// waitForCancel keeps the prediction in flight until its context is cancelled.
 	waitForCancel bool
+	cancelled     chan struct{}
 }
 
 func (f *fakeBashPredictor) Predict(ctx context.Context, typed string) ([]controller.BashSuggestion, error) {
@@ -41,6 +42,9 @@ func (f *fakeBashPredictor) Predict(ctx context.Context, typed string) ([]contro
 	// Hold the call until the context ends, so a cancel is observable.
 	if f.waitForCancel {
 		<-ctx.Done()
+		if f.cancelled != nil {
+			close(f.cancelled)
+		}
 		return nil, ctx.Err()
 	}
 	return items, nil
@@ -57,6 +61,29 @@ func newBashPane(t *testing.T, predictor BashPredictor) (*ComposerPane, *control
 	deps := testDeps()
 	deps.Predictor = predictor
 	return NewComposerPane(components.DefaultTheme(), "m", t.TempDir(), deps), deps.Bus
+}
+
+func TestBashSuggestionStopsWithPaneLifecycle(t *testing.T) {
+	ctx, cancel := context.WithCancel(t.Context())
+	predictor := &fakeBashPredictor{
+		waitForCancel: true,
+		cancelled:     make(chan struct{}),
+	}
+	deps := testDeps()
+	deps.Context = ctx
+	deps.Predictor = predictor
+	c := NewComposerPane(components.DefaultTheme(), "m", t.TempDir(), deps)
+
+	c.bash.onChange(true, "git")
+	require.Eventually(t, func() bool {
+		return len(predictor.asked()) == 1
+	}, time.Second, time.Millisecond)
+	cancel()
+	select {
+	case <-predictor.cancelled:
+	case <-time.After(time.Second):
+		require.Fail(t, "pane lifecycle cancellation must reach bash prediction")
+	}
 }
 
 // drainBash waits for one prediction to land on the bus and returns it.

@@ -24,6 +24,9 @@ func LoadWithHost(
 	userDir, projectDir string,
 	cfg core.HostConfig,
 ) (*core.Runner, []loader.Warning, error) {
+	if cfg.Context == nil {
+		cfg.Context = ctx
+	}
 	found, warns, err := loader.Discover(userDir, projectDir)
 	if err != nil {
 		return nil, warns, err

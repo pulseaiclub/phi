@@ -41,17 +41,17 @@ type Extensions interface {
 		isError bool,
 		errText string,
 	) (string, string, bool, string)
-	EmitToolExecutionStart(toolName, id string, args json.RawMessage)
-	EmitToolExecutionEnd(toolName, id string, isError bool)
+	EmitToolExecutionStart(ctx context.Context, toolName, id string, args json.RawMessage)
+	EmitToolExecutionEnd(ctx context.Context, toolName, id string, isError bool)
 
 	// Loop events.
-	EmitUserInput(text string) (out string, handled bool)
-	EmitBeforeAgentStart(prompt string) (newPrompt, appendText string)
-	EmitAgentStart()
-	EmitAgentEnd()
-	EmitTurnStart(idx int)
-	EmitTurnEnd(idx int)
-	EmitSessionCompact(reason string)
+	EmitUserInput(ctx context.Context, text string) (out string, handled bool)
+	EmitBeforeAgentStart(ctx context.Context, prompt string) (newPrompt, appendText string)
+	EmitAgentStart(ctx context.Context)
+	EmitAgentEnd(ctx context.Context)
+	EmitTurnStart(ctx context.Context, idx int)
+	EmitTurnEnd(ctx context.Context, idx int)
+	EmitSessionCompact(ctx context.Context, reason string)
 }
 
 // DisabledExtensions is the nil Extensions every engine assembles against, so

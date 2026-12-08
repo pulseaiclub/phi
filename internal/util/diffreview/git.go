@@ -99,10 +99,15 @@ func pathExists(cwd, path string) bool {
 // EmptyNote explains an empty diff for spec. Untracked files never appear in
 // `git diff` output, which is the usual reason a reviewer sees nothing.
 func EmptyNote(cwd string, spec []string) string {
+	return EmptyNoteContext(context.Background(), cwd, spec)
+}
+
+// EmptyNoteContext explains an empty diff without outliving its caller.
+func EmptyNoteContext(ctx context.Context, cwd string, spec []string) string {
 	// The untracked hint shells out to git, so callers cache the result instead
 	// of asking on every redraw.
 	for _, path := range requestedPaths(cwd, spec) {
-		if !tracked(cwd, path) {
+		if !tracked(ctx, cwd, path) {
 			return fmt.Sprintf(
 				"%s is untracked — git diff does not show it; run git add -N %s, then /diff staged",
 				path, path,
@@ -143,10 +148,10 @@ func requestedPaths(cwd string, spec []string) []string {
 	return paths
 }
 
-func tracked(cwd, path string) bool {
+func tracked(parent context.Context, cwd, path string) bool {
 	// Bounded: this runs while the overlay opens, and a stuck git must not take
 	// the UI with it.
-	ctx, cancel := context.WithTimeout(context.Background(), diffTrackTimeout)
+	ctx, cancel := context.WithTimeout(parent, diffTrackTimeout)
 	defer cancel()
 	cmd := exec.CommandContext(ctx, "git", "ls-files", "--error-unmatch", "--", path) //nolint:gosec // G204: fixed argv
 	if cwd != "" {

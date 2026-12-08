@@ -1,6 +1,7 @@
 package diffreview
 
 import (
+	"context"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -82,6 +83,15 @@ func TestLoadGitMissingRepo(t *testing.T) {
 	assert.NotContains(t, err.Error(), "usage:")
 	assert.NotContains(t, err.Error(), "\n")
 	assert.Less(t, len(err.Error()), 300)
+}
+
+func TestLoadGitCancelled(t *testing.T) {
+	dir := newGitRepo(t)
+	ctx, cancel := context.WithCancel(t.Context())
+	cancel()
+
+	_, err := LoadGit(ctx, dir, nil)
+	require.Error(t, err)
 }
 
 func TestLoadGitUnknownRevision(t *testing.T) {

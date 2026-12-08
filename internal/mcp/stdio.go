@@ -31,6 +31,7 @@ var (
 
 // stdioTransport speaks newline-delimited JSON-RPC over a subprocess.
 type stdioTransport struct {
+	ctx     context.Context
 	name    string
 	cfg     ServerConfig
 	timeout time.Duration
@@ -44,11 +45,12 @@ type stdioTransport struct {
 	readerWG   sync.WaitGroup
 }
 
-func newStdioTransport(name string, cfg ServerConfig) (*stdioTransport, error) {
+func newStdioTransport(ctx context.Context, name string, cfg ServerConfig) (*stdioTransport, error) {
 	if _, err := cfg.CmdLine(); err != nil {
 		return nil, fmt.Errorf("server %q: %w", name, err)
 	}
 	return &stdioTransport{
+		ctx:     ctx,
 		name:    name,
 		cfg:     cfg,
 		timeout: defaultTimeout,
@@ -160,8 +162,8 @@ func (t *stdioTransport) ensureStarted() error {
 		return fmt.Errorf("open mcp log: %w", err)
 	}
 
-	//nolint:gosec,noctx // G204: MCP server argv is user config; lifetime owned by Close/Kill
-	cmd := exec.Command(argv[0], argv[1:]...)
+	//nolint:gosec // G204: MCP server argv is user config
+	cmd := exec.CommandContext(t.ctx, argv[0], argv[1:]...)
 	env := os.Environ()
 	for k, v := range t.cfg.Env {
 		env = append(env, k+"="+v)

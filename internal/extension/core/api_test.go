@@ -26,16 +26,18 @@ type fakeTransport struct {
 	events    map[uint16]struct{}
 	intercept map[uint16]struct{}
 
-	sink       transport.HostSink
-	calls      []string // CallTool names
-	invoked    []string // CallCommand "name args"
-	intercepts []pxb.InterceptReq
-	emitted    []pxb.EventNotify
-	metas      [][2]string
-	replies    []pxb.HostResult
-	replyCh    chan pxb.HostResult
-	replyOnce  sync.Once
-	closed     atomic.Bool
+	sink         transport.HostSink
+	calls        []string // CallTool names
+	invoked      []string // CallCommand "name args"
+	intercepts   []pxb.InterceptReq
+	interceptCtx context.Context
+	detailCtx    context.Context
+	emitted      []pxb.EventNotify
+	metas        [][2]string
+	replies      []pxb.HostResult
+	replyCh      chan pxb.HostResult
+	replyOnce    sync.Once
+	closed       atomic.Bool
 }
 
 var _ transport.Transport = (*fakeTransport)(nil)
@@ -80,7 +82,8 @@ func (f *fakeTransport) CallTool(_ context.Context, name string, _ json.RawMessa
 	return ext.ToolResult{Content: "fake:" + name}, nil
 }
 
-func (*fakeTransport) CallToolDetail(context.Context, string, json.RawMessage) (string, error) {
+func (f *fakeTransport) CallToolDetail(ctx context.Context, _ string, _ json.RawMessage) (string, error) {
+	f.detailCtx = ctx
 	return "detail", nil
 }
 
@@ -92,7 +95,8 @@ func (f *fakeTransport) CallCommand(_ context.Context, name, args string) (pxb.C
 	return pxb.CommandResponse{OK: true, Submit: "submit:" + args}, nil
 }
 
-func (f *fakeTransport) Intercept(_ context.Context, req pxb.InterceptReq) (pxb.InterceptResp, error) {
+func (f *fakeTransport) Intercept(ctx context.Context, req pxb.InterceptReq) (pxb.InterceptResp, error) {
+	f.interceptCtx = ctx
 	f.intercepts = append(f.intercepts, req)
 	return pxb.InterceptResp{}, nil
 }
@@ -103,13 +107,13 @@ func (*fakeTransport) StreamModel(context.Context, pxb.ModelInvoke) iter.Seq2[px
 	}
 }
 
-func (f *fakeTransport) Emit(ev pxb.EventNotify) { f.emitted = append(f.emitted, ev) }
+func (f *fakeTransport) Emit(_ context.Context, ev pxb.EventNotify) { f.emitted = append(f.emitted, ev) }
 
-func (f *fakeTransport) PushSessionMeta(sessionID, cwd string) {
+func (f *fakeTransport) PushSessionMeta(_ context.Context, sessionID, cwd string) {
 	f.metas = append(f.metas, [2]string{sessionID, cwd})
 }
 
-func (f *fakeTransport) ReplyHost(_ uint32, res pxb.HostResult) {
+func (f *fakeTransport) ReplyHost(_ context.Context, _ uint32, res pxb.HostResult) {
 	f.replies = append(f.replies, res)
 	if f.replyCh != nil {
 		f.replyOnce.Do(func() { f.replyCh <- res })
@@ -185,15 +189,18 @@ func TestBuildAPIWiresTransport(t *testing.T) {
 	res, err := tools[0].Execute(t.Context(), json.RawMessage(`{"a":"b"}`))
 	require.NoError(t, err)
 	assert.Equal(t, "fake:ping", res.Content)
-	assert.Equal(t, "detail", tools[0].DetailFromArgs(json.RawMessage(`{}`)))
+	type detailContextKey struct{}
+	detailCtx := context.WithValue(t.Context(), detailContextKey{}, "request")
+	assert.Equal(t, "detail", tools[0].DetailFromArgsContext(detailCtx, json.RawMessage(`{}`)))
+	assert.Equal(t, "request", fake.detailCtx.Value(detailContextKey{}))
 	assert.Equal(t, []string{"ping"}, fake.calls)
 
 	entries := api.CommandEntries()
 	require.Len(t, entries, 1)
 	assert.True(t, entries[0].NeedsArgs)
 	cmd := api.Commands()["go"]
-	require.NoError(t, cmd.Handler("now", api.NewContext()))
-	assert.ErrorContains(t, cmd.Handler("fail", api.NewContext()), "boom")
+	require.NoError(t, cmd.Handler("now", api.NewContext(t.Context())))
+	assert.ErrorContains(t, cmd.Handler("fail", api.NewContext(t.Context())), "boom")
 	assert.Equal(t, []string{"go now", "go fail"}, fake.invoked)
 
 	// Only subscribed events get shims, on both the emit and the intercept side.
@@ -203,13 +210,15 @@ func TestBuildAPIWiresTransport(t *testing.T) {
 	assert.Empty(t, api.Handlers(ext.EventToolCall))
 
 	start := api.Handlers(ext.EventAgentStart)[0].(func(ext.AgentStartEvent, *ext.Context))
-	start(ext.AgentStartEvent{}, api.NewContext())
+	start(ext.AgentStartEvent{}, api.NewContext(t.Context()))
 	require.Len(t, fake.emitted, 1)
 	assert.Equal(t, pxb.EvAgentStart, fake.emitted[0].Event)
 
 	input := api.Handlers(ext.EventUserInput)[0].(func(ext.UserInputEvent, *ext.Context) *ext.UserInputResult)
-	assert.NotNil(t, input(ext.UserInputEvent{Text: "hi"}, api.NewContext()))
+	inputCtx := context.WithValue(t.Context(), detailContextKey{}, "intercept")
+	assert.NotNil(t, input(ext.UserInputEvent{Text: "hi"}, api.NewContext(inputCtx)))
 	require.Len(t, fake.intercepts, 1)
 	assert.Equal(t, pxb.EvUserInput, fake.intercepts[0].Event)
 	assert.Equal(t, "hi", fake.intercepts[0].Prompt)
+	assert.Equal(t, "intercept", fake.interceptCtx.Value(detailContextKey{}))
 }

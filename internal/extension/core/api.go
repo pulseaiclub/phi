@@ -22,10 +22,10 @@ func BuildAPI(api *ext.API, name string, tr transport.Transport) {
 		if len(t.SchemaJSON) > 0 {
 			_ = json.Unmarshal(t.SchemaJSON, &params)
 		}
-		var detailFn func(json.RawMessage) string
+		var detailFn func(context.Context, json.RawMessage) string
 		if t.HasDetail {
-			detailFn = func(args json.RawMessage) string {
-				d, err := tr.CallToolDetail(context.Background(), toolName, args)
+			detailFn = func(ctx context.Context, args json.RawMessage) string {
+				d, err := tr.CallToolDetail(ctx, toolName, args)
 				if err != nil {
 					return ""
 				}
@@ -33,11 +33,11 @@ func BuildAPI(api *ext.API, name string, tr transport.Transport) {
 			}
 		}
 		api.RegisterTool(ext.Tool{
-			Name:           toolName,
-			Description:    t.Description,
-			Parameters:     params,
-			DetailFromArgs: detailFn,
-			Readable:       t.Readable,
+			Name:                  toolName,
+			Description:           t.Description,
+			Parameters:            params,
+			DetailFromArgsContext: detailFn,
+			Readable:              t.Readable,
 			Execute: func(ctx context.Context, args json.RawMessage) (ext.ToolResult, error) {
 				return tr.CallTool(ctx, toolName, args)
 			},
@@ -48,8 +48,8 @@ func BuildAPI(api *ext.API, name string, tr transport.Transport) {
 		api.RegisterCommand(cmdName, ext.Command{
 			Description: c.Description,
 			NeedsArgs:   c.NeedsArgs,
-			Handler: func(args string, _ *ext.Context) error {
-				resp, err := tr.CallCommand(context.Background(), cmdName, args)
+			Handler: func(args string, ctx *ext.Context) error {
+				resp, err := tr.CallCommand(ctx.Context, cmdName, args)
 				if err != nil {
 					return err
 				}
@@ -74,8 +74,8 @@ func registerInterceptShims(api *ext.API, name string, tr transport.Transport) {
 			api.On(event, handler)
 		}
 	}
-	on(pxb.EvToolCall, ext.EventToolCall, func(ev ext.ToolCallEvent, _ *ext.Context) *ext.ToolCallResult {
-		resp, err := tr.Intercept(context.Background(), pxb.InterceptReq{
+	on(pxb.EvToolCall, ext.EventToolCall, func(ev ext.ToolCallEvent, ctx *ext.Context) *ext.ToolCallResult {
+		resp, err := tr.Intercept(ctx.Context, pxb.InterceptReq{
 			Event: pxb.EvToolCall, ToolName: ev.ToolName, ToolCallID: ev.ToolCallID, Input: ev.Input,
 		})
 		if err != nil {
@@ -84,8 +84,8 @@ func registerInterceptShims(api *ext.API, name string, tr transport.Transport) {
 		}
 		return &ext.ToolCallResult{Block: resp.Block, Reason: resp.Reason, Input: resp.Input, Context: resp.Context}
 	})
-	on(pxb.EvToolResult, ext.EventToolResult, func(ev ext.ToolResultEvent, _ *ext.Context) *ext.ToolResultResult {
-		resp, err := tr.Intercept(context.Background(), pxb.InterceptReq{
+	on(pxb.EvToolResult, ext.EventToolResult, func(ev ext.ToolResultEvent, ctx *ext.Context) *ext.ToolResultResult {
+		resp, err := tr.Intercept(ctx.Context, pxb.InterceptReq{
 			Event: pxb.EvToolResult, ToolName: ev.ToolName, ToolCallID: ev.ToolCallID,
 			Input: ev.Input, Content: ev.Content, IsError: ev.IsError, ErrText: ev.Err,
 		})
@@ -101,8 +101,8 @@ func registerInterceptShims(api *ext.API, name string, tr transport.Transport) {
 		}
 	})
 	on(pxb.EvSessionBeforeSwitch, ext.EventSessionBeforeSwitch,
-		func(ev ext.SessionBeforeSwitchEvent, _ *ext.Context) *ext.SessionBeforeSwitchResult {
-			resp, err := tr.Intercept(context.Background(), pxb.InterceptReq{
+		func(ev ext.SessionBeforeSwitchEvent, ctx *ext.Context) *ext.SessionBeforeSwitchResult {
+			resp, err := tr.Intercept(ctx.Context, pxb.InterceptReq{
 				Event: pxb.EvSessionBeforeSwitch, Reason: ev.Reason, TargetID: ev.TargetSessionID,
 			})
 			if err != nil {
@@ -111,8 +111,8 @@ func registerInterceptShims(api *ext.API, name string, tr transport.Transport) {
 			return &ext.SessionBeforeSwitchResult{Cancel: resp.Cancel, Reason: resp.Reason, Toast: resp.Toast}
 		})
 	on(pxb.EvBeforeAgentStart, ext.EventBeforeAgentStart,
-		func(ev ext.BeforeAgentStartEvent, _ *ext.Context) *ext.BeforeAgentStartResult {
-			resp, err := tr.Intercept(context.Background(), pxb.InterceptReq{
+		func(ev ext.BeforeAgentStartEvent, ctx *ext.Context) *ext.BeforeAgentStartResult {
+			resp, err := tr.Intercept(ctx.Context, pxb.InterceptReq{
 				Event: pxb.EvBeforeAgentStart, Prompt: ev.Prompt,
 			})
 			if err != nil {
@@ -123,8 +123,8 @@ func registerInterceptShims(api *ext.API, name string, tr transport.Transport) {
 				SystemPromptAppend: resp.SystemPromptAppend,
 			}
 		})
-	on(pxb.EvUserInput, ext.EventUserInput, func(ev ext.UserInputEvent, _ *ext.Context) *ext.UserInputResult {
-		resp, err := tr.Intercept(context.Background(), pxb.InterceptReq{
+	on(pxb.EvUserInput, ext.EventUserInput, func(ev ext.UserInputEvent, ctx *ext.Context) *ext.UserInputResult {
+		resp, err := tr.Intercept(ctx.Context, pxb.InterceptReq{
 			Event: pxb.EvUserInput, Prompt: ev.Text,
 		})
 		if err != nil {
@@ -141,43 +141,45 @@ func registerEventShims(api *ext.API, tr transport.Transport) {
 			api.On(event, handler)
 		}
 	}
-	on(pxb.EvSessionStart, ext.EventSessionStart, func(ev ext.SessionStartEvent, _ *ext.Context) {
-		tr.Emit(pxb.EventNotify{Event: pxb.EvSessionStart, Reason: ev.Reason, PreviousSessionID: ev.PreviousSessionID})
+	on(pxb.EvSessionStart, ext.EventSessionStart, func(ev ext.SessionStartEvent, ctx *ext.Context) {
+		tr.Emit(ctx.Context, pxb.EventNotify{
+			Event: pxb.EvSessionStart, Reason: ev.Reason, PreviousSessionID: ev.PreviousSessionID,
+		})
 	})
-	on(pxb.EvSessionShutdown, ext.EventSessionShutdown, func(ev ext.SessionShutdownEvent, _ *ext.Context) {
-		tr.Emit(pxb.EventNotify{
+	on(pxb.EvSessionShutdown, ext.EventSessionShutdown, func(ev ext.SessionShutdownEvent, ctx *ext.Context) {
+		tr.Emit(ctx.Context, pxb.EventNotify{
 			Event:           pxb.EvSessionShutdown,
 			Reason:          ev.Reason,
 			TargetSessionID: ev.TargetSessionID,
 		})
 	})
-	on(pxb.EvSessionCompact, ext.EventSessionCompact, func(ev ext.SessionCompactEvent, _ *ext.Context) {
-		tr.Emit(pxb.EventNotify{Event: pxb.EvSessionCompact, Reason: ev.Reason})
+	on(pxb.EvSessionCompact, ext.EventSessionCompact, func(ev ext.SessionCompactEvent, ctx *ext.Context) {
+		tr.Emit(ctx.Context, pxb.EventNotify{Event: pxb.EvSessionCompact, Reason: ev.Reason})
 	})
-	on(pxb.EvAgentStart, ext.EventAgentStart, func(ext.AgentStartEvent, *ext.Context) {
-		tr.Emit(pxb.EventNotify{Event: pxb.EvAgentStart})
+	on(pxb.EvAgentStart, ext.EventAgentStart, func(ext.AgentStartEvent, ctx *ext.Context) {
+		tr.Emit(ctx.Context, pxb.EventNotify{Event: pxb.EvAgentStart})
 	})
-	on(pxb.EvAgentEnd, ext.EventAgentEnd, func(ext.AgentEndEvent, *ext.Context) {
-		tr.Emit(pxb.EventNotify{Event: pxb.EvAgentEnd})
+	on(pxb.EvAgentEnd, ext.EventAgentEnd, func(ext.AgentEndEvent, ctx *ext.Context) {
+		tr.Emit(ctx.Context, pxb.EventNotify{Event: pxb.EvAgentEnd})
 	})
-	on(pxb.EvTurnStart, ext.EventTurnStart, func(ev ext.TurnStartEvent, _ *ext.Context) {
+	on(pxb.EvTurnStart, ext.EventTurnStart, func(ev ext.TurnStartEvent, ctx *ext.Context) {
 		//nolint:gosec // G115: turn index is a small session counter
-		tr.Emit(pxb.EventNotify{Event: pxb.EvTurnStart, TurnIndex: uint32(ev.TurnIndex)})
+		tr.Emit(ctx.Context, pxb.EventNotify{Event: pxb.EvTurnStart, TurnIndex: uint32(ev.TurnIndex)})
 	})
-	on(pxb.EvTurnEnd, ext.EventTurnEnd, func(ev ext.TurnEndEvent, _ *ext.Context) {
+	on(pxb.EvTurnEnd, ext.EventTurnEnd, func(ev ext.TurnEndEvent, ctx *ext.Context) {
 		//nolint:gosec // G115: turn index is a small session counter
-		tr.Emit(pxb.EventNotify{Event: pxb.EvTurnEnd, TurnIndex: uint32(ev.TurnIndex)})
+		tr.Emit(ctx.Context, pxb.EventNotify{Event: pxb.EvTurnEnd, TurnIndex: uint32(ev.TurnIndex)})
 	})
-	on(pxb.EvToolExecStart, ext.EventToolExecutionStart, func(ev ext.ToolExecutionStartEvent, _ *ext.Context) {
-		tr.Emit(pxb.EventNotify{
+	on(pxb.EvToolExecStart, ext.EventToolExecutionStart, func(ev ext.ToolExecutionStartEvent, ctx *ext.Context) {
+		tr.Emit(ctx.Context, pxb.EventNotify{
 			Event:      pxb.EvToolExecStart,
 			ToolName:   ev.ToolName,
 			ToolCallID: ev.ToolCallID,
 			Input:      ev.Args,
 		})
 	})
-	on(pxb.EvToolExecEnd, ext.EventToolExecutionEnd, func(ev ext.ToolExecutionEndEvent, _ *ext.Context) {
-		tr.Emit(pxb.EventNotify{
+	on(pxb.EvToolExecEnd, ext.EventToolExecutionEnd, func(ev ext.ToolExecutionEndEvent, ctx *ext.Context) {
+		tr.Emit(ctx.Context, pxb.EventNotify{
 			Event:      pxb.EvToolExecEnd,
 			ToolName:   ev.ToolName,
 			ToolCallID: ev.ToolCallID,

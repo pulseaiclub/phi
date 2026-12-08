@@ -34,6 +34,7 @@ import (
 // ComposerPane owns the chat input, its completer pickers (/, ?, @, !), the
 // palette, and the session list.
 type ComposerPane struct {
+	ctx   context.Context
 	theme components.Theme
 	cwd   string
 
@@ -74,6 +75,8 @@ type ComposerPane struct {
 // viewers are deliberately absent: the editor routes keys to them before the
 // composer ever sees an event, so the pane does not ask whether it is blocked.
 type Deps struct {
+	// Context bounds background searches to the owning application.
+	Context context.Context
 	// Bus and Commands are required for submit and slash input.
 	Bus      *controller.Bus
 	Commands *commands.CommandRegistry
@@ -104,10 +107,14 @@ func NewComposerPane(theme components.Theme, modelLabel, cwd string, deps Deps) 
 	if deps.Commands == nil {
 		panic("composer: Commands is required")
 	}
+	if deps.Context == nil {
+		deps.Context = context.Background()
+	}
 	c := &ComposerPane{
+		ctx:        deps.Context,
 		theme:      theme,
 		cwd:        cwd,
-		Chat:       newChatInput(theme, modelLabel, cwd),
+		Chat:       newChatInput(deps.Context, theme, modelLabel, cwd),
 		commands:   deps.Commands,
 		paletteCtx: deps.CommandCtx,
 		transcript: deps.Transcript,
@@ -907,7 +914,7 @@ func (c *ComposerPane) scheduleMentionSearch(query string) {
 	cwd := c.cwd
 	bus := c.bus
 
-	ctx, cancel := context.WithCancel(context.Background())
+	ctx, cancel := context.WithCancel(c.ctx)
 	c.mentionCancel = cancel
 
 	go func() {
@@ -1068,7 +1075,7 @@ func (c *ComposerPane) slashTarget(item mention.Item) (start, end int, insert st
 	return start, end, insert
 }
 
-func newChatInput(theme components.Theme, modelLabel, cwd string) chat.ChatInput {
+func newChatInput(ctx context.Context, theme components.Theme, modelLabel, cwd string) chat.ChatInput {
 	return chat.ChatInput{
 		MinBodyRows:    3,
 		MaxBodyRows:    8,
@@ -1083,7 +1090,7 @@ func newChatInput(theme components.Theme, modelLabel, cwd string) chat.ChatInput
 			Style: theme.IdentityOrSuccess(),
 		},
 		BottomRightLabel: layout.BorderLabel{
-			Text:  pathutil.PathWithBranch(cwd),
+			Text:  pathutil.PathWithBranchContext(ctx, cwd),
 			Style: chrome.AmbientLabel(theme),
 		},
 	}

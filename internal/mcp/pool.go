@@ -11,6 +11,8 @@ import (
 
 // Pool lazily connects to configured MCP servers.
 type Pool struct {
+	ctx     context.Context
+	cancel  context.CancelFunc
 	mu      sync.Mutex
 	servers map[string]ServerConfig
 	clients map[string]Client
@@ -26,10 +28,18 @@ type DoctorResult struct {
 
 // NewPool wraps a server config map. Pass nil/empty for a no-op pool.
 func NewPool(servers map[string]ServerConfig) *Pool {
+	return NewPoolWithContext(context.Background(), servers)
+}
+
+// NewPoolWithContext binds lazy server processes to their owning application.
+func NewPoolWithContext(parent context.Context, servers map[string]ServerConfig) *Pool {
 	if servers == nil {
 		servers = map[string]ServerConfig{}
 	}
+	ctx, cancel := context.WithCancel(parent)
 	return &Pool{
+		ctx:     ctx,
+		cancel:  cancel,
 		servers: servers,
 		clients: map[string]Client{},
 	}
@@ -38,6 +48,11 @@ func NewPool(servers map[string]ServerConfig) *Pool {
 // LoadPool loads config for projectConfigPath (e.g. <root>/.phi/mcp.json)
 // and returns a pool, or nil when disabled.
 func LoadPool(projectConfigPath string) (*Pool, error) {
+	return LoadPoolWithContext(context.Background(), projectConfigPath)
+}
+
+// LoadPoolWithContext loads a server pool owned by parent.
+func LoadPoolWithContext(ctx context.Context, projectConfigPath string) (*Pool, error) {
 	if Disabled() {
 		return nil, nil
 	}
@@ -45,7 +60,7 @@ func LoadPool(projectConfigPath string) (*Pool, error) {
 	if err != nil {
 		return nil, err
 	}
-	return NewPool(servers), nil
+	return NewPoolWithContext(ctx, servers), nil
 }
 
 // ServerNames returns sorted configured server names.
@@ -153,6 +168,7 @@ func (p *Pool) Close() error {
 	}
 	p.mu.Lock()
 	defer p.mu.Unlock()
+	p.cancel()
 	var first error
 	for name, c := range p.clients {
 		if err := c.Close(); err != nil && first == nil {
@@ -176,7 +192,7 @@ func (p *Pool) client(server string) (Client, error) {
 	if !ok {
 		return nil, fmt.Errorf("unknown mcp server %q", server)
 	}
-	c, err := NewClient(server, cfg)
+	c, err := NewClientWithContext(p.ctx, server, cfg)
 	if err != nil {
 		return nil, err
 	}

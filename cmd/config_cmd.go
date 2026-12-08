@@ -1,8 +1,10 @@
 package main
 
 import (
+	"context"
 	"fmt"
 	"os"
+	"os/signal"
 
 	"github.com/pulseaiclub/xui"
 
@@ -35,6 +37,9 @@ func init() {
 
 // runConfigEditor opens ~/.phi/config.yaml in the config form.
 func runConfigEditor() error {
+	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt)
+	defer stop()
+
 	proj := project.GetDefaultProject()
 	path := proj.Global().ConfigFile()
 
@@ -62,7 +67,8 @@ func runConfigEditor() error {
 	}(vx)
 
 	application := app.NewApp(vx)
-	ui := configui.New(
+	ui := configui.NewWithContext(
+		ctx,
 		doc,
 		path,
 		proj.Global().SkillsDir(),
@@ -70,7 +76,7 @@ func runConfigEditor() error {
 		fetchModels,
 		application.RequestRedraw,
 	)
-	if err := application.Run(ui); err != nil {
+	if err := application.RunContext(ctx, ui); err != nil && ctx.Err() == nil {
 		fmt.Fprintln(os.Stderr, "phi:", err)
 		return exitCode(ExitError)
 	}

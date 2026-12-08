@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"os/signal"
 	"strings"
 	"text/tabwriter"
 
@@ -124,7 +125,9 @@ func pluginInstall(args []string) error {
 		return err
 	}
 	proj := project.GetDefaultProject()
-	ctx, cancel := context.WithTimeout(context.Background(), remoteCommandTimeout)
+	root, stop := signal.NotifyContext(context.Background(), os.Interrupt)
+	defer stop()
+	ctx, cancel := context.WithTimeout(root, remoteCommandTimeout)
 	defer cancel()
 	return install.Install(ctx, install.InstallOptions{
 		Dir:    proj.Global().ExtensionsDir(),
@@ -181,7 +184,9 @@ func pluginUpdate(args []string, check bool) error {
 		}
 		opts.ID, opts.Ref = id, ref
 	}
-	ctx, cancel := context.WithTimeout(context.Background(), remoteCommandTimeout)
+	root, stop := signal.NotifyContext(context.Background(), os.Interrupt)
+	defer stop()
+	ctx, cancel := context.WithTimeout(root, remoteCommandTimeout)
 	defer cancel()
 	return install.Update(ctx, opts)
 }

@@ -1,6 +1,7 @@
 package pathutil
 
 import (
+	"context"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -62,10 +63,10 @@ func TestWatchBranchFiresFromSubdirectory(t *testing.T) {
 	require.Equal(t, ShortPath(nested)+" (main)", PathWithBranch(nested))
 
 	labels := make(chan string, 1)
-	stop := make(chan struct{})
-	defer close(stop)
-	watcher := newBranchWatch(nested, 10*time.Millisecond)
-	go watcher.run(stop, func(label string) {
+	ctx, cancel := context.WithCancel(t.Context())
+	defer cancel()
+	watcher := newBranchWatch(ctx, nested, 10*time.Millisecond)
+	go watcher.run(ctx, func(label string) {
 		labels <- label
 	})
 

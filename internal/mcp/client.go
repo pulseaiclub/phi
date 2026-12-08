@@ -29,9 +29,14 @@ type Client interface {
 
 // NewClient builds a Client for cfg. Supported transports: stdio (default), http.
 func NewClient(name string, cfg ServerConfig) (Client, error) {
+	return NewClientWithContext(context.Background(), name, cfg)
+}
+
+// NewClientWithContext binds process-backed transports to their owner.
+func NewClientWithContext(ctx context.Context, name string, cfg ServerConfig) (Client, error) {
 	switch {
 	case cfg.IsStdio():
-		tr, err := newStdioTransport(name, cfg)
+		tr, err := newStdioTransport(ctx, name, cfg)
 		if err != nil {
 			return nil, err
 		}

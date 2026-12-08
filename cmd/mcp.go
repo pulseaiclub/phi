@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"os/signal"
 	"sort"
 	"strings"
 	"text/tabwriter"
@@ -190,7 +191,9 @@ func mcpCall(args []string) error {
 			return mcpCallCommand.Usagef("args must be a JSON object: %v", err)
 		}
 	}
-	pool, err := mcp.LoadPool(project.GetDefaultProject().MCPConfigFile())
+	root, stop := signal.NotifyContext(context.Background(), os.Interrupt)
+	defer stop()
+	pool, err := mcp.LoadPoolWithContext(root, project.GetDefaultProject().MCPConfigFile())
 	if err != nil {
 		return err
 	}
@@ -199,7 +202,7 @@ func mcpCall(args []string) error {
 	}
 	defer func() { _ = pool.Close() }()
 
-	ctx, cancel := context.WithTimeout(context.Background(), remoteCommandTimeout)
+	ctx, cancel := context.WithTimeout(root, remoteCommandTimeout)
 	defer cancel()
 	out, err := pool.Call(ctx, server, tool, argMap)
 	if err != nil {
@@ -214,7 +217,9 @@ func mcpDoctor() error {
 		fmt.Println("PHI_MCP=off — MCP disabled")
 		return nil
 	}
-	pool, err := mcp.LoadPool(project.GetDefaultProject().MCPConfigFile())
+	root, stop := signal.NotifyContext(context.Background(), os.Interrupt)
+	defer stop()
+	pool, err := mcp.LoadPoolWithContext(root, project.GetDefaultProject().MCPConfigFile())
 	if err != nil {
 		return err
 	}
@@ -225,7 +230,7 @@ func mcpDoctor() error {
 	hasServers := pool.HasServers()
 	var results []mcp.DoctorResult
 	if hasServers {
-		ctx, cancel := context.WithTimeout(context.Background(), remoteCommandTimeout)
+		ctx, cancel := context.WithTimeout(root, remoteCommandTimeout)
 		defer cancel()
 		results = pool.Doctor(ctx)
 	}

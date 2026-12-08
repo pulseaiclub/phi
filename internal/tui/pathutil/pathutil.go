@@ -52,8 +52,13 @@ func GitBranch(ctx context.Context, dir string) string {
 
 // PathWithBranch renders the short path plus the git branch, e.g. "~/repo (main)".
 func PathWithBranch(dir string) string {
+	return PathWithBranchContext(context.Background(), dir)
+}
+
+// PathWithBranchContext renders a path and branch without detaching git.
+func PathWithBranchContext(ctx context.Context, dir string) string {
 	label := ShortPath(dir)
-	if branch := GitBranch(context.Background(), dir); branch != "" {
+	if branch := GitBranch(ctx, dir); branch != "" {
 		label += " (" + branch + ")"
 	}
 	return label
@@ -63,12 +68,16 @@ func PathWithBranch(dir string) string {
 // the updated path+branch label whenever the branch switches (e.g. from
 // another terminal). The poll interval defaults to one second.
 func WatchBranch(dir string, onChange func(string)) {
+	WatchBranchContext(context.Background(), dir, onChange)
+}
+
+// WatchBranchContext polls until the owning context is canceled.
+func WatchBranchContext(ctx context.Context, dir string, onChange func(string)) {
 	if dir == "" {
 		return
 	}
-	stop := make(chan struct{})
 	go func() {
-		newBranchWatch(dir, branchPollInterval).run(stop, onChange)
+		newBranchWatch(ctx, dir, branchPollInterval).run(ctx, onChange)
 	}()
 }
 
@@ -79,27 +88,27 @@ type branchWatch struct {
 	interval    time.Duration
 }
 
-func newBranchWatch(dir string, interval time.Duration) *branchWatch {
-	gitDir := gitx.GitDir(context.Background(), dir)
+func newBranchWatch(ctx context.Context, dir string, interval time.Duration) *branchWatch {
+	gitDir := gitx.GitDir(ctx, dir)
 	if gitDir == "" {
 		gitDir = filepath.Join(dir, ".git")
 	}
 	return &branchWatch{dir: dir, gitDir: gitDir, initialHead: branchState(gitDir), interval: interval}
 }
 
-func (b *branchWatch) run(stop <-chan struct{}, onChange func(string)) {
+func (b *branchWatch) run(ctx context.Context, onChange func(string)) {
 	last := b.initialHead
 	ticker := time.NewTicker(b.interval)
 	defer ticker.Stop()
 	for {
 		select {
-		case <-stop:
+		case <-ctx.Done():
 			return
 		case <-ticker.C:
 		}
 		if cur := branchState(b.gitDir); cur != last {
 			last = cur
-			onChange(PathWithBranch(b.dir))
+			onChange(PathWithBranchContext(ctx, b.dir))
 		}
 	}
 }

@@ -8,6 +8,7 @@ import (
 	"io"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -173,6 +174,38 @@ func TestConfirmReplaysRequestsSerially(t *testing.T) {
 		[]string{"confirm", "select", "input"},
 		[]string{requests[0].Method, requests[1].Method, requests[2].Method},
 	)
+}
+
+func TestToolHandlerReceivesRunContextCancellation(t *testing.T) {
+	e := New("test", "1")
+	started := make(chan struct{})
+	e.RegisterTool(ext.Tool{
+		Name: "wait",
+		Execute: func(ctx context.Context, _ json.RawMessage) (ext.ToolResult, error) {
+			close(started)
+			<-ctx.Done()
+			return ext.ToolResult{}, ctx.Err()
+		},
+	})
+	var in, out bytes.Buffer
+	handshake(t, &in)
+	inputFrame(t, &in, pxb.TypeToolInvoke, 11, pxb.EncodeToolInvoke(pxb.ToolInvoke{Name: "wait"}))
+
+	ctx, cancel := context.WithCancel(t.Context())
+	done := make(chan error, 1)
+	go func() { done <- e.runContext(ctx, &in, &out) }()
+	select {
+	case <-started:
+	case <-time.After(time.Second):
+		require.FailNow(t, "tool handler did not start")
+	}
+	cancel()
+	select {
+	case err := <-done:
+		require.ErrorIs(t, err, context.Canceled)
+	case <-time.After(time.Second):
+		require.FailNow(t, "tool handler did not observe cancellation")
+	}
 }
 
 func TestConfirmShutdownAndFailureUnwindHandler(t *testing.T) {

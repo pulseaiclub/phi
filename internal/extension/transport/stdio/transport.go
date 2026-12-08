@@ -36,6 +36,7 @@ type Transport struct {
 	Manifest loader.Manifest
 	Dir      string
 	LogPath  string
+	ctx      context.Context
 
 	cmd     *exec.Cmd
 	stdin   io.WriteCloser
@@ -187,6 +188,7 @@ func Start(ctx context.Context, m loader.Manifest, dir, logDir, cwd, sessionID s
 		Manifest:  m,
 		Dir:       dir,
 		LogPath:   logPath,
+		ctx:       ctx,
 		cmd:       cmd,
 		stdin:     stdin,
 		stdout:    stdout,
@@ -453,7 +455,7 @@ func (t *Transport) deregStream(id uint32) {
 // late frames are dropped, so cancellation must never kill the process.
 func (t *Transport) cancelModel(id uint32) {
 	t.deregStream(id)
-	if err := t.write(context.Background(), pxb.TypeModelCancel, pxb.FlagHasID, id, nil); err != nil {
+	if err := t.write(t.ownerContext(), pxb.TypeModelCancel, pxb.FlagHasID, id, nil); err != nil {
 		debuglog.Logf("extension %q: model cancel: %v", t.Manifest.Name, err)
 	}
 }
@@ -718,7 +720,7 @@ func (t *Transport) Intercept(ctx context.Context, req pxb.InterceptReq) (pxb.In
 }
 
 // Emit sends a fire-and-forget event when subscribed.
-func (t *Transport) Emit(ev pxb.EventNotify) {
+func (t *Transport) Emit(ctx context.Context, ev pxb.EventNotify) {
 	if t.closed.Load() {
 		return
 	}
@@ -726,29 +728,29 @@ func (t *Transport) Emit(ev pxb.EventNotify) {
 		return
 	}
 	body := pxb.EncodeEventNotify(ev)
-	if err := t.write(context.Background(), pxb.TypeEvent, 0, 0, body); err != nil {
+	if err := t.write(ctx, pxb.TypeEvent, 0, 0, body); err != nil {
 		debuglog.Logf("extension %q: emit: %v", t.Manifest.Name, err)
 	}
 }
 
 // PushSessionMeta sends cwd/session identity to the child.
-func (t *Transport) PushSessionMeta(sessionID, cwd string) {
+func (t *Transport) PushSessionMeta(ctx context.Context, sessionID, cwd string) {
 	if t.closed.Load() {
 		return
 	}
 	body := pxb.EncodeSessionMeta(pxb.SessionMeta{SessionID: sessionID, Cwd: cwd})
-	if err := t.write(context.Background(), pxb.TypeSessionMeta, 0, 0, body); err != nil {
+	if err := t.write(ctx, pxb.TypeSessionMeta, 0, 0, body); err != nil {
 		debuglog.Logf("extension %q: session meta: %v", t.Manifest.Name, err)
 	}
 }
 
 // ReplyHost sends a HostResult for a prior HostRequest.
-func (t *Transport) ReplyHost(id uint32, res pxb.HostResult) {
+func (t *Transport) ReplyHost(ctx context.Context, id uint32, res pxb.HostResult) {
 	if t.closed.Load() {
 		return
 	}
 	if err := t.write(
-		context.Background(),
+		ctx,
 		pxb.TypeHostResult,
 		pxb.FlagHasID,
 		id,
@@ -764,9 +766,17 @@ func (t *Transport) PushEvent(ev pxb.EventNotify) {
 		return
 	}
 	body := pxb.EncodeEventNotify(ev)
-	if err := t.write(context.Background(), pxb.TypeEvent, 0, 0, body); err != nil {
+	if err := t.write(t.ownerContext(), pxb.TypeEvent, 0, 0, body); err != nil {
 		debuglog.Logf("extension %q: push event: %v", t.Manifest.Name, err)
 	}
+}
+
+func (t *Transport) ownerContext() context.Context {
+	if t.ctx != nil {
+		return t.ctx
+	}
+	// Manually constructed transports in package tests have no process owner.
+	return context.Background()
 }
 
 // WantsIntercept implements Transport.

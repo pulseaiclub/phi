@@ -145,10 +145,15 @@ type HostOpts struct {
 }
 
 // NewContext builds a Context for handlers.
-func (a *API) NewContext() *Context {
+func (a *API) NewContext(contexts ...context.Context) *Context {
+	ctx := context.Background()
+	if len(contexts) > 0 {
+		ctx = contexts[0]
+	}
 	a.mu.Lock()
 	defer a.mu.Unlock()
 	return &Context{
+		Context:   ctx,
 		Cwd:       a.cwd,
 		SessionID: a.sessionID,
 		HasUI:     a.hasUI,

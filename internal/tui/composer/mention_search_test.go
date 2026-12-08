@@ -1,6 +1,7 @@
 package composer
 
 import (
+	"context"
 	"testing"
 	"time"
 
@@ -103,6 +104,22 @@ func TestHideCompletersCancelsSearch(t *testing.T) {
 	case <-done:
 	case <-time.After(time.Second):
 		require.Fail(t, "closing the picker must cancel the search in flight")
+	}
+}
+
+func TestMentionSearchStopsWithPaneLifecycle(t *testing.T) {
+	ctx, cancel := context.WithCancel(t.Context())
+	cancel()
+	deps := testDeps()
+	deps.Context = ctx
+	c := NewComposerPane(components.DefaultTheme(), "m", t.TempDir(), deps)
+
+	c.scheduleMentionSearch("query")
+	time.Sleep(mentionSearchDebounce * 2)
+
+	for _, msg := range c.bus.Drain() {
+		result, ok := msg.(controller.MentionResultsMsg)
+		assert.False(t, ok && result.Query == "query", "a search must not outlive its pane")
 	}
 }
 

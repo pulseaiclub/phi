@@ -53,7 +53,7 @@ func TestHostFirstCommandConfirmCollision(t *testing.T) {
 		if hasID && req.Method == "confirm" {
 			confirmed <- id
 		}
-		p.ReplyHost(id, pxb.HostResult{OK: true})
+		p.ReplyHost(t.Context(), id, pxb.HostResult{OK: true})
 	}})
 	go p.readLoop()
 	childDone := make(chan error, 1)
@@ -205,7 +205,7 @@ func TestHostBackpressureClose(t *testing.T) {
 	p, ready := hostTestTransport(t, "blocked")
 	hostAwait(t, ready)
 	sent := make(chan struct{})
-	go func() { p.PushSessionMeta("session", strings.Repeat("x", 4<<20)); close(sent) }()
+	go func() { p.PushSessionMeta(t.Context(), "session", strings.Repeat("x", 4<<20)); close(sent) }()
 	time.Sleep(50 * time.Millisecond)
 	done := make(chan struct{})
 	go func() { _ = p.Close(); close(done) }()

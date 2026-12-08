@@ -42,9 +42,9 @@ type Transport interface {
 	StreamModel(ctx context.Context, req pxb.ModelInvoke) iter.Seq2[pxb.ModelStreamEvent, error]
 
 	// One-way pushes.
-	Emit(ev pxb.EventNotify)
-	PushSessionMeta(sessionID, cwd string)
-	ReplyHost(id uint32, res pxb.HostResult)
+	Emit(ctx context.Context, ev pxb.EventNotify)
+	PushSessionMeta(ctx context.Context, sessionID, cwd string)
+	ReplyHost(ctx context.Context, id uint32, res pxb.HostResult)
 
 	// SetHostSink installs the receiver for frames the extension sends on its
 	// own initiative (notifications, host requests). Without a sink those

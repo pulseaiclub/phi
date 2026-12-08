@@ -94,7 +94,7 @@ func runHeadless(opts runOptions) error {
 	// Load the pool before tool selection so an explicit --tools list still
 	// gets MCP-aware ls/read/write.
 	var mcpPool *mcp.Pool
-	if pool, err := mcp.LoadPool(bs.Proj.MCPConfigFile()); err != nil {
+	if pool, err := mcp.LoadPoolWithContext(ctx, bs.Proj.MCPConfigFile()); err != nil {
 		fmt.Fprintln(os.Stderr, "warning: mcp:", err)
 	} else if pool != nil {
 		mcpPool = pool
@@ -135,14 +135,23 @@ func runHeadless(opts runOptions) error {
 			roleModels[role] = cfg
 		}
 		var jobErr error
-		jobs, jobErr = agent.NewJobManager(bs.Proj.JobsDir(), roleModels, func() extension.Extensions {
-			return extRunner
-		})
+		jobs, jobErr = agent.NewJobManager(
+			bs.Proj.JobsDir(),
+			roleModels,
+			func() extension.Extensions { return extRunner },
+			job.WithContext(ctx),
+		)
 		if jobErr != nil {
 			fmt.Fprintln(os.Stderr, "phi run:", jobErr)
 			return exitCode(ExitUsage)
 		}
-		defer func() { _ = jobs.Close(context.Background()) }()
+		defer func() {
+			cleanupCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
+			defer cancel()
+			if err := jobs.Close(cleanupCtx); err != nil {
+				fmt.Fprintln(os.Stderr, "warning: stopping jobs:", err)
+			}
+		}()
 	}
 
 	sessionOpts := []agent.SessionOption{

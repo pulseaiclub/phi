@@ -82,7 +82,7 @@ func (r *Runner) ReloadExtension(name string) error {
 		return fmt.Errorf("extension %q not found", name)
 	}
 
-	if err := f.Reload(context.Background(), r.startEnv()); err != nil {
+	if err := f.Reload(r.ctx, r.startEnv()); err != nil {
 		// The fiber may have flipped to failed (no old process to keep).
 		r.topologyChanged()
 		return fmt.Errorf("reload %q: %w", name, err)

@@ -1084,7 +1084,9 @@ func TestAskExtSelectAndInputPublishRequestsAndReturnReplies(t *testing.T) {
 	bus := NewBus(nil)
 	result := make(chan ext.SelectReply, 1)
 	go func() {
-		result <- askExtSelect(bus, ext.SelectRequest{Title: "Model", Options: []string{"small", "large"}, Default: 1}, time.Second)
+		result <- askExtSelect(
+			t.Context(), bus, ext.SelectRequest{Title: "Model", Options: []string{"small", "large"}, Default: 1}, time.Second,
+		)
 	}()
 	select {
 	case <-bus.wake:
@@ -1103,7 +1105,9 @@ func TestAskExtSelectAndInputPublishRequestsAndReturnReplies(t *testing.T) {
 	bus = NewBus(nil)
 	inputResult := make(chan ext.InputReply, 1)
 	go func() {
-		inputResult <- askExtInput(bus, ext.InputRequest{Title: "Token", Default: "seed", Password: true}, time.Second)
+		inputResult <- askExtInput(
+			t.Context(), bus, ext.InputRequest{Title: "Token", Default: "seed", Password: true}, time.Second,
+		)
 	}()
 	select {
 	case <-bus.wake:
