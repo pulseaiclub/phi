@@ -234,6 +234,16 @@ func TestRunContextCancellationInterruptsBlockedInput(t *testing.T) {
 	}
 }
 
+func TestInterruptibleReaderPreservesReadError(t *testing.T) {
+	want := errors.New("stdin failed")
+	reader, stop := interruptibleReader(t.Context(), failingReader{err: want})
+	defer stop()
+
+	_, err := reader.Read(make([]byte, 1))
+
+	require.ErrorIs(t, err, want)
+}
+
 func TestRunContextCancellationInterruptsBlockedOutput(t *testing.T) {
 	e := New("test", "1")
 	var in bytes.Buffer
@@ -241,7 +251,7 @@ func TestRunContextCancellationInterruptsBlockedOutput(t *testing.T) {
 
 	ctx, cancel := context.WithCancel(t.Context())
 	out := &blockingWriteCloser{
-		started: make(chan struct{}),
+		started: make(chan struct{}, 1),
 		closed:  make(chan struct{}),
 	}
 	done := make(chan error, 1)
@@ -261,6 +271,14 @@ func TestRunContextCancellationInterruptsBlockedOutput(t *testing.T) {
 		require.FailNow(t, "RunContext did not return after cancellation interrupted stdout")
 	}
 	assert.Equal(t, int32(1), out.writes.Load(), "no later frame may follow an interrupted frame")
+}
+
+type failingReader struct {
+	err error
+}
+
+func (r failingReader) Read([]byte) (int, error) {
+	return 0, r.err
 }
 
 type blockingWriteCloser struct {

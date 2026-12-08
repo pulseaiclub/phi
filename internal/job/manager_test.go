@@ -286,6 +286,21 @@ func TestManagerContextCancelsLiveJobs(t *testing.T) {
 	assert.Equal(t, job.StatusCancelled, result.Info.Status)
 }
 
+func TestManagerParentDeadlineCancelsLiveJobs(t *testing.T) {
+	parent, cancelParent := context.WithTimeout(t.Context(), 50*time.Millisecond)
+	defer cancelParent()
+	m := newMgr(t, job.RunnerFunc(func(ctx context.Context, _ job.RunEnv) (string, error) {
+		<-ctx.Done()
+		return "", ctx.Err()
+	}), t.TempDir(), job.WithContext(parent))
+
+	info, err := m.Spawn(t.Context(), job.SpawnRequest{Prompt: "manager deadline"})
+	require.NoError(t, err)
+	result, err := m.Wait(t.Context(), info.ID)
+	require.NoError(t, err)
+	assert.Equal(t, job.StatusCancelled, result.Info.Status)
+}
+
 func TestSpawnPassesIndependentParentContexts(t *testing.T) {
 	ready := make(chan job.RunEnv, 4)
 	release := make(chan struct{})

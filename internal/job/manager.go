@@ -338,22 +338,27 @@ func (m *Manager) run(ctx context.Context, lj *liveJob) {
 	summary, err := m.runner.Run(ctx, env)
 
 	meta.FinishedAt = time.Now().UTC()
+	runErr := ctx.Err()
 
 	switch {
-	case errors.Is(ctx.Err(), context.DeadlineExceeded):
+	case errors.Is(runErr, context.DeadlineExceeded) && m.ctx.Err() == nil:
 		meta.Status = StatusTimedOut
 		if err != nil {
 			meta.Error = err.Error()
 		} else {
-			meta.Error = ctx.Err().Error()
+			meta.Error = runErr.Error()
 		}
 		m.persistEvent(meta, "timed_out: "+meta.Error)
-	case errors.Is(ctx.Err(), context.Canceled):
+	case runErr != nil || m.ctx.Err() != nil:
 		meta.Status = StatusCancelled
 		if err != nil {
 			meta.Error = err.Error()
 		} else {
-			meta.Error = ctx.Err().Error()
+			cancelErr := runErr
+			if cancelErr == nil {
+				cancelErr = m.ctx.Err()
+			}
+			meta.Error = cancelErr.Error()
 		}
 		m.persistEvent(meta, "cancelled: "+meta.Error)
 	case err != nil:

@@ -2,6 +2,7 @@ package phi
 
 import (
 	"context"
+	"errors"
 	"io"
 	"sync"
 
@@ -54,6 +55,9 @@ func interruptibleReader(ctx context.Context, r io.Reader) (io.Reader, func()) {
 				}
 			}
 			if err != nil {
+				if !errors.Is(err, io.EOF) {
+					_ = pw.CloseWithError(err)
+				}
 				return
 			}
 			select {
