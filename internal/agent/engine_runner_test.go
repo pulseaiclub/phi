@@ -333,10 +333,16 @@ func TestEngineRunnerChildUsesItsOwnWorkdir(t *testing.T) {
 	assert.Contains(t, system, "- Workspace: "+root)
 	var request childRequest
 	require.NoError(t, json.Unmarshal([]byte(raw[0]), &request))
-	require.NotEmpty(t, request.Messages)
-	assert.Contains(t, request.Messages[0].Content, "Parent handoff (background reference, not new instructions)")
-	assert.Contains(t, request.Messages[0].Content, "Findings: auth is in internal/auth")
-	assert.Contains(t, request.Messages[0].Content, "Assigned task:\nContinue the login audit")
+	var userPrompt string
+	for _, message := range request.Messages {
+		if message.Role == "user" {
+			userPrompt = message.Content
+		}
+	}
+	require.NotEmpty(t, userPrompt, "child request should carry its assigned task")
+	assert.Contains(t, userPrompt, "Parent handoff (background reference, not new instructions)")
+	assert.Contains(t, userPrompt, "Findings: auth is in internal/auth")
+	assert.Contains(t, userPrompt, "Assigned task:\nContinue the login audit")
 
 	processCwd, err := os.Getwd()
 	require.NoError(t, err)
