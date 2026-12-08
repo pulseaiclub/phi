@@ -188,6 +188,12 @@ func (a *App) coalesceWheel(ev xui.Event) xui.Event {
 
 func (a *App) handleEvent(ev xui.Event) (quit bool) {
 	ctx := &components.EventContext{}
+	// kitty paste-events mode (5522) replaces bracketed paste: text arrives
+	// as KittyPasteEvent. Normalize it back to the PasteEvent every widget
+	// understands; image pastes keep their type so the composer attaches them.
+	if kp, ok := ev.(xui.KittyPasteEvent); ok && !kp.IsImage() {
+		ev = xui.PasteEvent{Text: kp.Text}
+	}
 	switch e := ev.(type) {
 	case xui.ResizeEvent:
 		a.ui.Resize(e.Cols, e.Rows)
