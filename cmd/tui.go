@@ -34,7 +34,10 @@ func runTUI() error {
 		}
 	}()
 
-	vx, err := xui.New(xui.Options{Mouse: true, BracketedPaste: true})
+	// KittyPasteEvents: kitty paste-events mode (OSC 5522) — image pastes
+	// land as xui.KittyPasteEvent; terminals without it fall back to
+	// bracketed paste.
+	vx, err := xui.New(xui.Options{Mouse: true, BracketedPaste: true, KittyPasteEvents: true})
 	if err != nil {
 		fmt.Fprintln(os.Stderr, "phi: terminal UI:", err)
 		return exitCode(ExitError)

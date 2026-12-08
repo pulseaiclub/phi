@@ -20,3 +20,7 @@ require (
 )
 
 replace github.com/pulseaiclub/phi/ext/go => ./ext/go
+
+// TEMP: kitty paste-events (OSC 5522) live in the local xui checkout until a
+// release tag lands; remove this and bump the xui version.
+replace github.com/pulseaiclub/xui => ../xuix/xui
