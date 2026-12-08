@@ -1180,7 +1180,7 @@ func (c *EngineController) Close() {
 		prev.Close()
 	}
 	// Cancel last: extension processes are children of c.ctx via
-	// exec.CommandContext, so cancelling earlier would kill them before their
+	// exec.CommandContext, so canceling earlier would kill them before their
 	// session_shutdown handler runs and before they see Shutdown/ShutdownAck.
 	c.cancel()
 }

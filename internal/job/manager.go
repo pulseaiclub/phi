@@ -27,7 +27,7 @@ type managerConfig struct {
 }
 
 // WithContext sets the manager lifetime. Individual Spawn callers do not own
-// jobs after Spawn returns; cancelling this context or closing the manager does.
+// jobs after Spawn returns; canceling this context or closing the manager does.
 func WithContext(ctx context.Context) Option {
 	return func(c *managerConfig) { c.ctx = ctx }
 }
