@@ -281,6 +281,8 @@ Eğik çizgi seçicide Enter, isteme `/diff` ve ardından bir boşluk ekler; aç
 
 `/code <path>[:line]` tam ekran bir kaynak görüntüleyici açar: sözdizimi vurgulama, CJK uyumlu bir imleç (`j`/`k`, `h`/`l`, `gg`/`G`), dosya içi arama (`/`, ardından `n`/`N`), bir satıra atlamak için `:line`, satırlar için `v` veya imlecin altındaki paragraf için `p`, ardından seçimi modelin okuyacağı bir `path:12-18` başvurusu olarak sohbet girişine teslim etmek için `a`. Bölme dosyaları kendisi okur ve hassas yolları (`~/.ssh`, `.env`, …), ikili dosyaları ve 8 MiB üzerindeki dosyaları bir bildirimle reddeder.
 
+Mermaid kaynakları (`*.mmd`, `*.mermaid`, `*.flow`) metin yerine diyagram olarak çizilir: görüntüleyici bunları terminale sığan tam ekran Unicode sanatına dönüştürür ve tema renkleriyle boyar. Diyagram ile Mermaid kaynağı arasında geçiş yapmak için `s`, kaynağı kopyalamak için `c`, terminalden geniş diyagramlarda yatay kaydırma için `h`/`l` tuşlarını kullanın. Okunamayan veya çizilemeyen dosya kapatılmak yerine hata nedenini gösterir.
+
 `Esc` kapatır veya bir aramayı `/` tuşuna basılan yere geri iptal eder. Durum satırı okurken yolu, imleç ve satır sayısını, `v` etkinken seçim boyutunu ve bir arama canlıyken eşleşme sayacını (`2/5`) gösterir.
 
 ## Dal değiştirme
@@ -309,7 +311,7 @@ Commit edilmemiş değişiklikler asla kaybolmaz: git reddeder ve nedenini göst
 | `/fork`            | Bu oturumu geçerli noktasından yeni bir oturuma kopyala (TUI) |
 | `/compact`         | Eşiği beklemek yerine bu oturumun bağlamını şimdi sıkıştır (TUI) |
 | `/diff`            | Tam ekran git incelemesi — bkz. [Diff inceleme](#diff-inceleme) |
-| `/code`            | Tam ekran kaynak görüntüleyici — bkz. [Kod görüntüleyici](#kod-görüntüleyici) |
+| `/code`            | Tam ekran kaynak ve Mermaid görüntüleyici — bkz. [Kod görüntüleyici](#kod-görüntüleyici) |
 | `!command`         | Yerel olarak bir kabuk komutu çalıştır, çıktıyı döküme aktar; `Esc` iptal eder |
 | `!!command`        | `!command` ile aynıdır ve çıktıyı model bağlamına da ekler |
 
