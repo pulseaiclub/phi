@@ -105,7 +105,10 @@ func CheckAsyncContext(parent context.Context, opts CheckOptions) <-chan Info {
 		info := Check(ctx, opts)
 		select {
 		case ch <- info:
-		case <-ctx.Done():
+		case <-parent.Done():
+			// Select on the caller's context, not the bounded one: a timeout
+			// expiry must still deliver the result, only caller cancellation
+			// drops it.
 		}
 	}()
 	return ch

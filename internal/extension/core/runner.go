@@ -229,7 +229,7 @@ func (s transportSink) HostRequest(id uint32, hasID bool, req pxb.HostRequest) {
 	s.runner.handleHostRequest(s.transport, id, hasID, req, s.ui, s.sendUser)
 }
 
-func (*Runner) handleHostRequest(
+func (r *Runner) handleHostRequest(
 	tr transport.Transport,
 	id uint32,
 	hasID bool,
@@ -243,7 +243,7 @@ func (*Runner) handleHostRequest(
 			sendUser(req.Arg)
 		}
 		if hasID {
-			tr.ReplyHost(s.runner.ctx, id, pxb.HostResult{OK: true})
+			tr.ReplyHost(r.ctx, id, pxb.HostResult{OK: true})
 		}
 	case "confirm":
 		go func() {
@@ -256,30 +256,30 @@ func (*Runner) handleHostRequest(
 			}
 			reply := ui.ConfirmOpts(cr)
 			if hasID {
-				tr.ReplyHost(s.runner.ctx, id, pxb.HostResult{OK: reply.OK})
+				tr.ReplyHost(r.ctx, id, pxb.HostResult{OK: reply.OK})
 			}
 		}()
 	case "select":
 		go func() {
 			var sr ext.SelectRequest
 			if err := json.Unmarshal([]byte(req.Arg), &sr); err != nil || len(sr.Options) == 0 {
-				replyHostResult(s.runner.ctx, tr, id, hasID, false, "bad select request", "")
+				replyHostResult(r.ctx, tr, id, hasID, false, "bad select request", "")
 				return
 			}
 			reply := ui.Select(sr)
 			body, _ := json.Marshal(reply)
-			replyHostResult(s.runner.ctx, tr, id, hasID, reply.OK, "", string(body))
+			replyHostResult(r.ctx, tr, id, hasID, reply.OK, "", string(body))
 		}()
 	case "input":
 		go func() {
 			var ir ext.InputRequest
 			if err := json.Unmarshal([]byte(req.Arg), &ir); err != nil {
-				replyHostResult(s.runner.ctx, tr, id, hasID, false, "bad input request", "")
+				replyHostResult(r.ctx, tr, id, hasID, false, "bad input request", "")
 				return
 			}
 			reply := ui.Input(ir)
 			body, _ := json.Marshal(reply)
-			replyHostResult(s.runner.ctx, tr, id, hasID, reply.OK, "", string(body))
+			replyHostResult(r.ctx, tr, id, hasID, reply.OK, "", string(body))
 		}()
 	case "progress":
 		var pr ext.ProgressRequest
@@ -289,12 +289,12 @@ func (*Runner) handleHostRequest(
 			debuglog.Logf("extension: malformed progress request: %v", err)
 		}
 		if hasID {
-			tr.ReplyHost(s.runner.ctx, id, pxb.HostResult{OK: true})
+			tr.ReplyHost(r.ctx, id, pxb.HostResult{OK: true})
 		}
 	default:
 		debuglog.Logf("extension: unknown host request %q", req.Method)
 		if hasID {
-			tr.ReplyHost(s.runner.ctx, id, pxb.HostResult{OK: false, Error: "unknown method"})
+			tr.ReplyHost(r.ctx, id, pxb.HostResult{OK: false, Error: "unknown method"})
 		}
 	}
 }

@@ -76,7 +76,7 @@ func TestBranchesCancelled(t *testing.T) {
 	ctx, cancel := context.WithCancel(t.Context())
 	cancel()
 
-	_, err := Branches(ctx, t.TempDir())
+	_, err := Branches(ctx, newRepo(t))
 	require.Error(t, err)
 }
 

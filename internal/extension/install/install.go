@@ -166,6 +166,11 @@ func installReleaseTree(
 		return err
 	}
 
+	if err := ctx.Err(); err != nil {
+		// Interrupted during extraction/staging: fail before anything is placed
+		// in the destination. tmp cleanup stays unconditional.
+		return fmt.Errorf("stage extracted files: %w", err)
+	}
 	staging := filepath.Join(tmp, "staging")
 	if err := copyTree(root, staging); err != nil {
 		return fmt.Errorf("stage extracted files: %w", err)
@@ -186,6 +191,11 @@ func installReleaseTree(
 		return fmt.Errorf("write install metadata: %w", err)
 	}
 
+	if err := ctx.Err(); err != nil {
+		return fmt.Errorf("place plugin files: %w", err)
+	}
+	// Once placement starts it runs to completion so the destination is never
+	// half-replaced; the context is not re-checked past this point.
 	if err := placeTree(staging, dest, replace); err != nil {
 		return err
 	}

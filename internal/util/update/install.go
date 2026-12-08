@@ -141,6 +141,12 @@ func Install(ctx context.Context, opts InstallOptions) error {
 		return fmt.Errorf("extracted archive does not contain a phi binary at %s", newBin)
 	}
 
+	if err := ctx.Err(); err != nil {
+		// Interrupted mid-extract: leave the current binary alone. tmp cleanup
+		// below is unconditional, and rollback inside replaceBinary is
+		// cancellation-independent.
+		return fmt.Errorf("replace binary: %w", err)
+	}
 	printf(out, "phi update: replacing %s\n", curBin)
 	if err := replaceBinary(curBin, newBin); err != nil {
 		return fmt.Errorf("replace binary: %w", err)

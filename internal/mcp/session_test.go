@@ -21,7 +21,7 @@ func TestSessionResetsAfterResponseIDMismatch(t *testing.T) {
 	t.Setenv("XDG_STATE_HOME", tmp)
 
 	marker := filepath.Join(tmp, "restarted")
-	tr, err := newStdioTransport("test", stdioHelper(helperStaleID, marker))
+	tr, err := newStdioTransport(t.Context(), "test", stdioHelper(helperStaleID, marker))
 	require.NoError(t, err)
 	sess := newSession("test", tr)
 	defer func() { _ = sess.Close() }()
@@ -39,7 +39,7 @@ func TestSessionRestartsAfterCallTimeout(t *testing.T) {
 	t.Setenv("HOME", tmp)
 	t.Setenv("XDG_STATE_HOME", tmp)
 
-	tr, err := newStdioTransport("test", stdioHelper(helperLateReply, filepath.Join(tmp, "late")))
+	tr, err := newStdioTransport(t.Context(), "test", stdioHelper(helperLateReply, filepath.Join(tmp, "late")))
 	require.NoError(t, err)
 	tr.timeout = time.Second
 	sess := newSession("test", tr)
@@ -61,7 +61,7 @@ func TestSessionRestartsAfterCallCancellation(t *testing.T) {
 	t.Setenv("HOME", tmp)
 	t.Setenv("XDG_STATE_HOME", tmp)
 
-	tr, err := newStdioTransport("test", stdioHelper(helperLateReply, filepath.Join(tmp, "late")))
+	tr, err := newStdioTransport(t.Context(), "test", stdioHelper(helperLateReply, filepath.Join(tmp, "late")))
 	require.NoError(t, err)
 	sess := newSession("test", tr)
 	defer func() { _ = sess.Close() }()
@@ -91,7 +91,7 @@ func TestSessionCloseDoesNotHangWhenDescendantHoldsStdout(t *testing.T) {
 	t.Setenv("XDG_STATE_HOME", tmp)
 
 	calledMarker := filepath.Join(tmp, "called")
-	tr, err := newStdioTransport("test", stdioHelper(helperHoldStdout, calledMarker))
+	tr, err := newStdioTransport(t.Context(), "test", stdioHelper(helperHoldStdout, calledMarker))
 	require.NoError(t, err)
 	sess := newSession("test", tr)
 

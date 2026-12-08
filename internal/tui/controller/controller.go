@@ -1167,7 +1167,6 @@ func (c *EngineController) Close() {
 	cleanupCtx, cleanupCancel := context.WithTimeout(context.WithoutCancel(c.ctx), 5*time.Second)
 	defer cleanupCancel()
 	c.sessionShutdown(cleanupCtx, "quit", "")
-	c.cancel()
 	c.Cancel()
 	c.unsubJobs()
 	if err := c.jobs.Close(cleanupCtx); err != nil {
@@ -1180,6 +1179,10 @@ func (c *EngineController) Close() {
 	if prev := c.extRunner.Swap(nil); prev != nil {
 		prev.Close()
 	}
+	// Cancel last: extension processes are children of c.ctx via
+	// exec.CommandContext, so cancelling earlier would kill them before their
+	// session_shutdown handler runs and before they see Shutdown/ShutdownAck.
+	c.cancel()
 }
 
 func (c *EngineController) sessionBeforeSwitch(ctx context.Context, reason, targetID string) ext.SessionEffects {

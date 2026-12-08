@@ -156,10 +156,10 @@ func registerEventShims(api *ext.API, tr transport.Transport) {
 	on(pxb.EvSessionCompact, ext.EventSessionCompact, func(ev ext.SessionCompactEvent, ctx *ext.Context) {
 		tr.Emit(ctx.Context, pxb.EventNotify{Event: pxb.EvSessionCompact, Reason: ev.Reason})
 	})
-	on(pxb.EvAgentStart, ext.EventAgentStart, func(ext.AgentStartEvent, ctx *ext.Context) {
+	on(pxb.EvAgentStart, ext.EventAgentStart, func(_ ext.AgentStartEvent, ctx *ext.Context) {
 		tr.Emit(ctx.Context, pxb.EventNotify{Event: pxb.EvAgentStart})
 	})
-	on(pxb.EvAgentEnd, ext.EventAgentEnd, func(ext.AgentEndEvent, ctx *ext.Context) {
+	on(pxb.EvAgentEnd, ext.EventAgentEnd, func(_ ext.AgentEndEvent, ctx *ext.Context) {
 		tr.Emit(ctx.Context, pxb.EventNotify{Event: pxb.EvAgentEnd})
 	})
 	on(pxb.EvTurnStart, ext.EventTurnStart, func(ev ext.TurnStartEvent, ctx *ext.Context) {

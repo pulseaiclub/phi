@@ -352,6 +352,12 @@ func (extension *ExtensionAPI) runContext(ctx context.Context, r io.Reader, w io
 		}
 	})
 	defer stopClose()
+	// Reads must return on cancellation, not only between frames. Closing the
+	// source does not wake a read already in progress on an inherited stdin
+	// pipe, so serve reads through an interruptible pipe.
+	interruptible, stopPump := interruptibleReader(ctx, r)
+	defer stopPump()
+	r = interruptible
 	defer func() {
 		extension.deferred = nil
 		extension.deferredBytes = 0

@@ -80,7 +80,7 @@ func (e *Executor) runSequential(
 	results := make([]core.Message, 0, len(calls))
 	for _, call := range calls {
 		if ctx.Err() != nil {
-			results = append(results, e.cancelResult(call, emit))
+			results = append(results, e.cancelResult(ctx, call, emit))
 			continue
 		}
 		msg, halt, reason := e.runOne(ctx, call, emit)
@@ -204,7 +204,7 @@ func (e *Executor) runOne(
 	if err != nil {
 		if ctx.Err() != nil {
 			e.ext.EmitToolExecutionEnd(ctx, call.Function.Name, call.ID, true)
-			return e.cancelResult(call, emit), false, ""
+			return e.cancelResult(ctx, call, emit), false, ""
 		}
 		errText = err.Error()
 		content = errText
@@ -266,7 +266,11 @@ func (e *Executor) rejectResult(
 	return e.toolMessage(call.ID, reason)
 }
 
-func (e *Executor) cancelResult(call core.ToolCall, emit func(session.ToolData) bool) core.Message {
+func (e *Executor) cancelResult(
+	ctx context.Context,
+	call core.ToolCall,
+	emit func(session.ToolData) bool,
+) core.Message {
 	detail := call.Function.Arguments
 	if tool, ok := e.registry[call.Function.Name]; ok {
 		if d := tool.Detail(ctx, json.RawMessage(call.Function.Arguments)); d != "" {
