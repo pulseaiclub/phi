@@ -144,6 +144,8 @@ type Tool struct {
 	// DetailFromArgs extracts a one-line TUI detail before Execute runs.
 	// When set, the host RPCs the extension instead of showing raw JSON args.
 	DetailFromArgs func(input json.RawMessage) string
+	// DetailFromArgsContext is the cancellable form for host-backed details.
+	DetailFromArgsContext func(ctx context.Context, input json.RawMessage) string
 	// Readable marks a side-effect-free tool. A batch of calls that all
 	// target Readable tools may run concurrently on the host.
 	Readable bool

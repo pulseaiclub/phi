@@ -332,10 +332,40 @@ func (extension *ExtensionAPI) hostCall(method, arg string) (res pxb.HostResult,
 
 // Run speaks PXB on stdin/stdout until shutdown.
 func (extension *ExtensionAPI) Run() error {
-	return extension.run(os.Stdin, os.Stdout)
+	return extension.RunContext(context.Background())
+}
+
+// RunContext speaks PXB until shutdown or ctx is canceled. Tool handlers
+// receive this lifecycle context; per-call cancellation requires protocol support.
+func (extension *ExtensionAPI) RunContext(ctx context.Context) error {
+	return extension.runContext(ctx, os.Stdin, os.Stdout)
 }
 
 func (extension *ExtensionAPI) run(r io.Reader, w io.Writer) (err error) {
+	return extension.runContext(context.Background(), r, w)
+}
+
+func (extension *ExtensionAPI) runContext(ctx context.Context, r io.Reader, w io.Writer) (err error) {
+	reader, stopPump := interruptibleReader(ctx, r)
+	defer stopPump()
+
+	inputCloser, _ := r.(io.Closer)
+	outputCloser, _ := w.(io.Closer)
+	stopClose := context.AfterFunc(ctx, func() {
+		stopPump()
+		if inputCloser != nil {
+			_ = inputCloser.Close()
+		}
+		if outputCloser != nil {
+			// RunContext owns the extension's stdio lifetime. Closing stdout
+			// interrupts a pending write and prevents later frames after it.
+			_ = outputCloser.Close()
+		}
+	})
+	defer stopClose()
+	// Reads must return on cancellation, not only between frames. Closing the
+	// source does not wake a read already in progress on an inherited stdin
+	// pipe, so serve reads through an interruptible pipe.
 	defer func() {
 		extension.deferred = nil
 		extension.deferredBytes = 0
@@ -349,7 +379,7 @@ func (extension *ExtensionAPI) run(r io.Reader, w io.Writer) (err error) {
 		}
 	}()
 	extension.wr = pxb.NewWriter(w)
-	extension.rd = pxb.NewReader(r)
+	extension.rd = pxb.NewReader(reader)
 
 	// CapLargeFrames is unconditional: this SDK's reader accepts frames up to
 	// MaxStreamPayload, letting the host send full ModelInvoke histories past
@@ -407,7 +437,7 @@ func (extension *ExtensionAPI) run(r io.Reader, w io.Writer) (err error) {
 		schema, _ := json.Marshal(t.def.Parameters)
 		reg := pxb.RegisterTool{
 			Name: t.def.Name, Description: t.def.Description, SchemaJSON: schema,
-			HasDetail: t.def.DetailFromArgs != nil,
+			HasDetail: t.def.DetailFromArgs != nil || t.def.DetailFromArgsContext != nil,
 			Readable:  t.def.Readable,
 		}
 		if t.def.TimeoutSec > 0 {
@@ -470,6 +500,9 @@ func (extension *ExtensionAPI) run(r io.Reader, w io.Writer) (err error) {
 	// the iteration, so fr.Body (which aliases the reader buffer) is used
 	// directly — no per-frame copy. ModelInvoke decodes before its goroutine.
 	for !extension.stopped() {
+		if err := ctx.Err(); err != nil {
+			return err
+		}
 		fr, err := extension.nextFrame()
 		if err != nil {
 			return err
@@ -488,6 +521,7 @@ func (extension *ExtensionAPI) run(r io.Reader, w io.Writer) (err error) {
 			resp := pxb.CommandResponse{OK: true}
 			if cmd, ok := cmdByName[inv.Name]; ok {
 				if err := cmd.Handler(inv.Args, &ext.Context{
+					Context:   ctx,
 					Cwd:       extension.host.Cwd,
 					SessionID: extension.host.SessionID,
 					HasUI:     true,
@@ -512,7 +546,7 @@ func (extension *ExtensionAPI) run(r io.Reader, w io.Writer) (err error) {
 			}
 			tr := pxb.ToolResultMsg{}
 			if tool, ok := toolByName[inv.Name]; ok {
-				res, err := tool.Execute(context.Background(), inv.Args)
+				res, err := tool.Execute(ctx, inv.Args)
 				if err != nil {
 					tr.IsError = true
 					tr.Error = err.Error()
@@ -531,8 +565,12 @@ func (extension *ExtensionAPI) run(r io.Reader, w io.Writer) (err error) {
 				return err
 			}
 			var detail string
-			if tool, ok := toolByName[inv.Name]; ok && tool.DetailFromArgs != nil {
-				detail = tool.DetailFromArgs(inv.Args)
+			if tool, ok := toolByName[inv.Name]; ok {
+				if tool.DetailFromArgsContext != nil {
+					detail = tool.DetailFromArgsContext(ctx, inv.Args)
+				} else if tool.DetailFromArgs != nil {
+					detail = tool.DetailFromArgs(inv.Args)
+				}
 			}
 			extension.write(
 				pxb.TypeToolDetailResult,
@@ -549,7 +587,7 @@ func (extension *ExtensionAPI) run(r io.Reader, w io.Writer) (err error) {
 				continue // cannot correlate a stream without the invoke id
 			}
 			extension.mu.Lock()
-			ctx, cancel := context.WithCancel(context.Background())
+			modelCtx, cancel := context.WithCancel(ctx)
 			m, known := modelByName[inv.Model]
 			if known {
 				extension.activeModels[fr.ID] = cancel
@@ -568,7 +606,7 @@ func (extension *ExtensionAPI) run(r io.Reader, w io.Writer) (err error) {
 			// loop reads again.
 			go func() {
 				defer cancel()
-				extension.runModelStream(ctx, fr.Flags, fr.ID, m, inv)
+				extension.runModelStream(modelCtx, fr.Flags, fr.ID, m, inv)
 			}()
 		case pxb.TypeModelCancel:
 			extension.mu.Lock()

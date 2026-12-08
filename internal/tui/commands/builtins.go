@@ -1,6 +1,8 @@
 package commands
 
 import (
+	"context"
+
 	"github.com/pulseaiclub/phi/internal/components/listpicker"
 	"github.com/pulseaiclub/phi/internal/components/palette"
 	"github.com/pulseaiclub/phi/internal/session"
@@ -74,7 +76,11 @@ func NewBuiltinRegistry(
 		ui:         ui,
 	}
 	sessions := NewSessionCommands(ctrl, tr, bus, ext, composer, ui)
-	branches := NewBranchCommands(bus, cwd, composer, ui)
+	branchCtx := context.Background()
+	if ctrl != nil {
+		branchCtx = ctrl.LifecycleContext()
+	}
+	branches := NewBranchCommands(branchCtx, bus, cwd, composer, ui)
 	settings := &SettingsCommands{
 		Ctrl:         ctrl,
 		Bus:          bus,

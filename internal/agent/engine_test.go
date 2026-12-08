@@ -19,6 +19,7 @@ import (
 
 	ext "github.com/pulseaiclub/phi/ext/go"
 	"github.com/pulseaiclub/phi/internal/core"
+	"github.com/pulseaiclub/phi/internal/extension"
 	extcore "github.com/pulseaiclub/phi/internal/extension/core"
 	"github.com/pulseaiclub/phi/internal/job"
 	"github.com/pulseaiclub/phi/internal/llm"
@@ -1122,6 +1123,43 @@ func TestLoopStopsToolBatchWithoutRunningTools(t *testing.T) {
 			require.NoError(t, t.Context().Err(), "stopping a consumer must not cancel its parent")
 		})
 	}
+}
+
+func TestLoopEmitsAgentEndWithCleanupContext(t *testing.T) {
+	sess, err := NewSession(WithCwd(t.TempDir()))
+	require.NoError(t, err)
+	recorder := &recordingAgentEnd{Extensions: extension.DisabledExtensions()}
+	client := &stubChatClient{
+		streams: []func(context.Context, []core.Message) iter.Seq2[core.StreamEvent, error]{
+			stubMessageStream(core.Message{Role: core.RoleAssistant, Content: "done"}),
+		},
+	}
+	engine, err := NewEngine(
+		core.ModelConfig{Name: "stub"},
+		sess,
+		client,
+		NewExecutor(tooldef.NewRegistry(nil), sess.Cwd(), recorder),
+	)
+	require.NoError(t, err)
+
+	for _, err := range engine.Loop(t.Context(), "go", LoopOpts{}) {
+		require.NoError(t, err)
+		break
+	}
+
+	require.NoError(t, recorder.ctxErr)
+	assert.True(t, recorder.hasDeadline, "agent-end cleanup must be bounded")
+}
+
+type recordingAgentEnd struct {
+	extension.Extensions
+	ctxErr      error
+	hasDeadline bool
+}
+
+func (r *recordingAgentEnd) EmitAgentEnd(ctx context.Context) {
+	r.ctxErr = ctx.Err()
+	_, r.hasDeadline = ctx.Deadline()
 }
 
 func TestNewEngineRegistersJobs(t *testing.T) {

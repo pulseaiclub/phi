@@ -22,6 +22,10 @@ This project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.htm
 
 ### Changed
 
+- Context cancellation now follows application, Controller, component, job,
+  extension, MCP, Git, and diff lifetimes; a timed-out `agent_wait` still does
+  not cancel its job.
+
 ### Fixed
 
 - Tables in the Japanese README render without an empty first column. (#728)

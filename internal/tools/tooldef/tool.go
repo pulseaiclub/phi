@@ -28,6 +28,19 @@ type Tool struct {
 	Run        Handler
 	// DetailFromArgs extracts a one-line detail for the UI before execution.
 	DetailFromArgs func(input json.RawMessage) string
+	// DetailFromArgsContext is the cancellable form for host-backed details.
+	DetailFromArgsContext func(ctx context.Context, input json.RawMessage) string
+}
+
+// Detail extracts a tool row summary using the operation's context when supported.
+func (t Tool) Detail(ctx context.Context, input json.RawMessage) string {
+	if t.DetailFromArgsContext != nil {
+		return t.DetailFromArgsContext(ctx, input)
+	}
+	if t.DetailFromArgs != nil {
+		return t.DetailFromArgs(input)
+	}
+	return ""
 }
 
 // ToolOption mutates a Tool during construction.

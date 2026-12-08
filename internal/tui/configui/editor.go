@@ -28,6 +28,7 @@ const (
 // driven by the App loop, so all state lives on the UI goroutine — except the
 // background model-list fetch, which hands its result back under fetchMu.
 type ConfigEditor struct {
+	ctx    context.Context
 	doc    *project.ConfigDoc
 	path   string
 	skills string
@@ -69,7 +70,20 @@ func New(
 	list ModelLister,
 	redraw func(),
 ) *ConfigEditor {
+	return NewWithContext(context.Background(), doc, path, skills, theme, list, redraw)
+}
+
+// NewWithContext binds background model discovery to the config UI lifecycle.
+func NewWithContext(
+	ctx context.Context,
+	doc *project.ConfigDoc,
+	path, skills string,
+	theme components.Theme,
+	list ModelLister,
+	redraw func(),
+) *ConfigEditor {
 	e := &ConfigEditor{
+		ctx:    ctx,
 		doc:    doc,
 		path:   path,
 		skills: skills,
@@ -625,7 +639,7 @@ func (e *ConfigEditor) fetchModels() {
 
 	e.setStatus("fetching models…")
 	go func() {
-		ctx, cancel := context.WithTimeout(context.Background(), fetchTimeout)
+		ctx, cancel := context.WithTimeout(e.ctx, fetchTimeout)
 		defer cancel()
 		models, err := e.list(ctx, baseURL, apiKey, api, name)
 		e.fetchMu.Lock()

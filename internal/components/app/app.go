@@ -1,6 +1,7 @@
 package app
 
 import (
+	"context"
 	"time"
 
 	"github.com/pulseaiclub/xui"
@@ -75,6 +76,11 @@ func (a *App) RequestRedraw() {
 
 // Run starts the event loop and drives root until quit.
 func (a *App) Run(root components.Widget) error {
+	return a.RunContext(context.Background(), root)
+}
+
+// RunContext drives root until quit or ctx is canceled.
+func (a *App) RunContext(runCtx context.Context, root components.Widget) error {
 	a.root = root
 	a.loop = xui.NewLoop(a.ui)
 	a.loop.Start()
@@ -88,10 +94,10 @@ func (a *App) Run(root components.Widget) error {
 	_ = a.ui.EnableMouse()
 
 	// Init event
-	ctx := &components.EventContext{Redraw: true}
-	a.dispatch(ctx, xui.FocusEvent{Focused: true})
-	if ctx.Focus != nil {
-		a.focused = ctx.Focus
+	eventCtx := &components.EventContext{Redraw: true}
+	a.dispatch(eventCtx, xui.FocusEvent{Focused: true})
+	if eventCtx.Focus != nil {
+		a.focused = eventCtx.Focus
 	}
 	a.redraw = true
 	if err := a.draw(); err != nil {
@@ -110,6 +116,8 @@ func (a *App) Run(root components.Widget) error {
 		} else {
 			select {
 			case ev = <-a.loop.Events():
+			case <-runCtx.Done():
+				return runCtx.Err()
 			case <-ticker.C:
 				if a.Anim {
 					a.redraw = true

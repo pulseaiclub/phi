@@ -1,6 +1,7 @@
 package gitx
 
 import (
+	"context"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -68,6 +69,15 @@ func TestBranchesOutsideRepo(t *testing.T) {
 	_, err := Branches(t.Context(), t.TempDir())
 	require.Error(t, err)
 	assert.Contains(t, err.Error(), "not a git repository")
+}
+
+func TestBranchesCancelled(t *testing.T) {
+	requireGit(t)
+	ctx, cancel := context.WithCancel(t.Context())
+	cancel()
+
+	_, err := Branches(ctx, newRepo(t))
+	require.Error(t, err)
 }
 
 func TestRecentFollowsReflogOrder(t *testing.T) {

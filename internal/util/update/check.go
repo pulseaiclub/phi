@@ -90,14 +90,26 @@ func Check(ctx context.Context, opts CheckOptions) Info {
 	return buildInfo(opts.Current, rel.TagName, rel.HTMLURL)
 }
 
-// CheckAsync runs Check in a goroutine and delivers the result once.
+// CheckAsync runs Check independently and delivers the result once.
 func CheckAsync(opts CheckOptions) <-chan Info {
+	return CheckAsyncContext(context.Background(), opts)
+}
+
+// CheckAsyncContext bounds the update check by its caller and operation timeout.
+func CheckAsyncContext(parent context.Context, opts CheckOptions) <-chan Info {
 	ch := make(chan Info, 1)
 	go func() {
 		defer close(ch)
-		ctx, cancel := context.WithTimeout(context.Background(), updateCheckTimeout)
+		ctx, cancel := context.WithTimeout(parent, updateCheckTimeout)
 		defer cancel()
-		ch <- Check(ctx, opts)
+		info := Check(ctx, opts)
+		select {
+		case ch <- info:
+		case <-parent.Done():
+			// Select on the caller's context, not the bounded one: a timeout
+			// expiry must still deliver the result, only caller cancellation
+			// drops it.
+		}
 	}()
 	return ch
 }

@@ -148,7 +148,7 @@ func TestRunnerInitialHostStateIsInstalledWithoutNotification(t *testing.T) {
 	r.AddFiberInitial(f)
 
 	assert.Equal(t, 0, changes, "initial topology must not notify")
-	ctx := api.NewContext()
+	ctx := api.NewContext(t.Context())
 	assert.Equal(t, "/project", ctx.Cwd)
 	assert.Equal(t, "session-1", ctx.SessionID)
 	assert.True(t, ctx.HasUI)

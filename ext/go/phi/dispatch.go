@@ -1,6 +1,13 @@
 package phi
 
-import "github.com/pulseaiclub/phi/ext/go/pxb"
+import (
+	"context"
+	"errors"
+	"io"
+	"sync"
+
+	"github.com/pulseaiclub/phi/ext/go/pxb"
+)
 
 const (
 	maxDeferredFrames = 32
@@ -24,6 +31,51 @@ func (extension *ExtensionAPI) fail(err error) {
 	defer extension.mu.Unlock()
 	if extension.writeErr == nil {
 		extension.writeErr = err
+	}
+}
+
+// interruptibleReader serves r through an in-memory pipe so a blocked read can
+// be woken: on ctx cancellation the pipe writer is closed with the cancellation
+// error, making a pending pxb.Read return immediately even when the underlying
+// reader is an inherited stdin pipe the host keeps open. The pump may stay
+// blocked on the underlying reader if the host never closes or writes — the
+// process is exiting at that point anyway.
+func interruptibleReader(ctx context.Context, r io.Reader) (io.Reader, func()) {
+	pr, pw := io.Pipe()
+	stop := make(chan struct{})
+	var stopOnce sync.Once
+	go func() {
+		defer pw.Close()
+		buf := make([]byte, 64*1024)
+		for {
+			n, err := r.Read(buf)
+			if n > 0 {
+				if _, werr := pw.Write(buf[:n]); werr != nil {
+					return
+				}
+			}
+			if err != nil {
+				if !errors.Is(err, io.EOF) {
+					_ = pw.CloseWithError(err)
+				}
+				return
+			}
+			select {
+			case <-stop:
+				return
+			default:
+			}
+		}
+	}()
+	return pr, func() {
+		stopOnce.Do(func() {
+			close(stop)
+			err := ctx.Err()
+			if err == nil {
+				err = context.Canceled
+			}
+			_ = pw.CloseWithError(err)
+		})
 	}
 }
 

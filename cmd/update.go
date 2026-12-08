@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"os"
+	"os/signal"
 
 	cli "github.com/pulseaiclub/pli"
 
@@ -29,11 +30,15 @@ func init() {
 			return err
 		}
 		if f.Bool("check") {
-			ctx, cancel := context.WithTimeout(context.Background(), update.DefaultCheckTimeout)
+			root, stop := signal.NotifyContext(context.Background(), os.Interrupt)
+			defer stop()
+			ctx, cancel := context.WithTimeout(root, update.DefaultCheckTimeout)
 			defer cancel()
 			return update.CheckOnly(ctx, version.Version)
 		}
-		ctx, cancel := context.WithTimeout(context.Background(), update.DefaultInstallTimeout)
+		root, stop := signal.NotifyContext(context.Background(), os.Interrupt)
+		defer stop()
+		ctx, cancel := context.WithTimeout(root, update.DefaultInstallTimeout)
 		defer cancel()
 		return update.Install(ctx, update.InstallOptions{
 			Current: version.Version,

@@ -117,8 +117,8 @@ func main() {
 	tools := r.ExtensionTools()
 	require.Len(t, tools, 1)
 	assert.Equal(t, "greet", tools[0].Definition.Name)
-	require.NotNil(t, tools[0].DetailFromArgs)
-	assert.Equal(t, "phi", tools[0].DetailFromArgs(json.RawMessage(`{"name":"phi"}`)))
+	require.NotNil(t, tools[0].DetailFromArgsContext)
+	assert.Equal(t, "phi", tools[0].Detail(t.Context(), json.RawMessage(`{"name":"phi"}`)))
 
 	res, err := tools[0].Run(t.Context(), json.RawMessage(`{"name":"phi"}`))
 	require.NoError(t, err)

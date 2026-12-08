@@ -7,7 +7,10 @@ import (
 	"errors"
 	"io"
 	"strings"
+	"sync"
+	"sync/atomic"
 	"testing"
+	"time"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -173,6 +176,131 @@ func TestConfirmReplaysRequestsSerially(t *testing.T) {
 		[]string{"confirm", "select", "input"},
 		[]string{requests[0].Method, requests[1].Method, requests[2].Method},
 	)
+}
+
+func TestToolHandlerReceivesRunContextCancellation(t *testing.T) {
+	e := New("test", "1")
+	started := make(chan struct{})
+	e.RegisterTool(ext.Tool{
+		Name: "wait",
+		Execute: func(ctx context.Context, _ json.RawMessage) (ext.ToolResult, error) {
+			close(started)
+			<-ctx.Done()
+			return ext.ToolResult{}, ctx.Err()
+		},
+	})
+	var in, out bytes.Buffer
+	handshake(t, &in)
+	inputFrame(t, &in, pxb.TypeToolInvoke, 11, pxb.EncodeToolInvoke(pxb.ToolInvoke{Name: "wait"}))
+
+	ctx, cancel := context.WithCancel(t.Context())
+	done := make(chan error, 1)
+	go func() { done <- e.runContext(ctx, &in, &out) }()
+	select {
+	case <-started:
+	case <-time.After(time.Second):
+		require.FailNow(t, "tool handler did not start")
+	}
+	cancel()
+	select {
+	case err := <-done:
+		require.ErrorIs(t, err, context.Canceled)
+	case <-time.After(time.Second):
+		require.FailNow(t, "tool handler did not observe cancellation")
+	}
+}
+
+func TestRunContextCancellationInterruptsBlockedInput(t *testing.T) {
+	e := New("test", "1")
+	in, host := io.Pipe()
+	defer host.Close()
+
+	ctx, cancel := context.WithCancel(t.Context())
+	done := make(chan error, 1)
+	go func() { done <- e.runContext(ctx, in, &bytes.Buffer{}) }()
+
+	ackDone := make(chan error, 1)
+	go func() {
+		ackDone <- pxb.WriteFrame(host, pxb.TypeHelloAck, 0, 0, pxb.EncodeHelloAck(pxb.HelloAck{}))
+	}()
+	require.NoError(t, <-ackDone)
+	cancel()
+
+	select {
+	case err := <-done:
+		require.ErrorIs(t, err, context.Canceled)
+	case <-time.After(time.Second):
+		require.FailNow(t, "RunContext did not return after cancellation interrupted stdin")
+	}
+}
+
+func TestInterruptibleReaderPreservesReadError(t *testing.T) {
+	want := errors.New("stdin failed")
+	reader, stop := interruptibleReader(t.Context(), failingReader{err: want})
+	defer stop()
+
+	_, err := reader.Read(make([]byte, 1))
+
+	require.ErrorIs(t, err, want)
+}
+
+func TestRunContextCancellationInterruptsBlockedOutput(t *testing.T) {
+	e := New("test", "1")
+	var in bytes.Buffer
+	handshake(t, &in)
+
+	ctx, cancel := context.WithCancel(t.Context())
+	out := &blockingWriteCloser{
+		started: make(chan struct{}, 1),
+		closed:  make(chan struct{}),
+	}
+	done := make(chan error, 1)
+	go func() { done <- e.runContext(ctx, &in, out) }()
+
+	select {
+	case <-out.started:
+	case <-time.After(time.Second):
+		require.FailNow(t, "extension did not start writing its hello frame")
+	}
+	cancel()
+
+	select {
+	case err := <-done:
+		require.Error(t, err)
+	case <-time.After(time.Second):
+		require.FailNow(t, "RunContext did not return after cancellation interrupted stdout")
+	}
+	assert.Equal(t, int32(1), out.writes.Load(), "no later frame may follow an interrupted frame")
+}
+
+type failingReader struct {
+	err error
+}
+
+func (r failingReader) Read([]byte) (int, error) {
+	return 0, r.err
+}
+
+type blockingWriteCloser struct {
+	started chan struct{}
+	closed  chan struct{}
+	writes  atomic.Int32
+	once    sync.Once
+}
+
+func (w *blockingWriteCloser) Write([]byte) (int, error) {
+	w.writes.Add(1)
+	select {
+	case w.started <- struct{}{}:
+	default:
+	}
+	<-w.closed
+	return 0, errors.New("writer closed")
+}
+
+func (w *blockingWriteCloser) Close() error {
+	w.once.Do(func() { close(w.closed) })
+	return nil
 }
 
 func TestConfirmShutdownAndFailureUnwindHandler(t *testing.T) {

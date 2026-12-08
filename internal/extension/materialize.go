@@ -23,8 +23,10 @@ func Materialize(ctx context.Context, dir, name, version, mainGo string) error {
 	if err != nil {
 		return err
 	}
+	// Quote the replace target: paths with spaces (e.g. "D:\Work space") are
+	// invalid unquoted in go.mod and fail go mod tidy with a parse error.
 	mod := fmt.Sprintf(
-		"module %s\n\ngo 1.26\n\nrequire github.com/pulseaiclub/phi/ext/go v0.0.0\n\nreplace github.com/pulseaiclub/phi/ext/go => %s\n",
+		"module %s\n\ngo 1.26\n\nrequire github.com/pulseaiclub/phi/ext/go v0.0.0\n\nreplace github.com/pulseaiclub/phi/ext/go => %q\n",
 		name,
 		filepath.ToSlash(filepath.Join(phiRoot, "ext", "go")),
 	)

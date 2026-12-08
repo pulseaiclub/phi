@@ -53,7 +53,7 @@ func TestRunnerDispatchesThroughTransport(t *testing.T) {
 	r.SetMeta("session-2", "/work")
 	assert.Equal(t, [][2]string{{"session-2", "/work"}}, fake.metas)
 
-	outcome, err := r.RunCommand("go", "now")
+	outcome, err := r.RunCommand(t.Context(), "go", "now")
 	require.NoError(t, err)
 	assert.Equal(t, "submit:now", outcome.Submit)
 	assert.Equal(t, []string{"go now"}, fake.invoked)

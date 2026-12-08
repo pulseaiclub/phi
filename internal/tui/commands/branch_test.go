@@ -16,7 +16,7 @@ import (
 
 func TestBranchCommandRegistersSlash(t *testing.T) {
 	r := NewCommandRegistry()
-	b := NewBranchCommands(controller.NewBus(nil), "", &stubBuiltinComposer{}, &stubHost{})
+	b := NewBranchCommands(t.Context(), controller.NewBus(nil), "", &stubBuiltinComposer{}, &stubHost{})
 	b.Register(r)
 
 	assert.Equal(t, "/branch ", r.LookupInsert("branch"))
@@ -479,7 +479,7 @@ func TestDeleteRefusedWhileStreaming(t *testing.T) {
 }
 
 func stubBranchCommands(branches []gitx.Branch) *BranchCommands {
-	b := NewBranchCommands(nil, ".", nil, nil)
+	b := NewBranchCommands(context.Background(), nil, ".", nil, nil)
 	b.CurrentBranch = func(context.Context, string) string { return "" }
 	b.Branches = func(context.Context, string) ([]gitx.Branch, error) { return branches, nil }
 	b.Recent = func(context.Context, string) ([]string, error) { return []string{"fix/x"}, nil }

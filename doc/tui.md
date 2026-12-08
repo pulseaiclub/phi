@@ -2,6 +2,10 @@
 
 Phi’s interactive UI follows a thin-root split: a thin `Editor` root widget, domain handlers that **own their state**, and dumb widgets under `internal/components`. Agent lifecycle lives in `internal/tui/controller`; session→widget projection lives in `internal/tui/transcript`.
 
+The CLI creates the application lifecycle context and passes it through the
+Controller and Editor constructors. Long-lived searches, Git operations, and
+other UI work derive from that owner; see [context ownership](context.md).
+
 ## Object aggregation
 
 ```
@@ -66,22 +70,24 @@ Dumb rendering widgets stay in `internal/components/` (chat, input, palette, men
 
 ---
 
-## Assembly (`cmd/main.go`)
+## Assembly (`cmd/tui.go`)
 
 `cmd` owns project/config loading and constructs collaborators **before** the TUI root:
 
 ```text
+ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt)
+defer stop()
 proj.LoadConfig()
 vx, theme, cwd
 redraw := controller.NewRedrawRelay()
 bus    := controller.NewBus(redraw.Fire)
-ctrl   := controller.NewController(bus, proj)
+ctrl   := controller.NewControllerWithContext(ctx, bus, proj)
 modelNames include ctrl.Extensions().ExtensionModels()
-ui     := editor.NewEditor(app, bus, ctrl, vx, theme, cwd, model, skillPaths, contextWindow, modelNames)
+ui     := editor.NewEditorWithContext(ctx, app, bus, ctrl, vx, theme, cwd, model, skillPaths, modelNames)
 redraw.Bind(ui.RequestRedraw)
 ui.StartUpdateCheck(...)
 ui.StartBranchWatch()
-app.Run(ui)
+app.RunContext(ctx, ui)
 ```
 
 Inside `NewEditor`, assembly is one straight line — each piece is built after

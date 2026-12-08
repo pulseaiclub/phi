@@ -230,6 +230,77 @@ func TestSpawnTimeoutIsTimedOut(t *testing.T) {
 	assert.Equal(t, job.StatusTimedOut, res.Info.Status)
 }
 
+func TestWaitTimeoutDoesNotCancelJob(t *testing.T) {
+	started := make(chan struct{})
+	release := make(chan struct{})
+	m := newMgr(t, job.RunnerFunc(func(ctx context.Context, _ job.RunEnv) (string, error) {
+		close(started)
+		select {
+		case <-release:
+			return "finished", nil
+		case <-ctx.Done():
+			return "", ctx.Err()
+		}
+	}), t.TempDir())
+
+	info, err := m.Spawn(t.Context(), job.SpawnRequest{Prompt: "wait independently"})
+	require.NoError(t, err)
+	select {
+	case <-started:
+	case <-time.After(time.Second):
+		require.FailNow(t, "job runner did not start")
+	}
+
+	waitCtx, cancel := context.WithTimeout(t.Context(), 20*time.Millisecond)
+	defer cancel()
+	_, err = m.Wait(waitCtx, info.ID)
+	require.ErrorIs(t, err, job.ErrWaitTimeout)
+
+	close(release)
+	result, err := m.Wait(t.Context(), info.ID)
+	require.NoError(t, err)
+	assert.Equal(t, job.StatusCompleted, result.Info.Status)
+	assert.Equal(t, "finished", result.Summary)
+}
+
+func TestManagerContextCancelsLiveJobs(t *testing.T) {
+	parent, cancelParent := context.WithCancel(t.Context())
+	started := make(chan struct{})
+	m := newMgr(t, job.RunnerFunc(func(ctx context.Context, _ job.RunEnv) (string, error) {
+		close(started)
+		<-ctx.Done()
+		return "", ctx.Err()
+	}), t.TempDir(), job.WithContext(parent))
+
+	info, err := m.Spawn(t.Context(), job.SpawnRequest{Prompt: "manager-owned"})
+	require.NoError(t, err)
+	select {
+	case <-started:
+	case <-time.After(time.Second):
+		require.FailNow(t, "job runner did not start")
+	}
+	cancelParent()
+
+	result, err := m.Wait(t.Context(), info.ID)
+	require.NoError(t, err)
+	assert.Equal(t, job.StatusCancelled, result.Info.Status)
+}
+
+func TestManagerParentDeadlineCancelsLiveJobs(t *testing.T) {
+	parent, cancelParent := context.WithTimeout(t.Context(), 50*time.Millisecond)
+	defer cancelParent()
+	m := newMgr(t, job.RunnerFunc(func(ctx context.Context, _ job.RunEnv) (string, error) {
+		<-ctx.Done()
+		return "", ctx.Err()
+	}), t.TempDir(), job.WithContext(parent))
+
+	info, err := m.Spawn(t.Context(), job.SpawnRequest{Prompt: "manager deadline"})
+	require.NoError(t, err)
+	result, err := m.Wait(t.Context(), info.ID)
+	require.NoError(t, err)
+	assert.Equal(t, job.StatusCancelled, result.Info.Status)
+}
+
 func TestSpawnPassesIndependentParentContexts(t *testing.T) {
 	ready := make(chan job.RunEnv, 4)
 	release := make(chan struct{})

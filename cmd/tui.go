@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"os"
+	"os/signal"
 	"slices"
 
 	"github.com/pulseaiclub/xui"
@@ -16,6 +17,9 @@ import (
 
 // runTUI starts the interactive terminal UI (default entrypoint).
 func runTUI() error {
+	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt)
+	defer stop()
+
 	proj := project.GetDefaultProject()
 	if err := proj.LoadConfig(); err != nil {
 		fmt.Fprintln(os.Stderr, "phi:", err)
@@ -29,7 +33,7 @@ func runTUI() error {
 	// Download fd/rg in the background so a cold install does not block the
 	// first TUI frame. Failures stay non-fatal (tools fall back to PATH).
 	go func() {
-		if err := EnsureSearchTools(context.Background(), proj); err != nil {
+		if err := EnsureSearchTools(ctx, proj); err != nil {
 			fmt.Fprintln(os.Stderr, "warning: could not install search tools:", err)
 		}
 	}()
@@ -51,7 +55,7 @@ func runTUI() error {
 
 	redraw := controller.NewRedrawRelay()
 	bus := controller.NewBus(redraw.Fire)
-	ctrl, err := controller.NewController(bus, proj)
+	ctrl, err := controller.NewControllerWithContext(ctx, bus, proj)
 	if err != nil {
 		fmt.Fprintln(os.Stderr, "phi:", err)
 		return exitCode(ExitError)
@@ -83,7 +87,8 @@ func runTUI() error {
 	}
 
 	application := app.NewApp(vx, app.WithAnim(true))
-	ui := editor.NewEditor(
+	ui := editor.NewEditorWithContext(
+		ctx,
 		application,
 		bus,
 		ctrl,
@@ -97,8 +102,9 @@ func runTUI() error {
 	redraw.Bind(ui.RequestRedraw)
 	ui.StartUpdateCheck(proj.Global().Root())
 	ui.StartBranchWatch()
-	if err := application.Run(ui); err != nil {
-		fmt.Fprintln(os.Stderr, "phi:", err)
+	runErr := application.RunContext(ctx, ui)
+	if runErr != nil && ctx.Err() == nil {
+		fmt.Fprintln(os.Stderr, "phi:", runErr)
 		return exitCode(ExitError)
 	}
 	return nil

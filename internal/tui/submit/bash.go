@@ -71,7 +71,11 @@ func (b *BashRunner) HandleSubmit(text string) bool {
 		)
 		return true
 	}
-	ctx, cancel := context.WithCancel(context.Background())
+	parent := context.Background()
+	if b.ctrl != nil {
+		parent = b.ctrl.LifecycleContext()
+	}
+	ctx, cancel := context.WithCancel(parent)
 	b.cancel = cancel
 	b.busy.SetBash(true)
 	b.mu.Unlock()

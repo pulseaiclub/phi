@@ -95,7 +95,7 @@ func (engine *Engine) Loop(ctx context.Context, prompt string, opts LoopOpts) it
 			// The extension runner is nil-safe (nil = disabled), so calls are
 			// unconditional no-ops when no extensions are loaded.
 			var handled bool
-			content, handled = engine.executor.ext.EmitUserInput(prompt)
+			content, handled = engine.executor.ext.EmitUserInput(ctx, prompt)
 			if handled {
 				return
 			}
@@ -106,15 +106,19 @@ func (engine *Engine) Loop(ctx context.Context, prompt string, opts LoopOpts) it
 					content = instr + "\n\n" + content
 				}
 			}
-			rewritten, extra := engine.executor.ext.EmitBeforeAgentStart(content)
+			rewritten, extra := engine.executor.ext.EmitBeforeAgentStart(ctx, content)
 			content = rewritten
 			if extra != "" {
 				content = content + "\n\n" + extra
 			}
 		}
 
-		engine.executor.ext.EmitAgentStart()
-		defer engine.executor.ext.EmitAgentEnd()
+		engine.executor.ext.EmitAgentStart(ctx)
+		defer func() {
+			cleanupCtx, cleanupCancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
+			defer cleanupCancel()
+			engine.executor.ext.EmitAgentEnd(cleanupCtx)
+		}()
 
 		if !opts.Resume {
 			if err := engine.session.Append(core.Message{
@@ -153,7 +157,7 @@ func (engine *Engine) Loop(ctx context.Context, prompt string, opts LoopOpts) it
 				continue
 			}
 
-			engine.executor.ext.EmitTurnStart(toolRounds)
+			engine.executor.ext.EmitTurnStart(ctx, toolRounds)
 
 			msgs := engine.session.BuildContext()
 
@@ -187,7 +191,7 @@ func (engine *Engine) Loop(ctx context.Context, prompt string, opts LoopOpts) it
 			}
 
 			if len(msg.ToolCalls) == 0 {
-				engine.executor.ext.EmitTurnEnd(toolRounds)
+				engine.executor.ext.EmitTurnEnd(ctx, toolRounds)
 				// Turn finished — compact using this assistant's usage. The
 				// threshold reads context size the same way the composer does.
 				if _, err := engine.compactIfNeeded(ctx, yield, msg.Usage.ContextTokens()); err != nil {
@@ -204,7 +208,7 @@ func (engine *Engine) Loop(ctx context.Context, prompt string, opts LoopOpts) it
 				yield(nil, err)
 				return
 			}
-			engine.executor.ext.EmitTurnEnd(toolRounds - 1)
+			engine.executor.ext.EmitTurnEnd(ctx, toolRounds-1)
 			if stop {
 				return
 			}
@@ -336,7 +340,7 @@ func (engine *Engine) runCompact(
 	if !yield(complete, nil) {
 		return false, context.Canceled
 	}
-	engine.executor.ext.EmitSessionCompact(reason)
+	engine.executor.ext.EmitSessionCompact(ctx, reason)
 	return true, nil
 }
 
@@ -416,7 +420,7 @@ func (engine *Engine) streamTurn(
 	complete := session.AssistantMessageUpdate{Message: session.ProjectAssistant(
 		id,
 		final,
-		func(name, args string) string { return engine.ToolDetail(name, args) },
+		func(name, args string) string { return engine.ToolDetail(ctx, name, args) },
 		session.StateComplete,
 		reason,
 		session.TokenUsageFrom(final.Usage),
@@ -429,12 +433,12 @@ func (engine *Engine) streamTurn(
 // used both when building live tool_use blocks and by UI transcript replay so
 // resumed sessions show the same detail (e.g. "read foo.go:10-20") instead of
 // raw JSON. Returns "" when the tool is unknown or has no detail formatter.
-func (engine *Engine) ToolDetail(name, args string) string {
+func (engine *Engine) ToolDetail(ctx context.Context, name, args string) string {
 	tool, ok := engine.executor.registry[name]
-	if !ok || tool.DetailFromArgs == nil {
+	if !ok {
 		return ""
 	}
-	return tool.DetailFromArgs(json.RawMessage(args))
+	return tool.Detail(ctx, json.RawMessage(args))
 }
 
 func buildContent(thinking, text string, tools []session.ContentBlock) []session.ContentBlock {

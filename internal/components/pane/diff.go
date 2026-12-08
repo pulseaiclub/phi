@@ -22,6 +22,7 @@ import (
 
 // Diff is a full-screen git diff review overlay.
 type Diff struct {
+	ctx    context.Context
 	theme  components.Theme
 	styles diffview.Styles
 	cwd    string
@@ -77,7 +78,20 @@ func NewDiff(
 	onCopy func(string) bool,
 	onToast func(string),
 ) *Diff {
+	return NewDiffWithContext(context.Background(), theme, cwd, onSubmit, onCopy, onToast)
+}
+
+// NewDiffWithContext ties git loading to the owning application.
+func NewDiffWithContext(
+	ctx context.Context,
+	theme components.Theme,
+	cwd string,
+	onSubmit func(string),
+	onCopy func(string) bool,
+	onToast func(string),
+) *Diff {
 	p := &Diff{
+		ctx:      ctx,
 		theme:    theme,
 		styles:   diffview.ThemeStyles(theme),
 		cwd:      cwd,
@@ -116,7 +130,7 @@ func (p *Diff) OpenGit(cwd string, spec []string) {
 	keepNotes := !wasChange && slices.Equal(p.spec, spec)
 	p.spec = append([]string(nil), spec...)
 	p.label = diffreview.LabelForSpec(spec)
-	text, err := diffreview.LoadGit(context.Background(), p.cwd, spec)
+	text, err := diffreview.LoadGit(p.ctx, p.cwd, spec)
 	if err != nil {
 		p.openParsed("", err.Error(), keepNotes)
 		return
@@ -149,7 +163,7 @@ func (p *Diff) OpenChange(root string, change gitx.Change) {
 		path = strconv.Quote(path)
 	}
 	p.label = path
-	text, err := diffreview.LoadChange(context.Background(), root, change)
+	text, err := diffreview.LoadChange(p.ctx, root, change)
 	if err != nil {
 		p.openParsed("", err.Error(), true)
 		return
@@ -245,7 +259,7 @@ func (p *Diff) openParsed(input, loadErr string, keepNotes bool) {
 		if p.change != nil {
 			p.empty = "No net changes to display. Press Esc to return to the file list."
 		} else {
-			p.empty = diffreview.EmptyNote(p.cwd, p.spec)
+			p.empty = diffreview.EmptyNoteContext(p.ctx, p.cwd, p.spec)
 		}
 	} else {
 		p.status = fmt.Sprintf("%d files", countFiles(p.rows))

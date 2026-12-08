@@ -50,12 +50,12 @@ type ExtRunner interface {
 	// Models and slash commands.
 	ExtensionModels() []core.ModelRoute
 	CommandEntries() []ext.CommandEntry
-	RunCommand(name, args string) (core.CommandOutcome, error)
+	RunCommand(ctx context.Context, name, args string) (core.CommandOutcome, error)
 
 	// Session lifecycle events.
-	EmitSessionStart(ev ext.SessionStartEvent) ext.SessionEffects
-	EmitSessionShutdown(ev ext.SessionShutdownEvent) ext.SessionEffects
-	EmitSessionBeforeSwitch(ev ext.SessionBeforeSwitchEvent) ext.SessionEffects
+	EmitSessionStart(ctx context.Context, ev ext.SessionStartEvent) ext.SessionEffects
+	EmitSessionShutdown(ctx context.Context, ev ext.SessionShutdownEvent) ext.SessionEffects
+	EmitSessionBeforeSwitch(ctx context.Context, ev ext.SessionBeforeSwitchEvent) ext.SessionEffects
 }
 
 const defaultAskTimeoutSec = 120
@@ -66,6 +66,8 @@ type EngineController struct {
 	engine *agent.Engine
 	sess   *agent.Session // bound to engine; the two swap together
 	proj   *project.Project
+	ctx    context.Context
+	cancel context.CancelFunc
 
 	streamMu       sync.Mutex
 	streamCancel   context.CancelFunc
@@ -95,9 +97,24 @@ type EngineController struct {
 // NewController returns a live EngineController. proj must be non-nil.
 // Failure returns (nil, err), never a half-initialized value.
 func NewController(bus *Bus, proj *project.Project) (controller *EngineController, err error) {
+	return NewControllerWithContext(context.Background(), bus, proj)
+}
+
+// NewControllerWithContext returns a controller whose work is bounded by ctx.
+func NewControllerWithContext(
+	parent context.Context,
+	bus *Bus,
+	proj *project.Project,
+) (controller *EngineController, err error) {
 	if err := proj.LoadConfig(); err != nil {
 		return nil, err
 	}
+	ctx, cancel := context.WithCancel(parent)
+	defer func() {
+		if err != nil {
+			cancel()
+		}
+	}()
 	config := proj.Config()
 	modelCfg := config.Model()
 	roleModels := config.Agents.Models.RoleOverrides()
@@ -105,6 +122,8 @@ func NewController(bus *Bus, proj *project.Project) (controller *EngineControlle
 	c := &EngineController{
 		bus:           bus,
 		proj:          proj,
+		ctx:           ctx,
+		cancel:        cancel,
 		askTimeoutSec: defaultAskTimeoutSec,
 		modelCfg:      modelCfg,
 		roleModels:    roleModels,
@@ -128,6 +147,7 @@ func NewController(bus *Bus, proj *project.Project) (controller *EngineControlle
 		func() extension.Extensions {
 			return c.Extensions()
 		},
+		job.WithContext(ctx),
 		job.WithOnTerminal(func(p job.Progress) {
 			c.publish(JobProgressMsg{Progress: p})
 		}),
@@ -137,13 +157,15 @@ func NewController(bus *Bus, proj *project.Project) (controller *EngineControlle
 	}
 	defer func() {
 		if err != nil {
-			_ = jobs.Close(context.Background())
+			cleanupCtx, cleanupCancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
+			defer cleanupCancel()
+			_ = jobs.Close(cleanupCtx)
 		}
 	}()
 	c.jobs = jobs
 
 	var mcpPool *mcp.Pool
-	if pool, loadErr := mcp.LoadPool(proj.MCPConfigFile()); loadErr != nil {
+	if pool, loadErr := mcp.LoadPoolWithContext(ctx, proj.MCPConfigFile()); loadErr != nil {
 		debuglog.Logf("mcp: load: %v", loadErr)
 	} else {
 		mcpPool = pool
@@ -155,7 +177,7 @@ func NewController(bus *Bus, proj *project.Project) (controller *EngineControlle
 		}()
 	}
 
-	r := loadStartupExtensions(proj, sess, jobs, config.Agents.Enabled, mcpPool, bus, defaultAskTimeoutSec)
+	r := loadStartupExtensions(ctx, proj, sess, jobs, config.Agents.Enabled, mcpPool, bus, defaultAskTimeoutSec)
 	defer func() {
 		if err != nil {
 			r.Close()
@@ -178,7 +200,7 @@ func NewController(bus *Bus, proj *project.Project) (controller *EngineControlle
 			}
 		}
 	}()
-	c.emitSessionStart("startup", "")
+	c.emitSessionStart(ctx, "startup", "")
 	return c, nil
 }
 
@@ -328,6 +350,11 @@ func (c *EngineController) Extensions() ExtRunner {
 	return c.extRunner.Load()
 }
 
+// LifecycleContext is canceled when the controller or its parent closes.
+func (c *EngineController) LifecycleContext() context.Context {
+	return c.ctx
+}
+
 // HasExtensions reports whether a runner is actually loaded.
 func (c *EngineController) HasExtensions() bool {
 	return c.extRunner.Load() != nil
@@ -397,6 +424,7 @@ func (c *EngineController) ListExtensionStates() map[string]core.FiberState {
 }
 
 func loadStartupExtensions(
+	ctx context.Context,
 	proj *project.Project,
 	sess *agent.Session,
 	jobs *job.Manager,
@@ -413,13 +441,13 @@ func loadStartupExtensions(
 				bus.Publish(ExtSessionEffectsMsg{Status: text, StatusSet: true})
 			},
 			ConfirmFn: func(req ext.ConfirmRequest) ext.ConfirmReply {
-				return askExtConfirm(bus, req, askTimeoutDuration(askTimeoutSec))
+				return askExtConfirm(ctx, bus, req, askTimeoutDuration(askTimeoutSec))
 			},
 			SelectFn: func(req ext.SelectRequest) ext.SelectReply {
-				return askExtSelect(bus, req, askTimeoutDuration(askTimeoutSec))
+				return askExtSelect(ctx, bus, req, askTimeoutDuration(askTimeoutSec))
 			},
 			InputFn: func(req ext.InputRequest) ext.InputReply {
-				return askExtInput(bus, req, askTimeoutDuration(askTimeoutSec))
+				return askExtInput(ctx, bus, req, askTimeoutDuration(askTimeoutSec))
 			},
 			ProgressFn: func(req ext.ProgressRequest) { bus.Publish(ExtProgressMsg{Progress: req}) },
 		},
@@ -427,7 +455,7 @@ func loadStartupExtensions(
 		RefreshTools: func() { bus.Publish(ExtTopologyChangedMsg{}) },
 	}
 	r, warns, err := extension.LoadWithHost(
-		context.Background(),
+		ctx,
 		proj.Global().ExtensionsDir(),
 		proj.ExtensionsDir(),
 		core.HostConfig{
@@ -487,7 +515,7 @@ func (c *EngineController) loadExtensions(sess *agent.Session) (*core.Runner, []
 		RefreshTools: c.requestTopologyRefresh,
 	}
 	r, warns, err := extension.LoadWithHost(
-		context.Background(),
+		c.ctx,
 		c.proj.Global().ExtensionsDir(),
 		c.proj.ExtensionsDir(),
 		core.HostConfig{
@@ -567,22 +595,22 @@ func waitReply[T any](ctx context.Context, ch <-chan T, timeout time.Duration, o
 }
 
 func (c *EngineController) askExtConfirm(req ext.ConfirmRequest) ext.ConfirmReply {
-	return askExtConfirm(c.bus, req, c.askTimeout())
+	return askExtConfirm(c.ctx, c.bus, req, c.askTimeout())
 }
 
 func (c *EngineController) askExtSelect(req ext.SelectRequest) ext.SelectReply {
-	return askExtSelect(c.bus, req, c.askTimeout())
+	return askExtSelect(c.ctx, c.bus, req, c.askTimeout())
 }
 
 func (c *EngineController) askExtInput(req ext.InputRequest) ext.InputReply {
-	return askExtInput(c.bus, req, c.askTimeout())
+	return askExtInput(c.ctx, c.bus, req, c.askTimeout())
 }
 
 func (c *EngineController) handleExtProgress(req ext.ProgressRequest) {
 	c.publish(ExtProgressMsg{Progress: req})
 }
 
-func askExtConfirm(bus *Bus, req ext.ConfirmRequest, timeout time.Duration) ext.ConfirmReply {
+func askExtConfirm(ctx context.Context, bus *Bus, req ext.ConfirmRequest, timeout time.Duration) ext.ConfirmReply {
 	reply := make(chan ExtConfirmReply, 1)
 	bus.Publish(OverlayMsg{
 		Kind:         OverlayExtConfirm,
@@ -593,31 +621,31 @@ func askExtConfirm(bus *Bus, req ext.ConfirmRequest, timeout time.Duration) ext.
 		Danger:       req.Danger,
 		ConfirmReply: reply,
 	})
-	r, _ := waitReply(context.Background(), reply, timeout, func() {
+	r, _ := waitReply(ctx, reply, timeout, func() {
 		bus.Publish(OverlayMsg{Kind: OverlayExtDialogDismiss})
 	})
 	return ext.ConfirmReply{OK: r.OK}
 }
 
-func askExtSelect(bus *Bus, req ext.SelectRequest, timeout time.Duration) ext.SelectReply {
+func askExtSelect(ctx context.Context, bus *Bus, req ext.SelectRequest, timeout time.Duration) ext.SelectReply {
 	reply := make(chan ext.SelectReply, 1)
 	bus.Publish(OverlayMsg{
 		Kind: OverlayExtSelect, Title: req.Title, Message: req.Message,
 		Options: req.Options, Default: req.Default, SelectReply: reply,
 	})
-	result, _ := waitReply(context.Background(), reply, timeout, func() {
+	result, _ := waitReply(ctx, reply, timeout, func() {
 		bus.Publish(OverlayMsg{Kind: OverlayExtDialogDismiss})
 	})
 	return result
 }
 
-func askExtInput(bus *Bus, req ext.InputRequest, timeout time.Duration) ext.InputReply {
+func askExtInput(ctx context.Context, bus *Bus, req ext.InputRequest, timeout time.Duration) ext.InputReply {
 	reply := make(chan ext.InputReply, 1)
 	bus.Publish(OverlayMsg{
 		Kind: OverlayExtInput, Title: req.Title, Message: req.Message,
 		Placeholder: req.Placeholder, Value: req.Default, Password: req.Password, InputReply: reply,
 	})
-	result, _ := waitReply(context.Background(), reply, timeout, func() {
+	result, _ := waitReply(ctx, reply, timeout, func() {
 		bus.Publish(OverlayMsg{Kind: OverlayExtDialogDismiss})
 	})
 	return result
@@ -884,7 +912,7 @@ func (c *EngineController) activateSession(
 	reason, prevID string,
 ) {
 	c.installEngine(eng, sess, cfg)
-	c.emitSessionStart(reason, prevID)
+	c.emitSessionStart(c.ctx, reason, prevID)
 }
 
 // installEngine swaps the live engine and the session it is bound to as one unit.
@@ -912,7 +940,7 @@ func (c *EngineController) preflightSessionSwitch(reason, targetID string) (prev
 		return "", errors.New("session directory not configured")
 	}
 	prevID = c.SessionID()
-	out := c.sessionBeforeSwitch(reason, targetID)
+	out := c.sessionBeforeSwitch(c.ctx, reason, targetID)
 	c.publishSessionEffects(out)
 	if out.Denied {
 		msg := out.Reason
@@ -929,7 +957,7 @@ func (c *EngineController) preflightSessionSwitch(reason, targetID string) (prev
 // installed.
 func (c *EngineController) commitSessionSwitch(reason, targetID string) {
 	c.Cancel()
-	c.sessionShutdown(reason, targetID)
+	c.sessionShutdown(c.ctx, reason, targetID)
 }
 
 func (c *EngineController) resolveModel() (coretypes.ModelConfig, error) {
@@ -972,7 +1000,9 @@ func (c *EngineController) coreTools(sess *agent.Session, skillPaths ...string) 
 }
 
 func (c *EngineController) ReplaySnapshot() session.Snapshot {
-	return session.ReplaySnapshot(c.sess.PathEntries(), c.engine.ToolDetail)
+	return session.ReplaySnapshot(c.sess.PathEntries(), func(name, args string) string {
+		return c.engine.ToolDetail(c.ctx, name, args)
+	})
 }
 
 func (c *EngineController) StartPrompt(text string, pendingSkills []string, images []coretypes.Image) {
@@ -991,7 +1021,7 @@ func (c *EngineController) startPromptLocked() {
 	if c.streamCancel != nil {
 		c.streamCancel()
 	}
-	ctx, cancel := context.WithCancel(context.Background())
+	ctx, cancel := context.WithCancel(c.ctx)
 	c.streamCancel = cancel
 	c.streamGen++
 	c.retryReady = false
@@ -1024,7 +1054,7 @@ func (c *EngineController) beginCompaction() (context.Context, bool) {
 	if c.compactCancel != nil {
 		return nil, false
 	}
-	ctx, cancel := context.WithCancel(context.Background())
+	ctx, cancel := context.WithCancel(c.ctx)
 	c.compactCancel = cancel
 	return ctx, true
 }
@@ -1134,10 +1164,14 @@ func (c *EngineController) CurrentLoop(gen int) bool {
 }
 
 func (c *EngineController) Close() {
-	c.sessionShutdown("quit", "")
+	cleanupCtx, cleanupCancel := context.WithTimeout(context.WithoutCancel(c.ctx), 5*time.Second)
+	defer cleanupCancel()
+	c.sessionShutdown(cleanupCtx, "quit", "")
 	c.Cancel()
 	c.unsubJobs()
-	_ = c.jobs.Close(context.Background())
+	if err := c.jobs.Close(cleanupCtx); err != nil {
+		debuglog.Logf("controller: close jobs: %v", err)
+	}
 	if c.mcpPool != nil {
 		_ = c.mcpPool.Close()
 		c.mcpPool = nil
@@ -1145,33 +1179,37 @@ func (c *EngineController) Close() {
 	if prev := c.extRunner.Swap(nil); prev != nil {
 		prev.Close()
 	}
+	// Cancel last: extension processes are children of c.ctx via
+	// exec.CommandContext, so canceling earlier would kill them before their
+	// session_shutdown handler runs and before they see Shutdown/ShutdownAck.
+	c.cancel()
 }
 
-func (c *EngineController) sessionBeforeSwitch(reason, targetID string) ext.SessionEffects {
+func (c *EngineController) sessionBeforeSwitch(ctx context.Context, reason, targetID string) ext.SessionEffects {
 	if !c.HasExtensions() {
 		return ext.SessionEffects{}
 	}
-	return c.Extensions().EmitSessionBeforeSwitch(ext.SessionBeforeSwitchEvent{
+	return c.Extensions().EmitSessionBeforeSwitch(ctx, ext.SessionBeforeSwitchEvent{
 		Reason:          reason,
 		TargetSessionID: targetID,
 	})
 }
 
-func (c *EngineController) sessionShutdown(reason, targetID string) {
+func (c *EngineController) sessionShutdown(ctx context.Context, reason, targetID string) {
 	if !c.HasExtensions() {
 		return
 	}
-	c.publishSessionEffects(c.Extensions().EmitSessionShutdown(ext.SessionShutdownEvent{
+	c.publishSessionEffects(c.Extensions().EmitSessionShutdown(ctx, ext.SessionShutdownEvent{
 		Reason:          reason,
 		TargetSessionID: targetID,
 	}))
 }
 
-func (c *EngineController) emitSessionStart(reason, previousID string) {
+func (c *EngineController) emitSessionStart(ctx context.Context, reason, previousID string) {
 	if !c.HasExtensions() {
 		return
 	}
-	c.publishSessionEffects(c.Extensions().EmitSessionStart(ext.SessionStartEvent{
+	c.publishSessionEffects(c.Extensions().EmitSessionStart(ctx, ext.SessionStartEvent{
 		Reason:            reason,
 		PreviousSessionID: previousID,
 	}))

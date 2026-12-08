@@ -18,11 +18,18 @@ type Option func(*managerConfig)
 type managerConfig struct {
 	maxConcurrent      int
 	progressBufferSize int
+	ctx                context.Context
 	roleModels         map[Role]core.ModelConfig
 	recovery           RecoveryMode
 	onStoreError       func(op, jobID string, err error)
 	onTerminal         func(Progress)
 	store              Store
+}
+
+// WithContext sets the manager lifetime. Individual Spawn callers do not own
+// jobs after Spawn returns; canceling this context or closing the manager does.
+func WithContext(ctx context.Context) Option {
+	return func(c *managerConfig) { c.ctx = ctx }
 }
 
 // WithMaxConcurrent limits simultaneous jobs. Non-positive limits use the default of 4.
@@ -63,6 +70,8 @@ func WithStore(store Store) Option {
 
 // Manager owns in-process job lifecycles and a disk store.
 type Manager struct {
+	ctx                context.Context
+	cancel             context.CancelFunc
 	store              Store
 	runner             Runner
 	maxConcurrent      int
@@ -120,7 +129,14 @@ func New(root string, runner Runner, opts ...Option) (*Manager, error) {
 			return nil, err
 		}
 	}
+	parent := cfg.ctx
+	if parent == nil {
+		parent = context.Background()
+	}
+	ctx, cancel := context.WithCancel(parent)
 	m := &Manager{
+		ctx:                ctx,
+		cancel:             cancel,
 		store:              cfg.store,
 		runner:             runner,
 		maxConcurrent:      cfg.maxConcurrent,
@@ -133,6 +149,7 @@ func New(root string, runner Runner, opts ...Option) (*Manager, error) {
 	}
 	if cfg.recovery != RecoverIgnore {
 		if err := m.recoverStale(); err != nil {
+			cancel()
 			return nil, err
 		}
 	}
@@ -202,6 +219,9 @@ func (m *Manager) Spawn(ctx context.Context, req SpawnRequest) (Info, error) {
 	if err := req.validate(); err != nil {
 		return Info{}, err
 	}
+	if err := m.ctx.Err(); err != nil {
+		return Info{}, err
+	}
 
 	m.mu.Lock()
 	if m.closed {
@@ -239,12 +259,18 @@ func (m *Manager) Spawn(ctx context.Context, req SpawnRequest) (Info, error) {
 		return Info{}, err
 	}
 
-	runCtx, cancel := context.WithCancel(context.Background())
+	runCtx, cancel := context.WithCancel(m.ctx)
 	if req.Timeout > 0 {
-		runCtx, cancel = context.WithTimeout(runCtx, req.Timeout)
+		timeoutCtx, timeoutCancel := context.WithTimeout(runCtx, req.Timeout)
+		parentCancel := cancel
+		cancel = func() {
+			timeoutCancel()
+			parentCancel()
+		}
+		runCtx = timeoutCtx
 	}
-	// Parent ctx cancel does not kill the job (jobs outlive a single tool call);
-	// callers use Cancel. Still respect if Spawn itself is aborted before start.
+	// Spawn's caller context only aborts startup; once launched, the manager
+	// owns the job independently of that call's lifetime.
 	if err := ctx.Err(); err != nil {
 		cancel()
 		<-m.slots
@@ -274,6 +300,7 @@ func (m *Manager) Spawn(ctx context.Context, req SpawnRequest) (Info, error) {
 func (m *Manager) run(ctx context.Context, lj *liveJob) {
 	defer close(lj.done)
 	defer func() { <-m.slots }()
+	defer lj.cancel()
 
 	meta := lj.meta
 	meta.Status = StatusRunning
@@ -311,22 +338,27 @@ func (m *Manager) run(ctx context.Context, lj *liveJob) {
 	summary, err := m.runner.Run(ctx, env)
 
 	meta.FinishedAt = time.Now().UTC()
+	runErr := ctx.Err()
 
 	switch {
-	case errors.Is(ctx.Err(), context.DeadlineExceeded):
+	case errors.Is(runErr, context.DeadlineExceeded) && m.ctx.Err() == nil:
 		meta.Status = StatusTimedOut
 		if err != nil {
 			meta.Error = err.Error()
 		} else {
-			meta.Error = ctx.Err().Error()
+			meta.Error = runErr.Error()
 		}
 		m.persistEvent(meta, "timed_out: "+meta.Error)
-	case errors.Is(ctx.Err(), context.Canceled):
+	case runErr != nil || m.ctx.Err() != nil:
 		meta.Status = StatusCancelled
 		if err != nil {
 			meta.Error = err.Error()
 		} else {
-			meta.Error = ctx.Err().Error()
+			cancelErr := runErr
+			if cancelErr == nil {
+				cancelErr = m.ctx.Err()
+			}
+			meta.Error = cancelErr.Error()
 		}
 		m.persistEvent(meta, "cancelled: "+meta.Error)
 	case err != nil:
@@ -480,6 +512,7 @@ func (m *Manager) Cancel(ctx context.Context, id string) error {
 func (m *Manager) Close(ctx context.Context) error {
 	m.mu.Lock()
 	m.closed = true
+	m.cancel()
 	lives := make([]*liveJob, 0, len(m.jobs))
 	for _, lj := range m.jobs {
 		lives = append(lives, lj)

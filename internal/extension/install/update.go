@@ -138,6 +138,11 @@ func updateOne(ctx context.Context, opts UpdateOptions, in Installed) error {
 func reportOne(ctx context.Context, opts UpdateOptions, in Installed, spec Spec) error {
 	rel, err := fetchReleaseFor(ctx, opts, spec)
 	if err != nil {
+		// An interrupted lookup must fail the check, not fall through to the
+		// git-source "nothing to check" report.
+		if ctx.Err() != nil {
+			return fmt.Errorf("query %s: %w", spec.Owner+"/"+spec.Repo, ctx.Err())
+		}
 		if in.Meta.Source == SourceGit {
 			printf(opts.out(), "%s: git source (ref %q) — run 'phi plugin update' to refresh\n", in.ID, spec.Ref)
 			return nil

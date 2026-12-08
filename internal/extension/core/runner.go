@@ -29,6 +29,7 @@ func NewRunner(logDir string) *Runner {
 }
 
 type HostConfig struct {
+	Context   context.Context
 	Host      ext.HostOpts
 	BaseTools []tooldef.Tool
 	OnChange  func()
@@ -40,6 +41,9 @@ type HostConfig struct {
 // NewRunnerWithHost returns a runner with its initial host state installed.
 func NewRunnerWithHost(logDir string, cfg HostConfig) *Runner {
 	host := cfg.Host
+	if cfg.Context == nil {
+		cfg.Context = context.Background()
+	}
 	if host.UI == nil {
 		// The kernel never branches on a missing UI: a host without an
 		// interactive surface still gets a deny-by-default one.
@@ -56,6 +60,7 @@ func NewRunnerWithHost(logDir string, cfg HostConfig) *Runner {
 		onPrompt:   cfg.OnPrompt,
 		onChange:   cfg.OnChange,
 		transports: cfg.Transports,
+		ctx:        cfg.Context,
 	}
 	if host.GetActiveTools == nil {
 		host.GetActiveTools = func() []string {
@@ -95,6 +100,7 @@ func (r *Runner) AddFiberInitial(f *Fiber) {
 // close, handshake) hold only the fiber's own operation lock, never mu — the
 // write paths below snapshot what they need and do the I/O outside the lock.
 type Runner struct {
+	ctx        context.Context
 	mu         sync.RWMutex
 	fibers     map[string]*Fiber // key: extension name
 	view       *model            // cached read model; nil = rebuild from fibers
@@ -223,7 +229,7 @@ func (s transportSink) HostRequest(id uint32, hasID bool, req pxb.HostRequest) {
 	s.runner.handleHostRequest(s.transport, id, hasID, req, s.ui, s.sendUser)
 }
 
-func (*Runner) handleHostRequest(
+func (r *Runner) handleHostRequest(
 	tr transport.Transport,
 	id uint32,
 	hasID bool,
@@ -237,7 +243,7 @@ func (*Runner) handleHostRequest(
 			sendUser(req.Arg)
 		}
 		if hasID {
-			tr.ReplyHost(id, pxb.HostResult{OK: true})
+			tr.ReplyHost(r.ctx, id, pxb.HostResult{OK: true})
 		}
 	case "confirm":
 		go func() {
@@ -250,30 +256,30 @@ func (*Runner) handleHostRequest(
 			}
 			reply := ui.ConfirmOpts(cr)
 			if hasID {
-				tr.ReplyHost(id, pxb.HostResult{OK: reply.OK})
+				tr.ReplyHost(r.ctx, id, pxb.HostResult{OK: reply.OK})
 			}
 		}()
 	case "select":
 		go func() {
 			var sr ext.SelectRequest
 			if err := json.Unmarshal([]byte(req.Arg), &sr); err != nil || len(sr.Options) == 0 {
-				replyHostResult(tr, id, hasID, false, "bad select request", "")
+				replyHostResult(r.ctx, tr, id, hasID, false, "bad select request", "")
 				return
 			}
 			reply := ui.Select(sr)
 			body, _ := json.Marshal(reply)
-			replyHostResult(tr, id, hasID, reply.OK, "", string(body))
+			replyHostResult(r.ctx, tr, id, hasID, reply.OK, "", string(body))
 		}()
 	case "input":
 		go func() {
 			var ir ext.InputRequest
 			if err := json.Unmarshal([]byte(req.Arg), &ir); err != nil {
-				replyHostResult(tr, id, hasID, false, "bad input request", "")
+				replyHostResult(r.ctx, tr, id, hasID, false, "bad input request", "")
 				return
 			}
 			reply := ui.Input(ir)
 			body, _ := json.Marshal(reply)
-			replyHostResult(tr, id, hasID, reply.OK, "", string(body))
+			replyHostResult(r.ctx, tr, id, hasID, reply.OK, "", string(body))
 		}()
 	case "progress":
 		var pr ext.ProgressRequest
@@ -283,23 +289,23 @@ func (*Runner) handleHostRequest(
 			debuglog.Logf("extension: malformed progress request: %v", err)
 		}
 		if hasID {
-			tr.ReplyHost(id, pxb.HostResult{OK: true})
+			tr.ReplyHost(r.ctx, id, pxb.HostResult{OK: true})
 		}
 	default:
 		debuglog.Logf("extension: unknown host request %q", req.Method)
 		if hasID {
-			tr.ReplyHost(id, pxb.HostResult{OK: false, Error: "unknown method"})
+			tr.ReplyHost(r.ctx, id, pxb.HostResult{OK: false, Error: "unknown method"})
 		}
 	}
 }
 
 // replyHostResult sends a typed HostRequest result when the extension asked for
 // one. ID-less fire-and-forget notifications have nothing to reply to.
-func replyHostResult(tr transport.Transport, id uint32, hasID, ok bool, errText, body string) {
+func replyHostResult(ctx context.Context, tr transport.Transport, id uint32, hasID, ok bool, errText, body string) {
 	if !hasID {
 		return
 	}
-	tr.ReplyHost(id, pxb.HostResult{OK: ok, Error: errText, Body: body})
+	tr.ReplyHost(ctx, id, pxb.HostResult{OK: ok, Error: errText, Body: body})
 }
 
 // SetMeta updates cwd/session on bound APIs and pushes to every transport.
@@ -321,7 +327,7 @@ func (r *Runner) SetMeta(sessionID, cwd string) {
 	for _, f := range fibers {
 		r.wire(f, opts)
 		if tr := f.Transport(); tr != nil {
-			tr.PushSessionMeta(sessionID, cwd)
+			tr.PushSessionMeta(r.ctx, sessionID, cwd)
 		}
 	}
 }
@@ -356,7 +362,8 @@ func toolFromDef(def ext.Tool) tooldef.Tool {
 			Params:      params,
 			Readable:    def.Readable,
 		},
-		DetailFromArgs: def.DetailFromArgs,
+		DetailFromArgs:        def.DetailFromArgs,
+		DetailFromArgsContext: def.DetailFromArgsContext,
 		Run: func(ctx context.Context, input json.RawMessage) (tooldef.Result, error) {
 			res, err := exec(ctx, input)
 			if err != nil {
@@ -410,7 +417,7 @@ type CommandOutcome struct {
 }
 
 // RunCommand invokes a registered slash command.
-func (r *Runner) RunCommand(name, args string) (CommandOutcome, error) {
+func (r *Runner) RunCommand(ctx context.Context, name, args string) (CommandOutcome, error) {
 	if r == nil {
 		return CommandOutcome{}, errors.New("extension: no runner")
 	}
@@ -418,7 +425,7 @@ func (r *Runner) RunCommand(name, args string) (CommandOutcome, error) {
 	for _, f := range fibers {
 		tr := f.Transport()
 		if tr != nil && tr.HasCommand(name) {
-			resp, err := tr.CallCommand(context.Background(), name, args)
+			resp, err := tr.CallCommand(ctx, name, args)
 			if err != nil {
 				return CommandOutcome{}, err
 			}
@@ -442,7 +449,7 @@ func (r *Runner) RunCommand(name, args string) (CommandOutcome, error) {
 		if !ok {
 			continue
 		}
-		return CommandOutcome{}, cmd.Handler(args, api.NewContext())
+		return CommandOutcome{}, cmd.Handler(args, api.NewContext(ctx))
 	}
 	return CommandOutcome{}, fmt.Errorf("extension: command %q not found", name)
 }
@@ -462,7 +469,7 @@ func (r *Runner) PreTool(
 		if ctx.Err() != nil {
 			break
 		}
-		res := callToolCall(h, ev, r.context())
+		res := callToolCall(h, ev, r.context(ctx))
 		if res == nil {
 			continue
 		}
@@ -509,7 +516,7 @@ func (r *Runner) PostTool(
 		if ctx.Err() != nil {
 			break
 		}
-		res := callToolResult(h, ev, r.context())
+		res := callToolResult(h, ev, r.context(ctx))
 		if res == nil {
 			continue
 		}
@@ -529,23 +536,23 @@ func (r *Runner) PostTool(
 }
 
 // EmitSessionStart notifies session_start handlers.
-func (r *Runner) EmitSessionStart(ev ext.SessionStartEvent) ext.SessionEffects {
-	return r.emitSession(ext.EventSessionStart, ev)
+func (r *Runner) EmitSessionStart(ctx context.Context, ev ext.SessionStartEvent) ext.SessionEffects {
+	return r.emitSession(ctx, ext.EventSessionStart, ev)
 }
 
 // EmitSessionShutdown notifies session_shutdown handlers.
-func (r *Runner) EmitSessionShutdown(ev ext.SessionShutdownEvent) ext.SessionEffects {
-	return r.emitSession(ext.EventSessionShutdown, ev)
+func (r *Runner) EmitSessionShutdown(ctx context.Context, ev ext.SessionShutdownEvent) ext.SessionEffects {
+	return r.emitSession(ctx, ext.EventSessionShutdown, ev)
 }
 
 // EmitSessionBeforeSwitch runs before_switch; cancel if any handler cancels.
-func (r *Runner) EmitSessionBeforeSwitch(ev ext.SessionBeforeSwitchEvent) ext.SessionEffects {
+func (r *Runner) EmitSessionBeforeSwitch(ctx context.Context, ev ext.SessionBeforeSwitchEvent) ext.SessionEffects {
 	if r == nil {
 		return ext.SessionEffects{}
 	}
 	var effects ext.SessionEffects
 	for _, h := range r.handlers(ext.EventSessionBeforeSwitch) {
-		res := callSessionBeforeSwitch(h, ev, r.context())
+		res := callSessionBeforeSwitch(h, ev, r.context(ctx))
 		if res == nil {
 			continue
 		}
@@ -561,50 +568,52 @@ func (r *Runner) EmitSessionBeforeSwitch(ev ext.SessionBeforeSwitchEvent) ext.Se
 	return effects
 }
 
-func (r *Runner) emitSession(event string, payload any) ext.SessionEffects {
+func (r *Runner) emitSession(ctx context.Context, event string, payload any) ext.SessionEffects {
 	if r == nil {
 		return ext.SessionEffects{}
 	}
 	var effects ext.SessionEffects
 	for _, h := range r.handlers(event) {
-		callNotify(h, payload, r.context())
+		callNotify(h, payload, r.context(ctx))
 	}
 	return effects
 }
 
 // EmitAgentStart / EmitAgentEnd / EmitTurn* / EmitToolExecution* are fire-and-forget.
-func (r *Runner) EmitAgentStart() {
-	r.emitNotify(ext.EventAgentStart, ext.AgentStartEvent{})
+func (r *Runner) EmitAgentStart(ctx context.Context) {
+	r.emitNotify(ctx, ext.EventAgentStart, ext.AgentStartEvent{})
 }
 
-func (r *Runner) EmitAgentEnd() {
-	r.emitNotify(ext.EventAgentEnd, ext.AgentEndEvent{})
+func (r *Runner) EmitAgentEnd(ctx context.Context) {
+	r.emitNotify(ctx, ext.EventAgentEnd, ext.AgentEndEvent{})
 }
 
-func (r *Runner) EmitTurnStart(idx int) {
-	r.emitNotify(ext.EventTurnStart, ext.TurnStartEvent{TurnIndex: idx})
+func (r *Runner) EmitTurnStart(ctx context.Context, idx int) {
+	r.emitNotify(ctx, ext.EventTurnStart, ext.TurnStartEvent{TurnIndex: idx})
 }
 
-func (r *Runner) EmitTurnEnd(idx int) {
-	r.emitNotify(ext.EventTurnEnd, ext.TurnEndEvent{TurnIndex: idx})
+func (r *Runner) EmitTurnEnd(ctx context.Context, idx int) {
+	r.emitNotify(ctx, ext.EventTurnEnd, ext.TurnEndEvent{TurnIndex: idx})
 }
 
-func (r *Runner) EmitToolExecutionStart(toolName, id string, args json.RawMessage) {
+func (r *Runner) EmitToolExecutionStart(ctx context.Context, toolName, id string, args json.RawMessage) {
 	r.emitNotify(
+		ctx,
 		ext.EventToolExecutionStart,
 		ext.ToolExecutionStartEvent{ToolName: toolName, ToolCallID: id, Args: args},
 	)
 }
 
-func (r *Runner) EmitToolExecutionEnd(toolName, id string, isError bool) {
+func (r *Runner) EmitToolExecutionEnd(ctx context.Context, toolName, id string, isError bool) {
 	r.emitNotify(
+		ctx,
 		ext.EventToolExecutionEnd,
 		ext.ToolExecutionEndEvent{ToolName: toolName, ToolCallID: id, IsError: isError},
 	)
 }
 
 // EmitBeforeAgentStart runs before_agent_start; returns prompt rewrite + append text.
-func (r *Runner) EmitBeforeAgentStart(prompt string) (newPrompt, appendText string) {
+func (r *Runner) EmitBeforeAgentStart(ctx context.Context, prompt string) (newPrompt, appendText string) {
 	if r == nil {
 		return prompt, ""
 	}
@@ -612,7 +621,7 @@ func (r *Runner) EmitBeforeAgentStart(prompt string) (newPrompt, appendText stri
 	out := prompt
 	var appends []string
 	for _, h := range r.handlers(ext.EventBeforeAgentStart) {
-		res := callBeforeAgentStart(h, ev, r.context())
+		res := callBeforeAgentStart(h, ev, r.context(ctx))
 		if res == nil {
 			continue
 		}
@@ -628,14 +637,14 @@ func (r *Runner) EmitBeforeAgentStart(prompt string) (newPrompt, appendText stri
 }
 
 // EmitUserInput runs user_input intercepts. handled=true means skip the agent loop.
-func (r *Runner) EmitUserInput(text string) (out string, handled bool) {
+func (r *Runner) EmitUserInput(ctx context.Context, text string) (out string, handled bool) {
 	if r == nil {
 		return text, false
 	}
 	ev := ext.UserInputEvent{Text: text}
 	out = text
 	for _, h := range r.handlers(ext.EventUserInput) {
-		res := callUserInput(h, ev, r.context())
+		res := callUserInput(h, ev, r.context(ctx))
 		if res == nil {
 			continue
 		}
@@ -651,16 +660,16 @@ func (r *Runner) EmitUserInput(text string) (out string, handled bool) {
 }
 
 // EmitSessionCompact notifies listeners that compaction ran.
-func (r *Runner) EmitSessionCompact(reason string) {
-	r.emitNotify(ext.EventSessionCompact, ext.SessionCompactEvent{Reason: reason})
+func (r *Runner) EmitSessionCompact(ctx context.Context, reason string) {
+	r.emitNotify(ctx, ext.EventSessionCompact, ext.SessionCompactEvent{Reason: reason})
 }
 
-func (r *Runner) emitNotify(event string, payload any) {
+func (r *Runner) emitNotify(ctx context.Context, event string, payload any) {
 	if r == nil {
 		return
 	}
 	for _, h := range r.handlers(event) {
-		callNotify(h, payload, r.context())
+		callNotify(h, payload, r.context(ctx))
 	}
 }
 
@@ -674,10 +683,16 @@ func (r *Runner) handlers(event string) []any {
 	return r.snapshot().handlers[event]
 }
 
-func (r *Runner) context() *ext.Context {
+func (r *Runner) context(ctx ...context.Context) *ext.Context {
 	r.mu.RLock()
 	defer r.mu.RUnlock()
-	return &ext.Context{Cwd: r.cwd, SessionID: r.session, HasUI: r.hasUI, UI: r.ui}
+	callCtx := r.ctx
+	if len(ctx) > 0 {
+		callCtx = ctx[0]
+	}
+	return &ext.Context{
+		Context: callCtx, Cwd: r.cwd, SessionID: r.session, HasUI: r.hasUI, UI: r.ui,
+	}
 }
 
 func callToolCall(h any, ev ext.ToolCallEvent, ctx *ext.Context) *ext.ToolCallResult {

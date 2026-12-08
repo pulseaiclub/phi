@@ -194,7 +194,7 @@ func (b *bashSuggest) schedule(query string) {
 	// query cannot be cleared by the cancellation above.
 	b.query = query
 
-	ctx, cancel := context.WithCancel(context.Background())
+	ctx, cancel := context.WithCancel(b.pane.ctx)
 	b.cancel = cancel
 
 	go func() {

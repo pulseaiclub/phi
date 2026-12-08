@@ -80,7 +80,7 @@ func (e *Executor) runSequential(
 	results := make([]core.Message, 0, len(calls))
 	for _, call := range calls {
 		if ctx.Err() != nil {
-			results = append(results, e.cancelResult(call, emit))
+			results = append(results, e.cancelResult(ctx, call, emit))
 			continue
 		}
 		msg, halt, reason := e.runOne(ctx, call, emit)
@@ -152,8 +152,8 @@ func (e *Executor) runOne(
 	tool, ok := e.registry[call.Function.Name]
 	args := json.RawMessage(call.Function.Arguments)
 	detail := call.Function.Arguments
-	if ok && tool.DetailFromArgs != nil {
-		if d := tool.DetailFromArgs(args); d != "" {
+	if ok {
+		if d := tool.Detail(ctx, args); d != "" {
 			detail = d
 		}
 	}
@@ -168,7 +168,7 @@ func (e *Executor) runOne(
 		return e.toolMessage(call.ID, errText), false, ""
 	}
 
-	e.ext.EmitToolExecutionStart(call.Function.Name, call.ID, args)
+	e.ext.EmitToolExecutionStart(ctx, call.Function.Name, call.ID, args)
 
 	// ExtensionPre → Run → ExtensionPost. Extensions may rewrite arguments or
 	// block a call before the handler runs.
@@ -180,13 +180,13 @@ func (e *Executor) runOne(
 			reason = "tool execution denied by extension"
 		}
 		reason = appendExtContext(reason, preContext)
-		e.ext.EmitToolExecutionEnd(call.Function.Name, call.ID, true)
+		e.ext.EmitToolExecutionEnd(ctx, call.Function.Name, call.ID, true)
 		return e.rejectResult(call, detail, reason, emit), false, ""
 	}
 	if len(newArgs) > 0 {
 		args = newArgs
-		if tool.DetailFromArgs != nil {
-			if d := tool.DetailFromArgs(args); d != "" {
+		if tool.DetailFromArgs != nil || tool.DetailFromArgsContext != nil {
+			if d := tool.Detail(ctx, args); d != "" {
 				detail = d
 			}
 		} else {
@@ -194,6 +194,10 @@ func (e *Executor) runOne(
 		}
 	}
 
+	if ctx.Err() != nil {
+		e.ext.EmitToolExecutionEnd(ctx, call.Function.Name, call.ID, true)
+		return e.cancelResult(ctx, call, emit), false, ""
+	}
 	result, err := tool.Run(tooldef.WithToolCallID(ctx, call.ID), args)
 
 	var (
@@ -203,8 +207,8 @@ func (e *Executor) runOne(
 	)
 	if err != nil {
 		if ctx.Err() != nil {
-			e.ext.EmitToolExecutionEnd(call.Function.Name, call.ID, true)
-			return e.cancelResult(call, emit), false, ""
+			e.ext.EmitToolExecutionEnd(ctx, call.Function.Name, call.ID, true)
+			return e.cancelResult(ctx, call, emit), false, ""
 		}
 		errText = err.Error()
 		content = errText
@@ -243,7 +247,7 @@ func (e *Executor) runOne(
 		content = newContent
 		output = newContent
 	}
-	e.ext.EmitToolExecutionEnd(call.Function.Name, call.ID, err != nil)
+	e.ext.EmitToolExecutionEnd(ctx, call.Function.Name, call.ID, err != nil)
 
 	modelContent := appendExtContext(content, joinExtContexts(preContext, postContext))
 
@@ -266,10 +270,14 @@ func (e *Executor) rejectResult(
 	return e.toolMessage(call.ID, reason)
 }
 
-func (e *Executor) cancelResult(call core.ToolCall, emit func(session.ToolData) bool) core.Message {
+func (e *Executor) cancelResult(
+	ctx context.Context,
+	call core.ToolCall,
+	emit func(session.ToolData) bool,
+) core.Message {
 	detail := call.Function.Arguments
-	if tool, ok := e.registry[call.Function.Name]; ok && tool.DetailFromArgs != nil {
-		if d := tool.DetailFromArgs(json.RawMessage(call.Function.Arguments)); d != "" {
+	if tool, ok := e.registry[call.Function.Name]; ok {
+		if d := tool.Detail(ctx, json.RawMessage(call.Function.Arguments)); d != "" {
 			detail = d
 		}
 	}

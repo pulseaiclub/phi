@@ -49,6 +49,7 @@ import (
 // builtins via commands.NewBuiltinRegistry. Editor does not create
 // controller.EngineController or fetch the project singleton.
 type Editor struct {
+	ctx   context.Context
 	vx    *xui.XUI
 	App   *app.App
 	theme components.Theme
@@ -97,7 +98,25 @@ func NewEditor(
 	skillPaths []string,
 	modelNames []string,
 ) *Editor {
+	return NewEditorWithContext(
+		context.Background(), application, bus, ctrl, vx, theme, cwd, modelLabel, skillPaths, modelNames,
+	)
+}
+
+// NewEditorWithContext binds background UI work to the application lifecycle.
+func NewEditorWithContext(
+	ctx context.Context,
+	application *app.App,
+	bus *controller.Bus,
+	ctrl *controller.EngineController,
+	vx *xui.XUI,
+	theme components.Theme,
+	cwd, modelLabel string,
+	skillPaths []string,
+	modelNames []string,
+) *Editor {
 	e := &Editor{
+		ctx:      ctx,
 		vx:       vx,
 		App:      application,
 		theme:    theme,
@@ -121,6 +140,7 @@ func NewEditor(
 	registry := commands.NewCommandRegistry()
 	cmdCtx := commands.NewContext(e.bus)
 	e.composer = composer.NewComposerPane(theme, modelLabel, cwd, composer.Deps{
+		Context:    ctx,
 		Bus:        e.bus,
 		Transcript: e.transcript,
 		Busy:       busy,
@@ -134,7 +154,7 @@ func NewEditor(
 	})
 	e.syncStatusSlot()
 	e.overlays = overlays.NewOverlays(theme, e.activity, e.composer, e, modelNames)
-	e.diff = pane.NewDiff(e.theme, cwd,
+	e.diff = pane.NewDiffWithContext(ctx, e.theme, cwd,
 		e.publishSubmit,
 		e.copyToClipboard,
 		e.publishToast,
@@ -403,7 +423,7 @@ func promptHistory(ctrl *controller.EngineController) composer.PromptHistory {
 // both own the frame, and the one underneath would come back on the next Esc.
 func (e *Editor) OpenDiff(args []string) {
 	e.code.Close()
-	if _, err := gitx.Root(context.Background(), e.cwd); err != nil {
+	if _, err := gitx.Root(e.ctx, e.cwd); err != nil {
 		e.diff.Close()
 		e.toast.Show("Diff is only available inside a Git repository", toast.ToastError, 4*time.Second)
 		e.composer.FocusChat()
@@ -422,7 +442,7 @@ func (e *Editor) OpenDiff(args []string) {
 // showChanges opens the combined changed-files picker. With restore, it puts
 // the previous list state back and warns when the selected change is gone.
 func (e *Editor) showChanges(restore bool) {
-	root, changes, err := gitx.ChangedFiles(context.Background(), e.cwd)
+	root, changes, err := gitx.ChangedFiles(e.ctx, e.cwd)
 	if err != nil {
 		e.toast.Show(err.Error(), toast.ToastError, 4*time.Second)
 		e.composer.FocusChat()
@@ -487,7 +507,7 @@ func (e *Editor) OpenCode(args []string) {
 
 // showCodeFiles opens the file picker for every file in the workspace.
 func (e *Editor) showCodeFiles() {
-	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
+	ctx, cancel := context.WithTimeout(e.ctx, 3*time.Second)
 	defer cancel()
 	paths, truncated, err := filesearch.Search(ctx, e.cwd, "", 10000)
 	if err != nil {
@@ -792,7 +812,7 @@ func (e *Editor) RequestRedraw() {
 // surfaces a footer hint when one is available. cacheDir is where the version
 // check may store its cache (e.g. project global root); empty disables disk cache.
 func (e *Editor) StartUpdateCheck(cacheDir string) {
-	ch := update.CheckAsync(update.CheckOptions{
+	ch := update.CheckAsyncContext(e.ctx, update.CheckOptions{
 		Current:  version.Version,
 		CacheDir: cacheDir,
 	})
@@ -812,7 +832,7 @@ func (e *Editor) StartUpdateCheck(cacheDir string) {
 // StartBranchWatch hot-reloads the git branch in the path label when the
 // repo HEAD changes (checkout from another terminal, editor, …).
 func (e *Editor) StartBranchWatch() {
-	pathutil.WatchBranch(e.cwd, func(label string) {
+	pathutil.WatchBranchContext(e.ctx, e.cwd, func(label string) {
 		e.Publish(controller.BranchLabelMsg{Text: label})
 	})
 }

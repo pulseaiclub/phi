@@ -99,7 +99,7 @@ func (h *ExtCommands) run(name, args string) {
 		h.Bus.Publish(controller.ExtCommandResultMsg{Gen: gen, Err: "extensions are not loaded"})
 		return
 	}
-	out, err := h.Ctrl.Extensions().RunCommand(name, args)
+	out, err := h.Ctrl.Extensions().RunCommand(h.Ctrl.LifecycleContext(), name, args)
 	if gen != h.gen.Load() {
 		return
 	}

@@ -1,7 +1,10 @@
 package ext
 
+import "context"
+
 // Context is passed to event handlers and command handlers.
 type Context struct {
+	Context   context.Context
 	Cwd       string
 	SessionID string
 	HasUI     bool
