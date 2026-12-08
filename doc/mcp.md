@@ -104,6 +104,47 @@ as does `PHI_MCP=off`.
 
 **Restart phi** after config changes (Pool loads at startup).
 
+### Example: Floo (remote server)
+
+[Floo](https://getfloo.com/docs/guides/mcp) runs production web apps for
+agents: hosting, Postgres, auth, scheduled jobs and storage, managed through
+MCP. Its MCP server is remote (Streamable HTTP), so there is nothing to
+install or spawn locally. Add it to `~/.phi/mcp.json`:
+
+```json
+{
+  "servers": {
+    "floo": {
+      "transport": "http",
+      "url": "https://api.getfloo.com/mcp",
+      "headers": { "Authorization": "Bearer <FLOO_KEY>" }
+    }
+  }
+}
+```
+
+Replace `<FLOO_KEY>` with your Floo API key (the value of your `FLOO_KEY`
+environment variable). OAuth sign-in is also supported by the server. Check
+the connection, then restart phi:
+
+```sh
+phi mcp doctor
+```
+
+From the TUI, Floo's tools ride the usual `mcp://` URLs, so no schemas enter
+the context:
+
+```text
+ls mcp://floo/tools/                       list Floo's tools (list_orgs, create_app, …)
+read mcp://floo/tools/create_app           inspect one tool's params
+write mcp://floo/tools/create_app          call it with a JSON argument object
+```
+
+A typical flow: `list_orgs` to pick an org, `create_app` to create the app,
+`plan_deploy` before deploying, then `get_logs` to check the result. Floo
+exposes 40 tools in total, including deploy, environment variable, and
+sandbox tools.
+
 ### Migrating from Claude Desktop config
 
 Claude / Cursor style:

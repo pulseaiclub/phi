@@ -10,6 +10,8 @@ This project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.htm
 
 ### Added
 
+- docs: add Floo as a worked remote MCP server example in `doc/mcp.md`.
+
 - Pasting an image into the composer works over SSH: kitty's paste-events
   mode (OSC 5522) hands clipboard images to phi as paste events (xui
   v0.2.0), where the old platform clipboard readers (`xclip`, `wl-paste`,
