@@ -514,7 +514,7 @@ JSON lines 대비 약 10배 차이는 언어가 아니라 프로토콜(고정 �
 ```sh
 phi mcp add browsermcp -- npx @browsermcp/mcp@latest
 phi mcp doctor
-# In the TUI, the model can use configured servers without guessing MCP exists
+# TUI에서는 모델이 MCP를 사용할 수 있는지 추측할 필요 없이 설정된 서버를 바로 사용할 수 있습니다.
 ```
 
 설정: `~/.phi/mcp.json` (프로젝트의 `<cwd>/.phi/mcp.json`이 같은 이름을 덮어씀).

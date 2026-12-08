@@ -460,7 +460,7 @@ func main() {
 ```sh
 phi mcp add browsermcp -- npx @browsermcp/mcp@latest
 phi mcp doctor
-# In the TUI, the model can use configured servers without guessing MCP exists
+# В TUI модель может сразу использовать настроенные серверы, не гадая, доступен ли MCP.
 ```
 
 Настройки хранятся в `~/.phi/mcp.json`. Файл проекта `<cwd>/.phi/mcp.json` переопределяет серверы по имени.
