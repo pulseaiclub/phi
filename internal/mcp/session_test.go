@@ -12,6 +12,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
 
@@ -32,6 +33,37 @@ func TestSessionResetsAfterResponseIDMismatch(t *testing.T) {
 	out, err := sess.CallTool(t.Context(), "echo", nil)
 	require.NoError(t, err)
 	require.Equal(t, "ok", out)
+}
+
+func TestStdioTransportOwnerCancellationStopsProcess(t *testing.T) {
+	tmp := t.TempDir()
+	t.Setenv("HOME", tmp)
+	t.Setenv("XDG_STATE_HOME", tmp)
+
+	owner, cancel := context.WithCancel(t.Context())
+	tr, err := newStdioTransport(owner, "test", stdioHelper(helperLateReply, filepath.Join(tmp, "late")))
+	require.NoError(t, err)
+	t.Cleanup(func() {
+		_ = tr.close()
+	})
+	require.NoError(t, tr.ensureStarted())
+
+	cmd := tr.cmd
+	tr.cmd = nil
+	waitDone := make(chan error, 1)
+	go func() { waitDone <- cmd.Wait() }()
+	cancel()
+
+	select {
+	case err := <-waitDone:
+		require.Error(t, err, "owner cancellation should terminate the subprocess")
+		assert.NotNil(t, cmd.ProcessState)
+	case <-time.After(3 * time.Second):
+		_ = cmd.Process.Kill()
+		<-waitDone
+		require.FailNow(t, "transport owner cancellation did not stop the subprocess")
+	}
+	require.NoError(t, tr.close())
 }
 
 func TestSessionRestartsAfterCallTimeout(t *testing.T) {

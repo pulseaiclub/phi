@@ -346,18 +346,26 @@ func (extension *ExtensionAPI) run(r io.Reader, w io.Writer) (err error) {
 }
 
 func (extension *ExtensionAPI) runContext(ctx context.Context, r io.Reader, w io.Writer) (err error) {
+	reader, stopPump := interruptibleReader(ctx, r)
+	defer stopPump()
+
+	inputCloser, _ := r.(io.Closer)
+	outputCloser, _ := w.(io.Closer)
 	stopClose := context.AfterFunc(ctx, func() {
-		if closer, ok := r.(io.Closer); ok {
-			_ = closer.Close()
+		stopPump()
+		if inputCloser != nil {
+			_ = inputCloser.Close()
+		}
+		if outputCloser != nil {
+			// RunContext owns the extension's stdio lifetime. Closing stdout
+			// interrupts a pending write and prevents later frames after it.
+			_ = outputCloser.Close()
 		}
 	})
 	defer stopClose()
 	// Reads must return on cancellation, not only between frames. Closing the
 	// source does not wake a read already in progress on an inherited stdin
 	// pipe, so serve reads through an interruptible pipe.
-	interruptible, stopPump := interruptibleReader(ctx, r)
-	defer stopPump()
-	r = interruptible
 	defer func() {
 		extension.deferred = nil
 		extension.deferredBytes = 0
@@ -371,7 +379,7 @@ func (extension *ExtensionAPI) runContext(ctx context.Context, r io.Reader, w io
 		}
 	}()
 	extension.wr = pxb.NewWriter(w)
-	extension.rd = pxb.NewReader(r)
+	extension.rd = pxb.NewReader(reader)
 
 	// CapLargeFrames is unconditional: this SDK's reader accepts frames up to
 	// MaxStreamPayload, letting the host send full ModelInvoke histories past

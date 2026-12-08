@@ -2,12 +2,37 @@ package archive
 
 import (
 	"archive/zip"
+	"bytes"
+	"context"
 	"os"
 	"path/filepath"
 	"testing"
 
 	"github.com/stretchr/testify/require"
 )
+
+func TestCopyContextStopsBetweenChunks(t *testing.T) {
+	ctx, cancel := context.WithCancel(t.Context())
+	defer cancel()
+	dst := &cancellingWriter{cancel: cancel}
+	src := bytes.NewReader(bytes.Repeat([]byte("x"), 64*1024))
+
+	err := copyContext(ctx, dst, src)
+
+	require.ErrorIs(t, err, context.Canceled)
+	require.Equal(t, 32*1024, dst.Len())
+}
+
+type cancellingWriter struct {
+	bytes.Buffer
+	cancel context.CancelFunc
+}
+
+func (w *cancellingWriter) Write(p []byte) (int, error) {
+	n, err := w.Buffer.Write(p)
+	w.cancel()
+	return n, err
+}
 
 func TestExtractUnknownFormat(t *testing.T) {
 	t.Parallel()

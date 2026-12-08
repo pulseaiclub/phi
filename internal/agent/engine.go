@@ -114,7 +114,11 @@ func (engine *Engine) Loop(ctx context.Context, prompt string, opts LoopOpts) it
 		}
 
 		engine.executor.ext.EmitAgentStart(ctx)
-		defer engine.executor.ext.EmitAgentEnd(ctx)
+		defer func() {
+			cleanupCtx, cleanupCancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
+			defer cleanupCancel()
+			engine.executor.ext.EmitAgentEnd(cleanupCtx)
+		}()
 
 		if !opts.Resume {
 			if err := engine.session.Append(core.Message{

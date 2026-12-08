@@ -194,6 +194,10 @@ func (e *Executor) runOne(
 		}
 	}
 
+	if ctx.Err() != nil {
+		e.ext.EmitToolExecutionEnd(ctx, call.Function.Name, call.ID, true)
+		return e.cancelResult(ctx, call, emit), false, ""
+	}
 	result, err := tool.Run(tooldef.WithToolCallID(ctx, call.ID), args)
 
 	var (

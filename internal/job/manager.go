@@ -300,6 +300,7 @@ func (m *Manager) Spawn(ctx context.Context, req SpawnRequest) (Info, error) {
 func (m *Manager) run(ctx context.Context, lj *liveJob) {
 	defer close(lj.done)
 	defer func() { <-m.slots }()
+	defer lj.cancel()
 
 	meta := lj.meta
 	meta.Status = StatusRunning

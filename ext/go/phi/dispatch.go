@@ -3,6 +3,7 @@ package phi
 import (
 	"context"
 	"io"
+	"sync"
 
 	"github.com/pulseaiclub/phi/ext/go/pxb"
 )
@@ -33,15 +34,15 @@ func (extension *ExtensionAPI) fail(err error) {
 }
 
 // interruptibleReader serves r through an in-memory pipe so a blocked read can
-// be woken: on ctx cancellation the pipe read end is closed, making a pending
-// pxb.Read return immediately even when the underlying reader is an inherited
-// stdin pipe the host keeps open (closing such a pipe does not unblock a read
-// already in progress). The pump goroutine exits on read error, cancellation,
-// or pipe close; it may stay blocked on the underlying reader if the host never
-// closes or writes — the process is exiting at that point anyway.
+// be woken: on ctx cancellation the pipe writer is closed with the cancellation
+// error, making a pending pxb.Read return immediately even when the underlying
+// reader is an inherited stdin pipe the host keeps open. The pump may stay
+// blocked on the underlying reader if the host never closes or writes — the
+// process is exiting at that point anyway.
 func interruptibleReader(ctx context.Context, r io.Reader) (io.Reader, func()) {
 	pr, pw := io.Pipe()
 	stop := make(chan struct{})
+	var stopOnce sync.Once
 	go func() {
 		defer pw.Close()
 		buf := make([]byte, 64*1024)
@@ -63,13 +64,14 @@ func interruptibleReader(ctx context.Context, r io.Reader) (io.Reader, func()) {
 		}
 	}()
 	return pr, func() {
-		select {
-		case <-stop:
-			return // already cancelled
-		default:
-		}
-		close(stop)
-		_ = pr.CloseWithError(context.Canceled)
+		stopOnce.Do(func() {
+			close(stop)
+			err := ctx.Err()
+			if err == nil {
+				err = context.Canceled
+			}
+			_ = pw.CloseWithError(err)
+		})
 	}
 }
 

@@ -107,7 +107,9 @@ func (*fakeTransport) StreamModel(context.Context, pxb.ModelInvoke) iter.Seq2[px
 	}
 }
 
-func (f *fakeTransport) Emit(_ context.Context, ev pxb.EventNotify) { f.emitted = append(f.emitted, ev) }
+func (f *fakeTransport) Emit(_ context.Context, ev pxb.EventNotify) {
+	f.emitted = append(f.emitted, ev)
+}
 
 func (f *fakeTransport) PushSessionMeta(_ context.Context, sessionID, cwd string) {
 	f.metas = append(f.metas, [2]string{sessionID, cwd})

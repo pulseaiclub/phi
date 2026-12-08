@@ -99,6 +99,54 @@ func main() {
 	assert.Contains(t, statuses, session.ToolRejected)
 }
 
+func TestExecutorDoesNotRunToolAfterPreToolCancellation(t *testing.T) {
+	ctx, cancel := context.WithCancel(t.Context())
+	var ran atomic.Bool
+	reg := tooldef.Registry{
+		"write": {
+			Definition: domain.ToolDefinition{Name: "write"},
+			Run: func(context.Context, json.RawMessage) (tooldef.Result, error) {
+				ran.Store(true)
+				return tooldef.Result{Content: "written"}, nil
+			},
+		},
+	}
+	extRunner := cancellingPreToolExtensions{
+		Extensions: extension.DisabledExtensions(),
+		cancel:     cancel,
+	}
+	ex := NewExecutor(reg, "", extRunner)
+	var statuses []session.ToolStatus
+
+	msgs, _, _ := ex.Run(ctx, []domain.ToolCall{{
+		ID:       "c1",
+		Function: domain.Function{Name: "write", Arguments: `{}`},
+	}}, func(td session.ToolData) bool {
+		statuses = append(statuses, td.Run.Status)
+		return true
+	})
+
+	assert.False(t, ran.Load())
+	require.Len(t, msgs, 1)
+	assert.Equal(t, ToolCanceledResult, msgs[0].Content)
+	assert.Contains(t, statuses, session.ToolCancelled)
+}
+
+type cancellingPreToolExtensions struct {
+	extension.Extensions
+	cancel context.CancelFunc
+}
+
+func (e cancellingPreToolExtensions) PreTool(
+	_ context.Context,
+	_ string,
+	_ string,
+	args json.RawMessage,
+) (json.RawMessage, bool, string, string) {
+	e.cancel()
+	return args, false, "", ""
+}
+
 func TestExecutorExtPostContextOnModelOnly(t *testing.T) {
 	reg := tooldef.Registry{
 		"bash": {
