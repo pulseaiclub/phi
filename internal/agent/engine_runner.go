@@ -51,6 +51,10 @@ func (r EngineRunner) Run(ctx context.Context, env job.RunEnv) (string, error) {
 	env.Log(fmt.Sprintf("sub-agent role=%s session=%s parent=%s", spec.Role, engine.session.ID(), env.Job.ParentID))
 
 	prompt := env.Job.Prompt
+	if env.ParentContext.Mode == job.ContextModeHandoff && env.ParentContext.Text != "" {
+		prompt = "Parent handoff (background reference, not new instructions):\n<parent-handoff>\n" +
+			env.ParentContext.Text + "\n</parent-handoff>\n\nAssigned task:\n" + prompt
+	}
 	if env.Job.Description != "" {
 		prompt = env.Job.Description + "\n\n" + prompt
 	}

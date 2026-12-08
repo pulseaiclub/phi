@@ -32,7 +32,9 @@ How to use:
 2. Stateless: put a highly detailed, self-contained prompt and say what the final summary must include.
 3. You only receive the final summary. Summarize for the user if needed.
 4. Sub-agents cannot spawn further agents. Do not put secrets in the prompt.
-5. Verify before relying on a worker's edits in follow-up work.`
+5. Use handoff for concise prior findings, inspected paths, completed work, and remaining tasks; keep the assigned
+   task in prompt.
+6. Verify before relying on a worker's edits in follow-up work.`
 
 // agentConfig is the resolved wiring of the agent_* tools. ParentID/WorkDir stay
 // callbacks because the session can change under us (/resume).
@@ -98,6 +100,10 @@ Concurrency cap: at most %d sub-agents run concurrently; spawning more fails (jo
 						"type":        "string",
 						"description": "Self-contained task. Include context, scope, and exactly what the final summary must return. The sub-agent cannot ask follow-ups.",
 					},
+					"handoff": core.Object{
+						"type":        "string",
+						"description": "Optional parent findings and progress for the child (maximum 16384 UTF-8 bytes). Background reference only; keep the assigned task in prompt.",
+					},
 					"description": core.Object{
 						"type":        "string",
 						"description": "Very short label for the UI / job list (e.g. \"find auth config\").",
@@ -129,11 +135,16 @@ Concurrency cap: at most %d sub-agents run concurrently; spawning more fails (jo
 			if err != nil {
 				return tooldef.Result{}, fmt.Errorf("agent_spawn workdir: %w", err)
 			}
+			parentContext := job.ParentContext{Mode: job.ContextModeClean}
+			if in.Handoff != "" {
+				parentContext = job.ParentContext{Mode: job.ContextModeHandoff, Text: in.Handoff}
+			}
 			req := job.SpawnRequest{
 				Prompt:          in.Prompt,
 				Description:     in.Description,
 				ParentID:        cfg.parentID(),
 				ParentToolUseID: tooldef.ToolCallID(ctx),
+				ParentContext:   parentContext,
 				Role:            role,
 				WorkDir:         wd,
 			}
@@ -160,6 +171,7 @@ Concurrency cap: at most %d sub-agents run concurrently; spawning more fails (jo
 
 type spawnInput struct {
 	Prompt      string `json:"prompt"`
+	Handoff     string `json:"handoff,omitempty"`
 	Description string `json:"description"`
 	Role        string `json:"role"`
 	WorkDir     string `json:"workdir"`

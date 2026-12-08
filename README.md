@@ -586,6 +586,12 @@ Built-in tools the model can call (see `internal/tools/`):
 Sub-agent transcripts live under `~/.phi/jobs/<id>/` and are **not** injected
 into the parent context — only the wait/task summary is.
 
+Pass an optional `handoff` string to `agent_spawn` for concise parent findings,
+inspected paths, completed work, and remaining tasks. The child receives it as
+background reference alongside its assigned `prompt`; the handoff is limited to
+16 KiB (16,384 UTF-8 bytes), and larger values are rejected with an error.
+Without `handoff`, the child receives only its task and system prompt.
+
 Fast search tools (`fd`, `ripgrep`) are downloaded on first startup into
 `~/.phi/bin` when missing.
 

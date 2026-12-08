@@ -34,6 +34,8 @@ func newAgentTestRegistry(t *testing.T, runner job.RunnerFunc) (*job.Manager, to
 func TestAgentToolsSpawnUsesConfiguredParent(t *testing.T) {
 	_, reg := newAgentTestRegistry(t, func(_ context.Context, env job.RunEnv) (string, error) {
 		assert.Equal(t, "parent-1", env.Job.ParentID)
+		assert.Equal(t, job.ContextModeHandoff, env.ParentContext.Mode)
+		assert.Equal(t, "Inspected internal/auth; login.go owns the flow", env.ParentContext.Text)
 		return "summary-ok", nil
 	})
 	require.Contains(t, reg, "agent_spawn")
@@ -43,6 +45,7 @@ func TestAgentToolsSpawnUsesConfiguredParent(t *testing.T) {
 	spawnArgs, _ := json.Marshal(map[string]any{
 		"prompt":      "do work",
 		"description": "d",
+		"handoff":     "Inspected internal/auth; login.go owns the flow",
 		"parent_id":   "evil",
 	})
 	spawnRes, err := reg["agent_spawn"].Run(t.Context(), spawnArgs)
@@ -61,6 +64,21 @@ func TestAgentToolsSpawnUsesConfiguredParent(t *testing.T) {
 	assert.Contains(t, waitRes.Content, "summary-ok")
 	assert.Contains(t, waitRes.Content, `"status": "completed"`)
 	assert.Equal(t, "explore: d", waitRes.Detail)
+}
+
+func TestAgentSpawnRejectsOversizedHandoff(t *testing.T) {
+	_, reg := newAgentTestRegistry(t, func(_ context.Context, _ job.RunEnv) (string, error) {
+		return "unused", nil
+	})
+	raw, err := json.Marshal(map[string]any{
+		"prompt":  "continue",
+		"handoff": strings.Repeat("x", job.MaxParentContextBytes+1),
+	})
+	require.NoError(t, err)
+	_, err = reg["agent_spawn"].Run(t.Context(), raw)
+	require.Error(t, err)
+	assert.ErrorIs(t, err, job.ErrInvalid)
+	assert.Contains(t, err.Error(), "maximum is 16384 bytes")
 }
 
 func TestAgentWaitTimeoutDoesNotCancelJob(t *testing.T) {
@@ -117,6 +135,8 @@ func TestAgentWaitPreservesFullSummary(t *testing.T) {
 func TestAgentToolsSpawnRoleWorker(t *testing.T) {
 	_, reg := newAgentTestRegistry(t, func(_ context.Context, env job.RunEnv) (string, error) {
 		assert.Equal(t, job.RoleWorker, env.Job.Role)
+		assert.Equal(t, job.ContextModeClean, env.ParentContext.Mode)
+		assert.Empty(t, env.ParentContext.Text)
 		return "done", nil
 	})
 	raw, _ := json.Marshal(map[string]any{
