@@ -10,6 +10,14 @@ This project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.htm
 
 ### Added
 
+- Pasting an image into the composer works over SSH: kitty's paste-events
+  mode (OSC 5522) hands clipboard images to phi as paste events (xui
+  v0.2.0), where the old platform clipboard readers (`xclip`, `wl-paste`,
+  `osascript`) have no server to reach. The MIME is re-sniffed from the
+  bytes rather than trusted, and image gating stays the same; text pastes
+  arrive normalized to the regular paste path, and non-image bytes are
+  refused with a toast.
+
 ### Removed
 
 ### Changed

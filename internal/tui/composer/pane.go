@@ -753,6 +753,12 @@ func (c *ComposerPane) Handle(ctx *components.EventContext, ev xui.Event) {
 			return
 		}
 		c.Chat.Handle(ctx, ev)
+	case xui.KittyPasteEvent:
+		// Image delivered by kitty paste-events (OSC 5522); text arrives
+		// normalized to PasteEvent in app.handleEvent.
+		if ev.IsImage() && len(ev.Data) > 0 {
+			c.attachKittyPaste(ctx, ev)
+		}
 	}
 }
 
@@ -1012,6 +1018,28 @@ func (c *ComposerPane) tryAttachClipboardImage(ctx *components.EventContext) boo
 	}
 	ctx.ConsumeAndRedraw()
 	return true
+}
+
+// attachKittyPaste queues an image fetched by kitty paste-events mode
+// (OSC 5522). Sniffing, gating and labeling mirror the file-attach path.
+func (c *ComposerPane) attachKittyPaste(ctx *components.EventContext, ev xui.KittyPasteEvent) {
+	res, err := imgutil.FromBytes(ev.Data)
+	if err != nil {
+		c.showToast(err.Error(), toast.ToastError, 3*time.Second)
+		ctx.ConsumeAndRedraw()
+		return
+	}
+	if !c.imagesSupported() {
+		c.warnImagesDisabled()
+		ctx.ConsumeAndRedraw()
+		return
+	}
+	label := fmt.Sprintf("clipboard #%d", len(c.Chat.PendingImages)+1)
+	c.Chat.AddPendingImage(imgutil.AttachmentFromResult(label, res))
+	if c.onRedraw != nil {
+		c.onRedraw()
+	}
+	ctx.ConsumeAndRedraw()
 }
 
 func resolveMentionPath(cwd, rel string) string {

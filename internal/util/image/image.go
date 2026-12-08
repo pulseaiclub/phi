@@ -43,3 +43,17 @@ func Load(path string) (Result, error) {
 	}
 	return Result{Data: data, MimeType: mime}, nil
 }
+
+// FromBytes sniffs an in-memory image — clipboard reads and kitty paste
+// events (OSC 5522) hand over raw bytes, not files — with the same size cap
+// and accepted types as Load.
+func FromBytes(data []byte) (Result, error) {
+	if len(data) > MaxBytes {
+		return Result{}, fmt.Errorf("image too large: %d bytes (max %d)", len(data), MaxBytes)
+	}
+	mime := http.DetectContentType(data)
+	if !supportedMimeTypes[mime] {
+		return Result{}, fmt.Errorf("unsupported image type %q (want png, jpeg, gif, or webp)", mime)
+	}
+	return Result{Data: data, MimeType: mime}, nil
+}

@@ -493,3 +493,65 @@ func TestSyncBashBorderFollowsPrefix(t *testing.T) {
 	c.SyncBashBorder("ls")
 	assert.Equal(t, th.Border, c.Chat.BorderStyle)
 }
+
+func TestKittyPasteEventAttachesImage(t *testing.T) {
+	c := NewComposerPane(components.DefaultTheme(), "m", "/tmp", testDeps())
+	c.imageEnabled = func() bool { return true }
+	png, err := base64.StdEncoding.DecodeString(png1x1Base64)
+	require.NoError(t, err)
+
+	ctx := &components.EventContext{}
+	c.Handle(ctx, xui.KittyPasteEvent{MIME: "image/png", Data: png})
+	require.Len(t, c.Chat.PendingImages, 1)
+	assert.Equal(t, "clipboard #1", c.Chat.PendingImages[0].Label)
+	// Content sniffing decides the MIME, not the terminal's claim.
+	assert.Equal(t, "image/png", c.Chat.PendingImages[0].Result.MimeType)
+	assert.True(t, ctx.Consume)
+}
+
+func TestKittyPasteEventSecondImageIncrementsLabel(t *testing.T) {
+	c := NewComposerPane(components.DefaultTheme(), "m", "/tmp", testDeps())
+	c.imageEnabled = func() bool { return true }
+	png, err := base64.StdEncoding.DecodeString(png1x1Base64)
+	require.NoError(t, err)
+
+	c.Handle(&components.EventContext{}, xui.KittyPasteEvent{MIME: "image/png", Data: png})
+	ctx := &components.EventContext{}
+	c.Handle(ctx, xui.KittyPasteEvent{MIME: "image/png", Data: png})
+	require.Len(t, c.Chat.PendingImages, 2)
+	assert.Equal(t, "clipboard #2", c.Chat.PendingImages[1].Label)
+}
+
+func TestKittyPasteEventWarnsWhenImagesDisabled(t *testing.T) {
+	c := NewComposerPane(components.DefaultTheme(), "m", "/tmp", testDeps())
+	c.imageEnabled = func() bool { return false }
+	png, err := base64.StdEncoding.DecodeString(png1x1Base64)
+	require.NoError(t, err)
+
+	ctx := &components.EventContext{}
+	c.Handle(ctx, xui.KittyPasteEvent{MIME: "image/png", Data: png})
+	assert.Empty(t, c.Chat.PendingImages)
+	assert.Contains(t, drainToast(t, c.bus), "does not support images")
+	assert.True(t, ctx.Consume)
+}
+
+func TestKittyPasteEventRejectsNonImageBytes(t *testing.T) {
+	c := NewComposerPane(components.DefaultTheme(), "m", "/tmp", testDeps())
+	c.imageEnabled = func() bool { return true }
+
+	ctx := &components.EventContext{}
+	c.Handle(ctx, xui.KittyPasteEvent{MIME: "image/png", Data: []byte("definitely not png")})
+	assert.Empty(t, c.Chat.PendingImages)
+	assert.Contains(t, drainToast(t, c.bus), "unsupported image type")
+}
+
+func TestKittyPasteEventTextIgnoredByComposer(t *testing.T) {
+	// Text pastes are normalized to PasteEvent in app.handleEvent; a text
+	// KittyPasteEvent reaching the composer directly is a no-op, not garbage
+	// in the pending-image queue.
+	c := NewComposerPane(components.DefaultTheme(), "m", "/tmp", testDeps())
+	ctx := &components.EventContext{}
+	c.Handle(ctx, xui.KittyPasteEvent{MIME: "text/plain", Text: "hello"})
+	assert.Empty(t, c.Chat.PendingImages)
+	assert.False(t, ctx.Consume)
+}
