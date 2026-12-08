@@ -1,6 +1,7 @@
 package job_test
 
 import (
+	"strings"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -39,8 +40,16 @@ func TestParseContextModeRejectsUnknownValue(t *testing.T) {
 func TestParentContextValidate(t *testing.T) {
 	assert.NoError(t, (job.ParentContext{Mode: job.ContextModeClean}).Validate())
 	assert.NoError(t, (job.ParentContext{Mode: job.ContextModeHandoff, Text: "parent notes"}).Validate())
+	assert.NoError(t, (job.ParentContext{
+		Mode: job.ContextModeHandoff, Text: strings.Repeat("x", job.MaxParentContextBytes),
+	}).Validate())
 
-	err := (job.ParentContext{Mode: "fork"}).Validate()
+	err := (job.ParentContext{Mode: job.ContextModeHandoff, Text: strings.Repeat("x", job.MaxParentContextBytes+1)}).Validate()
+	require.Error(t, err)
+	assert.ErrorIs(t, err, job.ErrInvalid)
+	assert.Contains(t, err.Error(), "maximum is 16384 bytes")
+
+	err = (job.ParentContext{Mode: "fork"}).Validate()
 	require.Error(t, err)
 	assert.ErrorIs(t, err, job.ErrInvalid)
 }

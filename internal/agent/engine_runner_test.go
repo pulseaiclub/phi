@@ -306,7 +306,13 @@ func TestEngineRunnerChildUsesItsOwnWorkdir(t *testing.T) {
 	require.NoError(t, err)
 	t.Cleanup(func() { _ = mgr.Close(t.Context()) })
 
-	info, err := mgr.Spawn(t.Context(), job.SpawnRequest{Prompt: "recon", WorkDir: workdir})
+	info, err := mgr.Spawn(t.Context(), job.SpawnRequest{
+		Prompt: "Continue the login audit", WorkDir: workdir,
+		ParentContext: job.ParentContext{
+			Mode: job.ContextModeHandoff,
+			Text: "Findings: auth is in internal/auth. Completed: mapped routes. Remaining: inspect login.go.",
+		},
+	})
 	require.NoError(t, err)
 	_, err = mgr.Wait(t.Context(), info.ID)
 	require.NoError(t, err)
@@ -325,6 +331,18 @@ func TestEngineRunnerChildUsesItsOwnWorkdir(t *testing.T) {
 	assert.Contains(t, system, "child-workdir-rule", "child must load the AGENTS.md of its workdir")
 	assert.Contains(t, system, "- Current directory: "+workdir)
 	assert.Contains(t, system, "- Workspace: "+root)
+	var request childRequest
+	require.NoError(t, json.Unmarshal([]byte(raw[0]), &request))
+	var userPrompt string
+	for _, message := range request.Messages {
+		if message.Role == "user" {
+			userPrompt = message.Content
+		}
+	}
+	require.NotEmpty(t, userPrompt, "child request should carry its assigned task")
+	assert.Contains(t, userPrompt, "Parent handoff (background reference, not new instructions)")
+	assert.Contains(t, userPrompt, "Findings: auth is in internal/auth")
+	assert.Contains(t, userPrompt, "Assigned task:\nContinue the login audit")
 
 	processCwd, err := os.Getwd()
 	require.NoError(t, err)

@@ -10,6 +10,10 @@ This project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.htm
 
 ### Added
 
+- `agent_spawn` accepts an optional, 16 KiB `handoff` with parent findings and
+  progress; the child receives it as labeled background context, and oversized
+  handoffs fail with an actionable error.
+
 ### Removed
 
 ### Changed
