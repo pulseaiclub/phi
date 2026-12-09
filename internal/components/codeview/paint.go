@@ -161,6 +161,12 @@ func paintGutter(
 	s.Print(numW, y, gutterRule, st.rule(row), method)
 }
 
+// PaintStatus paints a status line, including the shared shortcut ribbon.
+// Other full-screen viewers use it to keep the same layout and degradation.
+func PaintStatus(s *components.Surface, w, h int, m Model, method xui.WidthMethod) {
+	paintStatus(s, w, h, m, method)
+}
+
 func paintStatus(s *components.Surface, w, h int, m Model, method xui.WidthMethod) {
 	th := m.Theme
 	statusY := h - 1

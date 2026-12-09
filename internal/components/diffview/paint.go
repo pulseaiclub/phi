@@ -5,6 +5,7 @@ import (
 
 	"github.com/pulseaiclub/phi/internal/components"
 	"github.com/pulseaiclub/phi/internal/components/chrome"
+	"github.com/pulseaiclub/phi/internal/components/codeview"
 	"github.com/pulseaiclub/phi/internal/components/layout"
 	"github.com/pulseaiclub/phi/internal/util/diffreview"
 )
@@ -33,6 +34,7 @@ type Model struct {
 	Title       string
 	Status      string
 	Hint        string
+	Shortcuts   []codeview.Hint // shared shortcut ribbon; takes precedence over Hint
 	Rows        []diffreview.Row
 	Vis         []Vis
 	Scroll      int
@@ -105,6 +107,12 @@ func Paint(ctx components.DrawContext, model Model) components.Surface {
 				s.Cursor = &components.Point{X: col, Y: statusY}
 			}
 		}
+	} else if len(model.Shortcuts) > 0 {
+		codeview.PaintStatus(&s, w, h, codeview.Model{
+			Theme:  th,
+			Status: model.Status,
+			Help:   model.Shortcuts,
+		}, method)
 	} else {
 		left := model.Status
 		right := model.Hint
