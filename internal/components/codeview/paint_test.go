@@ -253,12 +253,116 @@ func statusRow(t *testing.T, s components.Surface) string {
 	return b.String()
 }
 
+func TestPaintHelpRendersThemedPowerlineSegments(t *testing.T) {
+	th := components.DefaultTheme()
+	surf := Paint(testCtx(6), Model{
+		Theme:  th,
+		Status: "main.go:1:1",
+		Help:   []Hint{{Key: "j/k", Action: "MOVE"}, {Key: "esc", Action: "CLOSE"}},
+	})
+	row := statusRow(t, surf)
+	assert.Contains(t, row, "main.go:1:1")
+	assert.Contains(t, row, " <j/k> MOVE "+helpArrow+" <esc> CLOSE "+helpArrow)
+	start := xui.StringWidth(row, xui.WidthUnicode) - 1 - helpWidth(
+		[]Hint{{Key: "j/k", Action: "MOVE"}, {Key: "esc", Action: "CLOSE"}},
+		false,
+		xui.WidthUnicode,
+	)
+
+	y := surf.Size.Height - 1
+	moveX := strings.Index(row, "j/k")
+	require.NotEqual(t, -1, moveX)
+	move := surf.Buffer[y*surf.Size.Width+moveX]
+	assert.Equal(t, helpBg(th.SelectionBg.Bg), move.Style.Bg)
+	assert.Equal(t, th.ToolName.Fg, move.Style.Fg)
+	assert.True(t, move.Style.Bold)
+	arrowX := start + helpWidth([]Hint{{Key: "j/k", Action: "MOVE"}}, false, xui.WidthUnicode) - 1
+	arrow := surf.Buffer[y*surf.Size.Width+arrowX]
+	assert.Equal(t, helpArrow, arrow.Char)
+	assert.Equal(t, th.Muted.Fg, arrow.Style.Fg)
+	assert.Equal(t, helpBg(th.SelectionBg.Bg), arrow.Style.Bg)
+	label := surf.Buffer[y*surf.Size.Width+strings.Index(row, "MOVE")]
+	assert.True(t, label.Style.Bold)
+	bracket := surf.Buffer[y*surf.Size.Width+moveX-1]
+	assert.True(t, bracket.Style.Bold)
+}
+
+func TestPaintHelpCompactsThenDropsWholeSegments(t *testing.T) {
+	hints := []Hint{
+		{Key: "j/k", Action: "MOVE"},
+		{Key: "/", Action: "FIND"},
+		{Key: "esc", Action: "CLOSE"},
+	}
+	start, compact := helpLayout(20, 8, hints, xui.WidthUnicode)
+	assert.Equal(t, 2, start)
+	assert.True(t, compact)
+	ctx := components.DrawContext{Max: components.Size{Width: 12, Height: 6}, Method: xui.WidthUnicode}
+	surf := Paint(ctx, Model{Theme: components.DefaultTheme(), Help: hints})
+	row := statusRow(t, surf)
+	assert.Contains(t, row, "esc")
+	assert.NotContains(t, row, "CLOSE", "compact mode drops the action label")
+	assert.NotContains(t, row, "<", "compact mode also drops the brackets")
+
+	ctx.Max.Width = 12
+	surf = Paint(ctx, Model{Theme: components.DefaultTheme(), Status: "main.go", Help: hints})
+	row = statusRow(t, surf)
+	assert.Contains(t, row, "esc", "close remains when no other shortcut fits: %q", row)
+	assert.NotContains(t, row, "CLOSE")
+	assert.NotContains(t, row, "j/k")
+	assert.NotContains(t, row, "FIND")
+	assert.Equal(t, helpArrow, surf.Buffer[(surf.Size.Height-1)*surf.Size.Width+surf.Size.Width-2].Char,
+		"the separator reaches the terminal edge")
+}
+
+func TestPaintHelpHasShortCloseForVeryNarrowScreens(t *testing.T) {
+	hints := []Hint{{Key: "esc", Action: "CLOSE"}, {Key: "q", Action: "QUIT"}}
+	ctx := components.DrawContext{Max: components.Size{Width: 12, Height: 6}, Method: xui.WidthUnicode}
+	row := statusRow(t, Paint(ctx, Model{Theme: components.DefaultTheme(), Help: hints}))
+	assert.Contains(t, row, " q ")
+	assert.NotContains(t, row, "esc")
+}
+
+func TestPaintHelpUsesReadableANSIColors(t *testing.T) {
+	th := components.TerminalTheme()
+	surf := Paint(testCtx(6), Model{
+		Theme: th,
+		Help:  []Hint{{Key: "esc", Action: "CLOSE"}},
+	})
+	row := statusRow(t, surf)
+	keyX := strings.Index(row, "esc")
+	require.NotEqual(t, -1, keyX)
+	cell := surf.Buffer[(surf.Size.Height-1)*surf.Size.Width+keyX]
+	assert.Equal(t, xui.IndexedColor(238), cell.Style.Bg)
+	assert.Equal(t, xui.IndexedColor(0), cell.Style.Fg)
+}
+
 func TestPaintFallsBackToDefaultHint(t *testing.T) {
 	surf := Paint(testCtx(8), Model{
 		Theme: components.DefaultTheme(),
 		Lines: []string{"package main"},
 	})
 	assert.Contains(t, components.SurfaceText(surf), "j/k move")
+}
+
+func TestPaintHelpUsesNeutralBackgroundAcrossThemes(t *testing.T) {
+	th := components.PinkTheme()
+	surf := Paint(testCtx(6), Model{
+		Theme: th,
+		Help:  []Hint{{Key: "esc", Action: "CLOSE"}},
+	})
+	row := statusRow(t, surf)
+	keyX := strings.Index(row, "esc")
+	require.NotEqual(t, -1, keyX)
+	cell := surf.Buffer[(surf.Size.Height-1)*surf.Size.Width+keyX]
+	assert.Equal(t, helpBg(th.SelectionBg.Bg), cell.Style.Bg)
+	assert.Equal(t, th.ToolName.Fg, cell.Style.Fg)
+}
+
+func TestAlternateHelpBgAdjustsPaletteAndLightColors(t *testing.T) {
+	assert.Equal(t, xui.IndexedColor(12), alternateHelpBg(xui.IndexedColor(4)))
+	assert.Equal(t, xui.IndexedColor(4), alternateHelpBg(xui.IndexedColor(12)))
+	light := alternateHelpBg(xui.RGBColor(0xcc, 0xcc, 0xcc))
+	assert.Less(t, light.R, uint8(0xcc), "a light segment gets a darker alternate")
 }
 
 func TestSkipColsNoopOnZero(t *testing.T) {

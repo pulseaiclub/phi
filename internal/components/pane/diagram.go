@@ -307,7 +307,7 @@ func (p *Diagram) Draw(ctx components.DrawContext) components.Surface {
 		Theme:      p.theme,
 		Title:      "draw" + chrome.Sep + p.title,
 		Status:     p.status(),
-		Hint:       diagramHint,
+		Help:       diagramHelp,
 		Lines:      p.lines,
 		Highlight:  hl,
 		CursorLine: -1,
@@ -425,11 +425,12 @@ func firstSentence(s string) string {
 	return s
 }
 
-// diagramHint is advertised at the bottom of the pane.
-var diagramHint = strings.Join([]string{
-	"esc close",
-	"s source",
-	"c copy",
-	"j/k scroll",
-	"h/l pan",
-}, chrome.Sep)
+// diagramHelp is the bottom shortcut ribbon, ordered for responsive truncation.
+var diagramHelp = []codeview.Hint{
+	{Key: "j/k", Action: "SCROLL"},
+	{Key: "h/l", Action: "PAN"},
+	{Key: "s", Action: "SOURCE"},
+	{Key: "c", Action: "COPY"},
+	{Key: "esc", Action: "CLOSE"},
+	{Key: "q", Action: "QUIT"},
+}

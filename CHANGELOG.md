@@ -22,6 +22,9 @@ This project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.htm
 
 ### Changed
 
+- `/code` now shows keyboard shortcuts in a responsive charcoal shortcut ribbon,
+  with subtle separators and whole-item truncation on narrow screens.
+
 ### Fixed
 
 - Tables in the Japanese README render without an empty first column. (#728)
