@@ -13,7 +13,7 @@ import (
 	"github.com/pulseaiclub/xui"
 
 	"github.com/pulseaiclub/phi/internal/components"
-	"github.com/pulseaiclub/phi/internal/components/chrome"
+	"github.com/pulseaiclub/phi/internal/components/codeview"
 	"github.com/pulseaiclub/phi/internal/components/diffview"
 	"github.com/pulseaiclub/phi/internal/components/listpicker"
 	"github.com/pulseaiclub/phi/internal/util/diffreview"
@@ -875,6 +875,16 @@ func (p *Diff) visSide(idx diffreview.CommentIndex) []diffview.Vis {
 	return out
 }
 
+var diffHelp = []codeview.Hint{
+	{Key: "j/k", Action: "MOVE"},
+	{Key: "s", Action: "SPLIT"},
+	{Key: "/", Action: "FIND"},
+	{Key: "i", Action: "NOTE"},
+	{Key: "a", Action: "SEND"},
+	{Key: "?", Action: "HELP"},
+	{Key: "q", Action: "QUIT"},
+}
+
 // Draw paints the overlay.
 func (p *Diff) Draw(ctx components.DrawContext) components.Surface {
 	p.viewH = max(ctx.Max.Height-2, 1)
@@ -895,16 +905,12 @@ func (p *Diff) Draw(ctx components.DrawContext) components.Surface {
 		status = loc
 	}
 
-	hint := ""
-	if p.change != nil {
-		hint = "j/k move" + chrome.Sep + "i note" + chrome.Sep + "a send" + chrome.Sep + "? help" + chrome.Sep + "esc/q files"
-	}
 	surf := diffview.Paint(ctx, diffview.Model{
 		Theme:       p.theme,
 		Styles:      p.styles,
 		Title:       "diff · " + p.label,
 		Status:      status,
-		Hint:        hint,
+		Shortcuts:   diffHelp,
 		Rows:        p.rows,
 		Vis:         p.visList(),
 		Scroll:      p.scroll,

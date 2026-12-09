@@ -693,7 +693,7 @@ func (p *Code) snapshot(ctx components.DrawContext) codeview.Model {
 		Styles:     p.styles,
 		Title:      "code" + chrome.Sep + p.title(),
 		Status:     p.status(),
-		Hint:       hintLine,
+		Help:       codeHelp,
 		Path:       p.abs,
 		Lines:      p.lines,
 		Highlight:  p.hl,
@@ -775,16 +775,18 @@ func (p *Code) emptyText() string {
 	return ""
 }
 
-// hintLine is advertised at the bottom of the pane.
-var hintLine = strings.Join([]string{
-	"esc close",
-	"j/k move",
-	"/ find",
-	": line",
-	"v select",
-	"p para",
-	"a add",
-}, chrome.Sep)
+// codeHelp is the bottom shortcut ribbon. Close stays rightmost so responsive
+// truncation never removes the way out of the pane.
+var codeHelp = []codeview.Hint{
+	{Key: "j/k", Action: "MOVE"},
+	{Key: "/", Action: "FIND"},
+	{Key: ":", Action: "LINE"},
+	{Key: "v", Action: "SELECT"},
+	{Key: "p", Action: "PARA"},
+	{Key: "a", Action: "ADD"},
+	{Key: "esc", Action: "CLOSE"},
+	{Key: "q", Action: "QUIT"},
+}
 
 // updateSearch rebuilds the match list for the query typed so far and lands the
 // caret on the first match at or below the line the prompt opened on, wrapping

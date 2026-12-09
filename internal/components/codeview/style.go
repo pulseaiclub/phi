@@ -14,22 +14,65 @@ import (
 // A Model carries one, so a caller can pass its own value; ThemeStyles builds
 // the default from the active palette.
 type Styles struct {
-	Row      xui.Style // body text
-	CursorBg xui.Color // wash behind the cursor line; nil = no wash
-	Gutter   xui.Style // line numbers
-	Rule     xui.Style // the rule between line number and code
-	Syntax   syntax.Styles
+	Row       xui.Style // body text
+	CursorBg  xui.Color // wash behind the cursor line; nil = no wash
+	Gutter    xui.Style // line numbers
+	Rule      xui.Style // the rule between line number and code
+	HelpBg    xui.Color // first shortcut segment; zero = terminal gray
+	HelpAltBg xui.Color // alternating shortcut segment; zero = derived from HelpBg
+	Syntax    syntax.Styles
 }
 
 // ThemeStyles derives the viewer's styles from th.
 func ThemeStyles(th components.Theme) Styles {
 	return Styles{
-		Row:      th.Foreground,
-		CursorBg: th.SelectionBg.Bg,
-		Gutter:   th.Muted,
-		Rule:     th.Border,
-		Syntax:   syntax.ThemeStyles(th),
+		Row:       th.Foreground,
+		CursorBg:  th.SelectionBg.Bg,
+		Gutter:    th.Muted,
+		Rule:      th.Border,
+		HelpBg:    helpBg(th.SelectionBg.Bg),
+		HelpAltBg: alternateHelpBg(helpBg(th.SelectionBg.Bg)),
+		Syntax:    syntax.ThemeStyles(th),
 	}
+}
+
+// helpBg uses quiet charcoal rather than the selection blue: help is ambient
+// chrome, not selected content. Palette themes keep their native gray ramp.
+func helpBg(c xui.Color) xui.Color {
+	switch c.Kind {
+	case xui.ColorRGB:
+		return xui.RGBColor(0x3a, 0x3d, 0x42)
+	case xui.ColorIndex:
+		if c.Index < 16 {
+			return xui.IndexedColor(238)
+		}
+	}
+	return c
+}
+
+// alternateHelpBg keeps adjacent segments in one hue. Dark palettes get a
+// lifted alternate; light palettes get a shade so their dark keycaps stay
+// readable. Indexed themes move between the normal and bright color pair.
+func alternateHelpBg(c xui.Color) xui.Color {
+	switch c.Kind {
+	case xui.ColorRGB:
+		scale := 1.28
+		if int(c.R)*299+int(c.G)*587+int(c.B)*114 > 128000 {
+			scale = 0.78
+		}
+		channel := func(v uint8) uint8 {
+			return uint8(min(float64(v)*scale, 255)) //nolint:gosec // G115: clamped to a color channel
+		}
+		return xui.RGBColor(channel(c.R), channel(c.G), channel(c.B))
+	case xui.ColorIndex:
+		if c.Index < 8 {
+			return xui.IndexedColor(c.Index + 8)
+		}
+		if c.Index < 16 {
+			return xui.IndexedColor(c.Index - 8)
+		}
+	}
+	return c
 }
 
 // IsZero reports whether no style is set, so Paint can derive the defaults

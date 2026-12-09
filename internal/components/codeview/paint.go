@@ -16,7 +16,8 @@ type Model struct {
 	Styles     Styles                    // zero value → ThemeStyles(Theme)
 	Title      string                    // e.g. "src/app.go"
 	Status     string                    // left status text, e.g. "src/app.go:3:1 · 214 lines"
-	Hint       string                    // key hint line, e.g. "esc close · j/k move"
+	Hint       string                    // plain key hint line; Help takes precedence when set
+	Help       []Hint                    // arrow-style shortcuts, most important first
 	Path       string                    // file path used for syntax detection (lexers.Match)
 	Lines      []string                  // raw file lines without trailing newline
 	Highlight  map[int][]components.Span // by line index; nil = plain
@@ -30,6 +31,12 @@ type Model struct {
 	SelStart   components.Point // anchor (Y = line index, X = display col)
 	SelEnd     components.Point
 	Empty      string // shown when Lines is empty
+}
+
+// Hint is one key and its action in the arrow-style shortcut ribbon.
+type Hint struct {
+	Key    string
+	Action string
 }
 
 const (
@@ -92,7 +99,7 @@ func Paint(ctx components.DrawContext, m Model) components.Surface {
 		}
 	}
 
-	paintStatus(&s, w, h, m, method)
+	PaintStatus(&s, w, h, m, method)
 
 	if m.Selecting {
 		paintSelection(&s, m, scroll, gutterW, bodyH)
@@ -154,26 +161,141 @@ func paintGutter(
 	s.Print(numW, y, gutterRule, st.rule(row), method)
 }
 
+// PaintStatus paints a status line, including the shared shortcut ribbon.
+// Other full-screen viewers use it to keep the same layout and degradation.
+func PaintStatus(s *components.Surface, w, h int, m Model, method xui.WidthMethod) {
+	helpStyles := ThemeStyles(m.Theme)
+	m.Styles.HelpBg = helpStyles.HelpBg
+	m.Styles.HelpAltBg = helpStyles.HelpAltBg
+	paintStatus(s, w, h, m, method)
+}
+
 func paintStatus(s *components.Surface, w, h int, m Model, method xui.WidthMethod) {
 	th := m.Theme
 	statusY := h - 1
 	fillRow(s, statusY, w, th.Muted)
-	hint := m.Hint
-	if hint == "" {
-		hint = defaultHint
-	}
-	// The hint is right-aligned and shown whenever it fits the row; the status
-	// yields the columns it needs rather than being overwritten by it.
-	hw := xui.StringWidth(hint, method)
-	showHint := hw < w-2
 	statusMax := w / 2
-	if showHint {
-		statusMax = min(statusMax, max(w-hw-3, 1))
+	if len(m.Help) == 0 {
+		hint := plainHint(m)
+		hw := xui.StringWidth(hint, method)
+		if hw < w-2 {
+			statusMax = min(statusMax, max(w-hw-3, 1))
+			status := components.TruncateToWidth(m.Status, statusMax, method)
+			s.Print(1, statusY, status, th.Muted, method)
+			s.Print(w-1-hw, statusY, hint, th.Muted, method)
+			return
+		}
+	} else {
+		status := components.TruncateToWidth(m.Status, statusMax, method)
+		start, compact := helpLayout(w, xui.StringWidth(status, method), m.Help, method)
+		if start < len(m.Help) {
+			hw := helpWidth(m.Help[start:], compact, method)
+			statusMax = min(statusMax, max(w-hw-3, 0))
+			status = components.TruncateToWidth(m.Status, statusMax, method)
+			s.Print(1, statusY, status, th.Muted, method)
+			paintHelp(s, w, statusY, m, start, compact, method)
+			return
+		}
 	}
 	s.Print(1, statusY, components.TruncateToWidth(m.Status, statusMax, method), th.Muted, method)
-	if showHint {
-		s.Print(w-1-hw, statusY, hint, th.Muted, method)
+}
+
+func plainHint(m Model) string {
+	if m.Hint != "" {
+		return m.Hint
 	}
+	return defaultHint
+}
+
+const helpArrow = "›"
+
+// helpLayout follows Zellij's compact-before-clipping rule: fit the longest
+// full-label suffix first, otherwise fit the longest key-only suffix. Close
+// stays rightmost, so it is the final segment to disappear.
+func helpLayout(w, statusW int, hints []Hint, method xui.WidthMethod) (start int, compact bool) {
+	for _, short := range []bool{false, true} {
+		for i := range hints {
+			if helpWidth(hints[i:], short, method) <= w-statusW-3 {
+				return i, short
+			}
+		}
+	}
+	if len(hints) > 0 && helpWidth(hints[len(hints)-1:], true, method) <= w-2 {
+		return len(hints) - 1, true
+	}
+	return len(hints), true
+}
+
+// paintHelp draws quiet, single-separated shortcut groups. Less important
+// leading shortcuts drop away on narrow screens; no partial labels.
+func paintHelp(s *components.Surface, w, y int, m Model, start int, compact bool, method xui.WidthMethod) {
+	baseBg := m.Styles.HelpBg
+	if baseBg.Kind == 0 {
+		baseBg = xui.IndexedColor(238)
+	}
+	altBg := m.Styles.HelpAltBg
+	if altBg.Kind == 0 {
+		altBg = alternateHelpBg(baseBg)
+	}
+	key := m.Theme.SelectionFg
+	if key.Fg.Kind == 0 {
+		key = m.Theme.TitleOrForeground()
+	}
+	if baseBg.Kind == xui.ColorRGB && m.Theme.ToolName.Fg.Kind != 0 {
+		key.Fg = m.Theme.ToolName.Fg
+	}
+	key.Bold = true
+	label := m.Theme.TitleOrForeground()
+	label.Bold = true
+	if lightHelpBg(baseBg) {
+		key.Fg = xui.IndexedColor(235)
+		label.Fg = xui.IndexedColor(238)
+	}
+
+	x := w - 1 - helpWidth(m.Help[start:], compact, method)
+	separator := withHelpBg(m.Theme.Muted, baseBg)
+	separator.Dim = false
+	for i, hint := range m.Help[start:] {
+		bg := baseBg
+		if i%2 == 1 {
+			bg = altBg
+		}
+		separator.Bg = bg
+		segment := []components.Span{{Text: " ", Style: withHelpBg(label, bg)}}
+		if compact {
+			segment = append(segment, components.Span{Text: hint.Key, Style: withHelpBg(key, bg)})
+		} else {
+			segment = append(segment,
+				components.Span{Text: hint.Key, Style: withHelpBg(key, bg)},
+				components.Span{Text: " " + hint.Action, Style: withHelpBg(label, bg)},
+			)
+		}
+		segment = append(segment, components.Span{Text: " " + helpArrow, Style: separator})
+		x += components.PaintSpans(s, x, y, segment, method)
+	}
+	fillRange(s, x, y, w-x, xui.Style{Bg: m.Styles.HelpBg})
+}
+
+func lightHelpBg(c xui.Color) bool {
+	return c.Kind == xui.ColorRGB && int(c.R)*299+int(c.G)*587+int(c.B)*114 > 128000
+}
+
+func withHelpBg(st xui.Style, bg xui.Color) xui.Style {
+	st.Bg = bg
+	st.Dim = false
+	return st
+}
+
+func helpWidth(hints []Hint, compact bool, method xui.WidthMethod) int {
+	width := 0
+	for _, hint := range hints {
+		text := " " + hint.Key + " "
+		if !compact {
+			text = " " + hint.Key + " " + hint.Action + " "
+		}
+		width += xui.StringWidth(text+helpArrow, method)
+	}
+	return width
 }
 
 // paintSelection tints the selected range. SelStart/SelEnd are document
