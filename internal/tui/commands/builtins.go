@@ -14,6 +14,7 @@ import (
 type BuiltinComposer interface {
 	SetModelLabel(name, thinkLevel string)
 	AddPendingSkill(name string)
+	AppendInput(text string)
 	SetPaletteCommands([]palette.PaletteCommand)
 	PushPalette(title string, cmds []palette.PaletteCommand)
 	ShowList(items []listpicker.Item, cfg listpicker.ShowConfig, onAccept, onDelete func(listpicker.Item))
@@ -42,6 +43,7 @@ type Builtin struct {
 	Sessions *SessionCommands
 	Branches *BranchCommands
 	Skills   *SkillsCommands
+	Shots    *ShotsCommands
 	Ext      *ExtCommands
 }
 
@@ -60,6 +62,8 @@ func NewBuiltinRegistry(
 	cwd string,
 	modelNames []string,
 	skillPaths []string,
+	globalShotsPath string,
+	projectShotsPath string,
 	themeName string,
 	ui HostUI,
 	submitter extSubmitter,
@@ -87,6 +91,12 @@ func NewBuiltinRegistry(
 		SkillPaths: skillPaths,
 		composer:   composer,
 	}
+	shots := &ShotsCommands{
+		Bus:         bus,
+		GlobalPath:  globalShotsPath,
+		ProjectPath: projectShotsPath,
+		composer:    composer,
+	}
 	diff := &DiffCommands{ui: ui}
 	code := &CodeCommands{ui: ui}
 
@@ -95,8 +105,9 @@ func NewBuiltinRegistry(
 	settings.Register(r)
 	ext.Register(r)
 	skills.Register(r)
+	shots.Register(r)
 	diff.Register(r)
 	code.Register(r)
 
-	return &Builtin{Registry: r, Sessions: sessions, Branches: branches, Skills: skills, Ext: ext}
+	return &Builtin{Registry: r, Sessions: sessions, Branches: branches, Skills: skills, Shots: shots, Ext: ext}
 }

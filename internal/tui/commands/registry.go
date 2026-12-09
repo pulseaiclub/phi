@@ -24,6 +24,8 @@ type Command struct {
 
 	// Run handles slash dispatch. Nil for palette-only commands.
 	Run func(ctx Context, args []string)
+	// KeepDraft preserves the composer text and attachments after dispatch.
+	KeepDraft bool
 
 	// Build builds a Ctrl+K palette entry. Nil for slash-only commands.
 	Build func(ctx Context) palette.PaletteCommand
@@ -203,6 +205,16 @@ func (r *CommandRegistry) lookup(name string) (Command, bool) {
 		return Command{}, false
 	}
 	return r.cmds[i], true
+}
+
+// PreservesDraft reports whether text invokes a command that edits the draft.
+func (r *CommandRegistry) PreservesDraft(text string) bool {
+	fields := strings.Fields(text)
+	if len(fields) == 0 {
+		return false
+	}
+	cmd, ok := r.lookup(fields[0])
+	return ok && cmd.Slash && cmd.KeepDraft
 }
 
 // SlashCommands returns slash catalog entries (for tests / introspection).

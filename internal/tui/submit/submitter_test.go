@@ -108,6 +108,22 @@ func TestSubmitter_StreamActive_activity(t *testing.T) {
 	assert.True(t, sub.StreamActive())
 }
 
+func TestSubmitterSlashCommandKeepsDraftWhenRequested(t *testing.T) {
+	th := components.DefaultTheme()
+	tp := transcript.NewTranscriptPane(th, status.NewSpinner(th.ToolName), "Phi test")
+	comp := &stubComposer{input: "existing draft"}
+	reg := commands.NewCommandRegistry()
+	reg.Register(commands.Command{
+		Name: "shot", Slash: true, KeepDraft: true,
+		Run: func(commands.Context, []string) {},
+	})
+	sub := newTestSubmitter(t, tp, nil, comp, reg)
+
+	sub.Submit("/shot")
+
+	assert.Equal(t, "existing draft", comp.input)
+}
+
 func TestSubmitter_Submit_needsArgsRefillsComposer(t *testing.T) {
 	th := components.DefaultTheme()
 	spin := status.NewSpinner(th.ToolName)

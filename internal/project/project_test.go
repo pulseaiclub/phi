@@ -88,6 +88,8 @@ func TestProjectDirs(t *testing.T) {
 	p := discoverInTempHome(t)
 	assert.Equal(t, filepath.Join(p.Root(), ".phi", "extensions"), p.ExtensionsDir())
 	assert.Equal(t, filepath.Join(p.Root(), ".phi", "mcp.json"), p.MCPConfigFile())
+	assert.Equal(t, filepath.Join(p.Global().Root(), "shots.yaml"), p.Global().ShotsFile())
+	assert.Equal(t, filepath.Join(p.Root(), ".phi", "shots.yaml"), p.ShotsFile())
 }
 
 func TestLoadConfigDefaults(t *testing.T) {

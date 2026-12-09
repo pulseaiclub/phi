@@ -363,6 +363,15 @@ func (c *ComposerPane) SetInput(text string) {
 	c.Chat.ResetHistoryBrowse()
 }
 
+// AppendInput adds text after the current draft without submitting it.
+func (c *ComposerPane) AppendInput(text string) {
+	if c.Chat.Value != "" {
+		text = "\n\n" + text
+	}
+	c.Chat.ReplaceRange(len(c.Chat.Value), len(c.Chat.Value), text)
+	c.Chat.ResetHistoryBrowse()
+}
+
 // PendingSkills returns attached skill names awaiting submit.
 func (c *ComposerPane) PendingSkills() []string {
 	out := make([]string, 0, len(c.Chat.PendingSkills))
