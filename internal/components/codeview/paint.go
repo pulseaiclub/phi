@@ -99,7 +99,7 @@ func Paint(ctx components.DrawContext, m Model) components.Surface {
 		}
 	}
 
-	paintStatus(&s, w, h, m, method)
+	PaintStatus(&s, w, h, m, method)
 
 	if m.Selecting {
 		paintSelection(&s, m, scroll, gutterW, bodyH)
@@ -164,6 +164,9 @@ func paintGutter(
 // PaintStatus paints a status line, including the shared shortcut ribbon.
 // Other full-screen viewers use it to keep the same layout and degradation.
 func PaintStatus(s *components.Surface, w, h int, m Model, method xui.WidthMethod) {
+	helpStyles := ThemeStyles(m.Theme)
+	m.Styles.HelpBg = helpStyles.HelpBg
+	m.Styles.HelpAltBg = helpStyles.HelpAltBg
 	paintStatus(s, w, h, m, method)
 }
 

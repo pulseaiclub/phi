@@ -132,6 +132,21 @@ func TestPaintUsesCallerStyles(t *testing.T) {
 	assert.True(t, sawAdd, "the add row uses the caller's add color")
 }
 
+func TestPaintShortcutRibbonMatchesCodeViewer(t *testing.T) {
+	th := components.DefaultTheme()
+	hints := []codeview.Hint{{Key: "j/k", Action: "MOVE"}, {Key: "q", Action: "QUIT"}}
+	ctx := components.DrawContext{Max: components.Size{Width: 100, Height: 8}, Method: xui.WidthUnicode}
+	diff := Paint(ctx, Model{Theme: th, Status: "main.go:2:1", Shortcuts: hints})
+	code := codeview.Paint(ctx, codeview.Model{
+		Theme: th, Styles: codeview.ThemeStyles(th), Status: "main.go:2:1", Help: hints,
+	})
+	y := diff.Size.Height - 1
+	for x := range diff.Size.Width {
+		i := y*diff.Size.Width + x
+		assert.Equal(t, code.Buffer[i].Style, diff.Buffer[i].Style, "status cell %d", x)
+	}
+}
+
 func TestPaintShortcutRibbonLeavesPromptAlone(t *testing.T) {
 	ctx := components.DrawContext{Max: components.Size{Width: 100, Height: 8}, Method: xui.WidthUnicode}
 	hints := []codeview.Hint{{Key: "j/k", Action: "MOVE"}, {Key: "q", Action: "QUIT"}}
