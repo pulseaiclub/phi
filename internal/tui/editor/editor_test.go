@@ -1333,11 +1333,24 @@ func TestShotPickerAcceptAppendsPromptWithoutSubmitting(t *testing.T) {
 		nil,
 	)
 	e.commands = builtins.Registry
-	e.composer.SetInput("Check this change.")
 	e.submitter = submit.NewSubmitter(nil, e.commands, nil, nil, e.composer, e.bus,
 		commands.NewContext(e.bus), nil, submit.NewBusy(nil, nil))
 
+	// Bare invocation: the /shot line is stripped on dispatch, so the accepted
+	// prompt becomes the whole draft instead of "/shot\n\n<prompt>".
+	e.composer.SetInput("/shot")
 	e.Update(controller.SubmitMsg{Text: "/shot"})
+	assert.Empty(t, e.composer.Chat.Value)
+	assert.Contains(t, skillOverlay(t, e), "simplify")
+	e.composer.Handle(&components.EventContext{}, xui.KeyEvent{Press: true, Code: xui.KeyEnter})
+
+	assert.Equal(t, "Remove unnecessary code.", e.composer.Chat.Value)
+	assert.Empty(t, e.bus.Drain(), "selecting a shot must not publish a submission")
+
+	// A draft below the invocation line survives the dispatch; the /shot
+	// token itself does not.
+	e.composer.SetInput("/shot\nCheck this change.")
+	e.Update(controller.SubmitMsg{Text: "/shot\nCheck this change."})
 	assert.Equal(t, "Check this change.", e.composer.Chat.Value)
 	assert.Contains(t, skillOverlay(t, e), "simplify")
 	e.composer.Handle(&components.EventContext{}, xui.KeyEvent{Press: true, Code: xui.KeyEnter})

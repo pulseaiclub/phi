@@ -111,7 +111,7 @@ func TestSubmitter_StreamActive_activity(t *testing.T) {
 func TestSubmitterSlashCommandKeepsDraftWhenRequested(t *testing.T) {
 	th := components.DefaultTheme()
 	tp := transcript.NewTranscriptPane(th, status.NewSpinner(th.ToolName), "Phi test")
-	comp := &stubComposer{input: "existing draft"}
+	comp := &stubComposer{}
 	reg := commands.NewCommandRegistry()
 	reg.Register(commands.Command{
 		Name: "shot", Slash: true, KeepDraft: true,
@@ -119,8 +119,15 @@ func TestSubmitterSlashCommandKeepsDraftWhenRequested(t *testing.T) {
 	})
 	sub := newTestSubmitter(t, tp, nil, comp, reg)
 
+	// Bare invocation: the command line is stripped, so nothing leaks into
+	// the draft for the picker's AppendInput to build on.
+	comp.input = "/shot"
 	sub.Submit("/shot")
+	assert.Empty(t, comp.input)
 
+	// A draft below the invocation line survives; the command itself does not.
+	comp.input = "/shot\nexisting draft"
+	sub.Submit(comp.input)
 	assert.Equal(t, "existing draft", comp.input)
 }
 
