@@ -262,7 +262,8 @@ func TestPaintHelpRendersThemedPowerlineSegments(t *testing.T) {
 	})
 	row := statusRow(t, surf)
 	assert.Contains(t, row, "main.go:1:1")
-	assert.Contains(t, row, " <j/k> MOVE "+helpArrow+" <esc> CLOSE "+helpArrow)
+	assert.Contains(t, row, " j/k MOVE "+helpArrow+" esc CLOSE "+helpArrow)
+	assert.NotContains(t, row, "</>")
 	start := xui.StringWidth(row, xui.WidthUnicode) - 1 - helpWidth(
 		[]Hint{{Key: "j/k", Action: "MOVE"}, {Key: "esc", Action: "CLOSE"}},
 		false,
@@ -283,8 +284,8 @@ func TestPaintHelpRendersThemedPowerlineSegments(t *testing.T) {
 	assert.Equal(t, helpBg(th.SelectionBg.Bg), arrow.Style.Bg)
 	label := surf.Buffer[y*surf.Size.Width+strings.Index(row, "MOVE")]
 	assert.True(t, label.Style.Bold)
-	bracket := surf.Buffer[y*surf.Size.Width+moveX-1]
-	assert.True(t, bracket.Style.Bold)
+	keyGap := surf.Buffer[y*surf.Size.Width+moveX-1]
+	assert.Equal(t, " ", keyGap.Char)
 }
 
 func TestPaintHelpCompactsThenDropsWholeSegments(t *testing.T) {
@@ -301,7 +302,7 @@ func TestPaintHelpCompactsThenDropsWholeSegments(t *testing.T) {
 	row := statusRow(t, surf)
 	assert.Contains(t, row, "esc")
 	assert.NotContains(t, row, "CLOSE", "compact mode drops the action label")
-	assert.NotContains(t, row, "<", "compact mode also drops the brackets")
+	assert.NotContains(t, row, "</>")
 
 	ctx.Max.Width = 12
 	surf = Paint(ctx, Model{Theme: components.DefaultTheme(), Status: "main.go", Help: hints})

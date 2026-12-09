@@ -266,9 +266,8 @@ func paintHelp(s *components.Surface, w, y int, m Model, start int, compact bool
 			segment = append(segment, components.Span{Text: hint.Key, Style: withHelpBg(key, bg)})
 		} else {
 			segment = append(segment,
-				components.Span{Text: "<", Style: withHelpBg(label, bg)},
 				components.Span{Text: hint.Key, Style: withHelpBg(key, bg)},
-				components.Span{Text: "> " + hint.Action, Style: withHelpBg(label, bg)},
+				components.Span{Text: " " + hint.Action, Style: withHelpBg(label, bg)},
 			)
 		}
 		segment = append(segment, components.Span{Text: " " + helpArrow, Style: separator})
@@ -292,7 +291,7 @@ func helpWidth(hints []Hint, compact bool, method xui.WidthMethod) int {
 	for _, hint := range hints {
 		text := " " + hint.Key + " "
 		if !compact {
-			text = " <" + hint.Key + "> " + hint.Action + " "
+			text = " " + hint.Key + " " + hint.Action + " "
 		}
 		width += xui.StringWidth(text+helpArrow, method)
 	}

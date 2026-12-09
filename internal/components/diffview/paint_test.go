@@ -152,15 +152,15 @@ func TestPaintShortcutRibbonLeavesPromptAlone(t *testing.T) {
 	hints := []codeview.Hint{{Key: "j/k", Action: "MOVE"}, {Key: "q", Action: "QUIT"}}
 	surf := Paint(ctx, Model{Theme: components.DefaultTheme(), Status: "main.go:2:1", Shortcuts: hints})
 	text := components.SurfaceText(surf)
-	assert.Contains(t, text, "<j/k> MOVE")
-	assert.Contains(t, text, "<q> QUIT")
+	assert.Contains(t, text, "j/k MOVE")
+	assert.Contains(t, text, "q QUIT")
 
 	surf = Paint(ctx, Model{
 		Theme: components.DefaultTheme(), Shortcuts: hints, PromptKind: "/", Prompt: "needle",
 	})
 	text = components.SurfaceText(surf)
 	assert.Contains(t, text, "/ needle")
-	assert.NotContains(t, text, "<j/k> MOVE", "the search prompt owns the status row")
+	assert.NotContains(t, text, "j/k MOVE", "the search prompt owns the status row")
 }
 
 func TestPaintHelpDoesNotUseSelectionBg(t *testing.T) {

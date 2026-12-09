@@ -64,7 +64,7 @@ func TestDiagramPaneDrawsArtThenSource(t *testing.T) {
 	assert.Contains(t, text, "Agent")
 	assert.NotContains(t, text, "-->", "not the source")
 	assert.Contains(t, text, "flowchart · ", "status names the type and size")
-	assert.Contains(t, text, "<s> SOURCE")
+	assert.Contains(t, text, "s SOURCE")
 	assert.Nil(t, s.Cursor, "no caret over a drawing")
 	// No gutter: the first drawing row starts at column 0.
 	assert.True(t, strings.HasPrefix(strings.Split(text, "\n")[1], "┌"), "row 1 starts at column 0: %q",
