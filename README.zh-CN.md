@@ -237,7 +237,7 @@ agents:
 编辑器支持：
 
 - `@` —— 模糊文件选择器（输入 `@` 后开始输入路径）
-- `/` —— 斜杠命令选择器（`/sessions`、`/branch`、`/skill`、`/new`、`/fork`、`/compact`、`/diff`、`/code`）
+- `/` —— 斜杠命令选择器（`/sessions`、`/branch`、`/skill`、`/shot`、`/new`、`/fork`、`/compact`、`/diff`、`/code`）
 - `?` —— 快捷键帮助选择器（列出 `/`、`!`、`!!`、`@` 和按键绑定；`Esc` 关闭）
 - `!command` —— 在本地运行 shell 命令，并把输出流式写入对话记录
   （见 [命令](#命令)）
@@ -415,6 +415,25 @@ Instructions the agent should follow when this skill is relevant.
 
 在 TUI 中，可以从面板添加技能（技能 → 列表），然后在勾选所需技能后发送
 消息。
+
+## Shots（常用提示词）
+
+Shot 是通过 `/shot` 插入输入框的命名提示词。全局文件为
+`~/.phi/shots.yaml`，项目还可以提供 `<project>/.phi/shots.yaml`。项目条目
+优先显示，同名时整体覆盖全局条目。选择后，提示词追加到当前草稿，不会自动发送。
+
+```yaml
+shots:
+  - name: simplify
+    description: 寻找可以简化的 diff
+    prompt: |-
+      通读这个 diff，寻找任何简化机会。
+      避免不必要的抽象和低价值测试。
+      如果没有可以简化的地方，就直说。
+```
+
+`name` 和 `prompt` 必填，`description` 可选；同一文件中的名称不能重复。
+每次执行 `/shot` 都会重新读取这两个文件。
 
 ## Extensions（扩展）
 

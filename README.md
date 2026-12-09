@@ -255,7 +255,7 @@ syntax highlighting. Structural markers (`#`, `` ` ``, `*`) are stripped.
 The editor supports:
 
 - `@` — fuzzy file mention picker (type `@` and start typing a path)
-- `/` — slash command picker (`/sessions`, `/branch`, `/skill`, `/new`, `/fork`, `/compact`, `/diff`, `/code`)
+- `/` — slash command picker (`/sessions`, `/branch`, `/skill`, `/shot`, `/new`, `/fork`, `/compact`, `/diff`, `/code`)
 - `?` — shortcut help picker (lists `/`, `!`, `!!`, `@`, and key bindings; `Esc` closes)
 - `!command` — run a shell command locally and stream its output into the
   transcript (see [Commands](#commands))
@@ -460,6 +460,26 @@ access control: the model can still find the file with `ls` / `find`.
 
 In the TUI, type `/skill` and pick a row from the list, then submit the message
 with the selected skills applied.
+
+## Shots
+
+Shots are named prompt drafts for `/shot`. They live in `~/.phi/shots.yaml`
+and, optionally, `<project>/.phi/shots.yaml`. Project shots are listed first
+and replace global shots with the same name. Picking a shot appends its prompt
+to the current composer draft without submitting it.
+
+```yaml
+shots:
+  - name: simplify
+    description: Find ways to reduce the diff
+    prompt: |-
+      Read this diff and look for simplification opportunities.
+      Avoid unnecessary abstractions and low-value tests.
+      If there is nothing to simplify, say so.
+```
+
+`name` and `prompt` are required; `description` is optional. Shot names must
+be unique within each file. Both files are reloaded each time `/shot` runs.
 
 ## Extensions
 

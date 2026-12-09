@@ -37,6 +37,17 @@ func TestNewComposerPaneRequiresBusAndCommands(t *testing.T) {
 	})
 }
 
+func TestAppendInput(t *testing.T) {
+	c := NewComposerPane(components.DefaultTheme(), "m", "/tmp", testDeps())
+	c.AppendInput("Review the diff.")
+	assert.Equal(t, "Review the diff.", c.Chat.Value)
+	assert.Equal(t, len(c.Chat.Value), c.Chat.Cursor)
+
+	c.AppendInput("Keep the public API.")
+	assert.Equal(t, "Review the diff.\n\nKeep the public API.", c.Chat.Value)
+	assert.Equal(t, len(c.Chat.Value), c.Chat.Cursor)
+}
+
 func TestTryAttachClipboardImageBlockedWithoutModelSupport(t *testing.T) {
 	c := NewComposerPane(components.DefaultTheme(), "m", "/tmp", testDeps())
 	c.imageEnabled = func() bool { return false }
