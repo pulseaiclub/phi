@@ -27,8 +27,6 @@
 
 ![phi TUI](assets/image.png)
 
-![phi diff review](assets/diff.png)
-
 - [Sponsors](#sponsors)
 - [Docs](https://pulseaiclub.github.io/docs/getting-started/)
 - [Quick start](#quick-start)
@@ -41,6 +39,7 @@
 - [Sessions](#sessions)
 - [Headless mode](#headless-mode)
 - [Skills](#skills)
+- [Shots](#shots)
 - [Extensions](#extensions)
 - [MCP](#mcp)
 - [Tools](#tools)
@@ -255,7 +254,7 @@ syntax highlighting. Structural markers (`#`, `` ` ``, `*`) are stripped.
 The editor supports:
 
 - `@` — fuzzy file mention picker (type `@` and start typing a path)
-- `/` — slash command picker (`/sessions`, `/branch`, `/skill`, `/new`, `/fork`, `/compact`, `/diff`, `/code`)
+- `/` — slash command picker (`/sessions`, `/branch`, `/skill`, `/shot`, `/new`, `/fork`, `/compact`, `/diff`, `/code`)
 - `?` — shortcut help picker (lists `/`, `!`, `!!`, `@`, and key bindings; `Esc` closes)
 - `!command` — run a shell command locally and stream its output into the
   transcript (see [Commands](#commands))
@@ -352,6 +351,7 @@ cherry-pick, revert, or bisect.
 | `phi config`       | Edit the meta config in a terminal UI — see [Configuration](#configuration) |
 | `/sessions`        | List sessions for this directory (TUI)        |
 | `/branch`          | Switch the working branch — see [Branch switching](#branch-switching) |
+| `/shot`            | Insert a named prompt draft — see [Shots](#shots) |
 | `/new`             | Start a fresh empty session (TUI)             |
 | `/fork`            | Copy this session at its current point into a new one (TUI) |
 | `/compact`         | Compact this session's context now instead of waiting for the threshold (TUI) |
@@ -460,6 +460,36 @@ access control: the model can still find the file with `ls` / `find`.
 
 In the TUI, type `/skill` and pick a row from the list, then submit the message
 with the selected skills applied.
+
+## Shots
+
+Shots are named prompt drafts for `/shot`. They live in `~/.phi/shots.md`
+and, optionally, `<project>/.phi/shots.md`. Project shots are listed first
+and replace global shots with the same name. Picking a shot appends its prompt
+to the current composer draft without submitting it.
+
+```markdown
+# Shots
+
+## Simplify
+
+Read this diff and look for simplification opportunities.
+
+Avoid unnecessary abstractions and low-value tests.
+
+If there is nothing to simplify, say so.
+
+## Review
+
+Review this change for correctness and focused tests.
+```
+
+A level-two heading names a shot; its body, up to the next level-two heading,
+is the complete prompt. Lower-level headings and `##` lines inside fenced code
+blocks remain part of the prompt. Text before the first shot is documentation
+only. Names must be unique within each file, and every shot needs a non-empty
+body. The picker previews the prompt itself; there is no separate description.
+Both files are reloaded each time `/shot` runs.
 
 ## Extensions
 

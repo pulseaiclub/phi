@@ -27,8 +27,6 @@
 
 ![phi TUI](assets/image.png)
 
-![phi diff 审阅](assets/diff.png)
-
 你可以通过 [Skills（技能）](#skills技能)、[Extensions（扩展）](#extensions扩展)
 和 [MCP](#mcp) 扩展它——不必做成插件框架。
 
@@ -44,6 +42,7 @@
 - [会话](#会话)
 - [无头模式](#无头模式)
 - [Skills（技能）](#skills技能)
+- [Shots（常用提示词）](#shots常用提示词)
 - [Extensions（扩展）](#extensions扩展)
 - [MCP](#mcp)
 - [子代理](#子代理)
@@ -237,7 +236,7 @@ agents:
 编辑器支持：
 
 - `@` —— 模糊文件选择器（输入 `@` 后开始输入路径）
-- `/` —— 斜杠命令选择器（`/sessions`、`/branch`、`/skill`、`/new`、`/fork`、`/compact`、`/diff`、`/code`）
+- `/` —— 斜杠命令选择器（`/sessions`、`/branch`、`/skill`、`/shot`、`/new`、`/fork`、`/compact`、`/diff`、`/code`）
 - `?` —— 快捷键帮助选择器（列出 `/`、`!`、`!!`、`@` 和按键绑定；`Esc` 关闭）
 - `!command` —— 在本地运行 shell 命令，并把输出流式写入对话记录
   （见 [命令](#命令)）
@@ -320,6 +319,7 @@ merge、rebase、cherry-pick、revert、bisect 未完成时，禁止切换。
 | `phi config` | 在终端 UI 里编辑主配置 — 见 [配置](#配置) |
 | `/sessions` | 列出当前目录的会话（TUI 内） |
 | `/branch` | 切换工作分支 — 见 [切换分支](#切换分支) |
+| `/shot` | 插入命名提示词草稿 — 见 [Shots（常用提示词）](#shots常用提示词) |
 | `/new` | 开启一个全新的空会话（TUI 内） |
 | `/fork` | 在当前点复制本会话为新会话并切换过去（TUI 内） |
 | `/compact` | 立即压缩本会话的上下文，不必等到自动阈值（TUI 内） |
@@ -415,6 +415,33 @@ Instructions the agent should follow when this skill is relevant.
 
 在 TUI 中，可以从面板添加技能（技能 → 列表），然后在勾选所需技能后发送
 消息。
+
+## Shots（常用提示词）
+
+Shot 是通过 `/shot` 插入输入框的命名提示词。全局文件为
+`~/.phi/shots.md`，项目还可以提供 `<project>/.phi/shots.md`。项目条目
+优先显示，同名时整体覆盖全局条目。选择后，提示词追加到当前草稿，不会自动发送。
+
+```markdown
+# Shots
+
+## Simplify
+
+通读这个 diff，寻找任何简化机会。
+
+避免不必要的抽象和低价值测试。
+
+如果没有可以简化的地方，就直说。
+
+## Review
+
+检查这次改动的正确性和测试是否充分。
+```
+
+二级标题是 shot 名称，标题到下一个二级标题之间的正文是完整提示词。
+更低级标题和代码块内的 `##` 都属于提示词。第一个 shot 之前的文字仅用于
+文档说明。同一文件中的名称不能重复，每个 shot 都必须有非空正文。
+选择器直接预览提示词，不提供独立描述。每次执行 `/shot` 都会重新读取这两个文件。
 
 ## Extensions（扩展）
 

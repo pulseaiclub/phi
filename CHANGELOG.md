@@ -10,6 +10,12 @@ This project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.htm
 
 ### Added
 
+- `/shot` opens a searchable picker for named prompts from global and project
+  `shots.md` files, with level-two headings as names and Markdown bodies as
+  prompts. Project entries override same-named global entries.
+  Selecting a prompt replaces the `/shot` invocation in the current draft
+  without submitting it, so submitting sends the selected prompt instead of
+  re-opening the picker.
 - Pasting an image into the composer works over SSH: kitty's paste-events
   mode (OSC 5522) hands clipboard images to phi as paste events (xui
   v0.2.0), where the old platform clipboard readers (`xclip`, `wl-paste`,

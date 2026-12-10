@@ -19,6 +19,7 @@ type stubBuiltinComposer struct {
 	model      string
 	thinkLevel string
 	skills     []string
+	input      string
 	pal        []palette.PaletteCommand
 
 	listItems  []listpicker.Item
@@ -45,6 +46,8 @@ func (s *stubBuiltinComposer) SetModelLabel(name, thinkLevel string) {
 func (s *stubBuiltinComposer) AddPendingSkill(name string) {
 	s.skills = append(s.skills, name)
 }
+
+func (s *stubBuiltinComposer) AppendInput(text string) { s.input += text }
 
 func (s *stubBuiltinComposer) SetPaletteCommands(cmds []palette.PaletteCommand) {
 	s.pal = cmds
@@ -143,6 +146,8 @@ func TestNewBuiltinRegistry_RegistersDomains(t *testing.T) {
 		[]string{"m1"},
 		[]string{t.TempDir()},
 		"",
+		"",
+		"",
 		host,
 		nil,
 	)
@@ -171,6 +176,7 @@ func TestNewBuiltinRegistry_RegistersDomains(t *testing.T) {
 
 	assert.Equal(t, "/sessions", b.Registry.LookupInsert("sessions"))
 	assert.Equal(t, "/skill", b.Registry.LookupInsert("skill"))
+	assert.Equal(t, "/shot", b.Registry.LookupInsert("shot"))
 	assert.Equal(t, "/branch ", b.Registry.LookupInsert("branch"))
 
 	assert.True(t, b.Registry.DispatchSlash("/diff staged", ctx))
