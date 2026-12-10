@@ -41,6 +41,7 @@
 - [Oturumlar](#oturumlar)
 - [Başsız mod](#başsız-mod)
 - [Beceriler](#beceriler)
+- [Shot'lar](#shotlar)
 - [Uzantılar](#uzantılar)
 - [MCP](#mcp)
 - [Araçlar](#araçlar)
@@ -238,7 +239,7 @@ Asistan çıktısı Markdown (CommonMark/GFM) olarak işlenir: başlıklar, vurg
 Düzenleyici şunları destekler:
 
 - `@` — bulanık dosya bahsetme seçicisi (`@` yazın ve bir yol yazmaya başlayın)
-- `/` — eğik çizgi komutu seçicisi (`/sessions`, `/branch`, `/skill`, `/new`, `/fork`, `/compact`, `/diff`, `/code`)
+- `/` — eğik çizgi komutu seçicisi (`/sessions`, `/branch`, `/skill`, `/shot`, `/new`, `/fork`, `/compact`, `/diff`, `/code`)
 - `?` — kısayol yardım seçicisi (`/`, `!`, `!!`, `@` ve tuş atamalarını listeler; `Esc` kapatır)
 - `!command` — yerel olarak bir kabuk komutu çalıştırın ve çıktısını döküme aktarın (bkz. [Komutlar](#komutlar))
 - `Ctrl+K` — komut paleti: settings → model / theme / agents (rol başına modeller dahil) / thinking / debug, ayrıca uzantı yönetimi (`extensions`); bir beceri seçmek için `/skill` kullanın.
@@ -307,6 +308,7 @@ Commit edilmemiş değişiklikler asla kaybolmaz: git reddeder ve nedenini göst
 | `phi config`       | Meta yapılandırmayı terminal arayüzünde düzenle — bkz. [Yapılandırma](#yapılandırma) |
 | `/sessions`        | Bu dizin için oturumları listele (TUI)        |
 | `/branch`          | Çalışma dalını değiştir — bkz. [Dal değiştirme](#dal-değiştirme) |
+| `/shot`            | Adlandırılmış istem taslağı ekle — bkz. [Shot'lar](#shotlar) |
 | `/new`             | Yeni boş bir oturum başlat (TUI)              |
 | `/fork`            | Bu oturumu geçerli noktasından yeni bir oturuma kopyala (TUI) |
 | `/compact`         | Eşiği beklemek yerine bu oturumun bağlamını şimdi sıkıştır (TUI) |
@@ -381,6 +383,26 @@ Instructions the agent should follow when this skill is relevant.
 `disable-model-invocation: true` bir beceriyi sistem istemi kataloğunun dışında tutar — yalnızca açık istekte istediğiniz beceriler için iyidir. `/skill` listesinde kalır ve orada seçtiğinizde yine uygulanır. Yalnızca büyük/küçük harfe duyarsız `true` geçerlidir; başka herhangi bir değer `false` anlamına gelir. Bu bir erişim denetimi değil, katalog filtresidir: model dosyayı yine `ls` / `find` ile bulabilir.
 
 TUI'de `/skill` yazın ve listeden bir satır seçin, ardından seçili beceriler uygulanmış olarak mesajı gönderin.
+
+## Shot'lar
+
+Shot'lar, `/shot` ile eklenen adlandırılmış istem taslaklarıdır. Genel dosya
+`~/.phi/shots.yaml` konumundadır; projeler ayrıca `<project>/.phi/shots.yaml`
+kullanabilir. Proje shot'ları önce listelenir ve aynı adlı genel shot'ların yerini alır.
+Seçilen istem otomatik gönderilmeden geçerli taslağa eklenir.
+
+```yaml
+shots:
+  - name: simplify
+    description: Diff'i sadeleştirme yollarını bul
+    prompt: |-
+      Bu diff'i oku ve sadeleştirme fırsatlarını ara.
+      Gereksiz soyutlamalardan ve düşük değerli testlerden kaçın.
+      Sadeleştirilecek bir şey yoksa bunu belirt.
+```
+
+`name` ve `prompt` zorunlu, `description` isteğe bağlıdır. Adlar her dosyada benzersiz
+olmalıdır. `/shot` her çalıştırıldığında iki dosya da yeniden okunur.
 
 ## Uzantılar
 

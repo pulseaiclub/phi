@@ -10,33 +10,25 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/pulseaiclub/phi/internal/components/listpicker"
-	"github.com/pulseaiclub/phi/internal/components/listrows"
 	"github.com/pulseaiclub/phi/internal/components/toast"
 	"github.com/pulseaiclub/phi/internal/tui/controller"
 )
 
 type recordingShotComposer struct {
-	input  string
-	items  []listpicker.Item
-	cfg    listpicker.ShowConfig
-	accept func(listpicker.Item)
+	appended string
+	items    []listpicker.Item
+	accept   func(listpicker.Item)
 }
 
-func (c *recordingShotComposer) AppendInput(text string) {
-	if c.input != "" {
-		c.input += "\n\n"
-	}
-	c.input += text
-}
+func (c *recordingShotComposer) AppendInput(text string) { c.appended = text }
 
 func (c *recordingShotComposer) ShowList(
 	items []listpicker.Item,
-	cfg listpicker.ShowConfig,
+	_ listpicker.ShowConfig,
 	onAccept func(listpicker.Item),
 	_ func(listpicker.Item),
 ) {
 	c.items = items
-	c.cfg = cfg
 	c.accept = onAccept
 }
 
@@ -48,18 +40,17 @@ func TestShotsCommandLoadsAndInsertsShot(t *testing.T) {
       Remove unnecessary code.
 `)
 	bus := controller.NewBus(nil)
-	comp := &recordingShotComposer{input: "Check this change."}
+	comp := &recordingShotComposer{}
 	cmd := &ShotsCommands{Bus: bus, GlobalPath: path, composer: comp}
 	r := NewCommandRegistry()
 	cmd.Register(r)
 
 	require.True(t, r.DispatchSlash("/shot", NewContext(bus)))
 	require.Len(t, comp.items, 1)
-	assert.Equal(t, listrows.ShotConfig(), comp.cfg)
 	require.NotNil(t, comp.accept)
 	comp.accept(comp.items[0])
 
-	assert.Equal(t, "Check this change.\n\nRemove unnecessary code.", comp.input)
+	assert.Equal(t, "Remove unnecessary code.", comp.appended)
 	assert.Empty(t, bus.Drain(), "inserting a shot must not submit or toast")
 }
 

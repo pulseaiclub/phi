@@ -30,9 +30,6 @@ This project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.htm
 
 ### Fixed
 
-- `/shot` no longer leaves the `/shot` invocation in the draft after a picker
-  selection. The draft ended up as `/shot` plus the prompt, and submitting it
-  re-opened the picker instead of sending the prompt.
 - Tables in the Japanese README render without an empty first column. (#728)
 - Sub-agent jobs now publish a reliable terminal update on LLM API failure. The
   originating agent row shows the failure and its error even before `agent_wait`

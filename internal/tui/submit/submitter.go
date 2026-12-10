@@ -90,9 +90,10 @@ func (s *Submitter) Submit(text string) {
 				s.composer.ClearInput()
 				s.composer.ClearPendingImages()
 			} else {
-				// KeepDraft commands edit the draft in place; strip the
-				// invocation line so it never lands back in the composer.
-				s.composer.SetInput(commands.RemainingDraft(text))
+				// Strip the invocation line so the next submit sends the prompt
+				// instead of re-dispatching the command.
+				_, draft, _ := strings.Cut(text, "\n")
+				s.composer.SetInput(strings.TrimSpace(draft))
 			}
 			s.composer.SetBashBorderActive(false)
 			return

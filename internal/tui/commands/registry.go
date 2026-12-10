@@ -217,15 +217,6 @@ func (r *CommandRegistry) PreservesDraft(text string) bool {
 	return ok && cmd.Slash && cmd.KeepDraft
 }
 
-// RemainingDraft returns the draft text a KeepDraft dispatch leaves behind:
-// everything after the invocation line. The command token itself must not
-// survive into the composer, or the next submit re-dispatches it instead of
-// sending the prompt.
-func RemainingDraft(text string) string {
-	_, rest, _ := strings.Cut(text, "\n")
-	return strings.TrimSpace(rest)
-}
-
 // SlashCommands returns slash catalog entries (for tests / introspection).
 func (r *CommandRegistry) SlashCommands() []Command {
 	r.mu.RLock()
