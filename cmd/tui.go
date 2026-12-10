@@ -92,6 +92,8 @@ func runTUI() error {
 		cwd,
 		modelName,
 		proj.Config().SkillPaths,
+		proj.Global().ShotsFile(),
+		proj.ShotsFile(),
 		modelNames,
 	)
 	redraw.Bind(ui.RequestRedraw)

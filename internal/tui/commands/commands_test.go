@@ -309,6 +309,13 @@ func TestCommandRegistry_ExtCommandsDoNotReplaceBuiltins(t *testing.T) {
 	assert.Equal(t, "/new", r.LookupInsert("new"))
 }
 
+func TestRemainingDraft(t *testing.T) {
+	assert.Empty(t, RemainingDraft("/shot"))
+	assert.Equal(t, "existing draft", RemainingDraft("/shot\nexisting draft"))
+	assert.Equal(t, "existing draft", RemainingDraft("/shot\n\n  existing draft  "))
+	assert.Empty(t, RemainingDraft("not a slash line"))
+}
+
 func TestCommandRegistry_NeedsArgs(t *testing.T) {
 	r := NewCommandRegistry()
 	r.Register(Command{
