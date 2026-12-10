@@ -1074,7 +1074,8 @@ func (c *ComposerPane) acceptSlash(item mention.Item) {
 	c.slash.Hide()
 	c.Chat.SlashOpen = false
 	if !strings.HasSuffix(insert, " ") {
-		c.bus.Publish(controller.SubmitMsg{Text: strings.TrimSpace(insert)})
+		// KeepDraft commands need the text below the invocation as well.
+		c.bus.Publish(controller.SubmitMsg{Text: strings.TrimSpace(c.Chat.Value)})
 	}
 }
 
