@@ -351,6 +351,7 @@ cherry-pick, revert, or bisect.
 | `phi config`       | Edit the meta config in a terminal UI — see [Configuration](#configuration) |
 | `/sessions`        | List sessions for this directory (TUI)        |
 | `/branch`          | Switch the working branch — see [Branch switching](#branch-switching) |
+| `/shot`            | Insert a named prompt draft — see [Shots](#shots) |
 | `/new`             | Start a fresh empty session (TUI)             |
 | `/fork`            | Copy this session at its current point into a new one (TUI) |
 | `/compact`         | Compact this session's context now instead of waiting for the threshold (TUI) |

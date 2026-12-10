@@ -319,6 +319,7 @@ merge、rebase、cherry-pick、revert、bisect 未完成时，禁止切换。
 | `phi config` | 在终端 UI 里编辑主配置 — 见 [配置](#配置) |
 | `/sessions` | 列出当前目录的会话（TUI 内） |
 | `/branch` | 切换工作分支 — 见 [切换分支](#切换分支) |
+| `/shot` | 插入命名提示词草稿 — 见 [Shots（常用提示词）](#shots常用提示词) |
 | `/new` | 开启一个全新的空会话（TUI 内） |
 | `/fork` | 在当前点复制本会话为新会话并切换过去（TUI 内） |
 | `/compact` | 立即压缩本会话的上下文，不必等到自动阈值（TUI 内） |

@@ -237,7 +237,7 @@ Asistan çıktısı Markdown (CommonMark/GFM) olarak işlenir: başlıklar, vurg
 Düzenleyici şunları destekler:
 
 - `@` — bulanık dosya bahsetme seçicisi (`@` yazın ve bir yol yazmaya başlayın)
-- `/` — eğik çizgi komutu seçicisi (`/sessions`, `/branch`, `/skill`, `/new`, `/fork`, `/compact`, `/diff`, `/code`)
+- `/` — eğik çizgi komutu seçicisi (`/sessions`, `/branch`, `/skill`, `/shot`, `/new`, `/fork`, `/compact`, `/diff`, `/code`)
 - `?` — kısayol yardım seçicisi (`/`, `!`, `!!`, `@` ve tuş atamalarını listeler; `Esc` kapatır)
 - `!command` — yerel olarak bir kabuk komutu çalıştırın ve çıktısını döküme aktarın (bkz. [Komutlar](#komutlar))
 - `Ctrl+K` — komut paleti: settings → model / theme / agents (rol başına modeller dahil) / thinking / debug, ayrıca uzantı yönetimi (`extensions`); bir beceri seçmek için `/skill` kullanın.
@@ -306,6 +306,7 @@ Commit edilmemiş değişiklikler asla kaybolmaz: git reddeder ve nedenini göst
 | `phi config`       | Meta yapılandırmayı terminal arayüzünde düzenle — bkz. [Yapılandırma](#yapılandırma) |
 | `/sessions`        | Bu dizin için oturumları listele (TUI)        |
 | `/branch`          | Çalışma dalını değiştir — bkz. [Dal değiştirme](#dal-değiştirme) |
+| `/shot`            | Adlandırılmış istem taslağı ekle — bkz. [Shots (hazır istemler)](#shots-hazır-istemler) |
 | `/new`             | Yeni boş bir oturum başlat (TUI)              |
 | `/fork`            | Bu oturumu geçerli noktasından yeni bir oturuma kopyala (TUI) |
 | `/compact`         | Eşiği beklemek yerine bu oturumun bağlamını şimdi sıkıştır (TUI) |
