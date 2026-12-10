@@ -14,6 +14,7 @@ This project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.htm
 
 ### Changed
 
+- Docs: the README links point at https://usephiagent.com/ now that the docs site left GitHub Pages.
 ### Fixed
 
 ### Security

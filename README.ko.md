@@ -4,7 +4,7 @@
 <p align="center">터미널에서 쓰는 가볍고 빠른 AI 코딩 에이전트.</p>
 
 <p align="center">
-  <a href="https://pulseaiclub.github.io/"><img alt="문서" src="https://img.shields.io/badge/docs-58A6FF?style=flat&colorA=222222&colorB=58A6FF" /></a>
+  <a href="https://usephiagent.com/"><img alt="문서" src="https://img.shields.io/badge/docs-58A6FF?style=flat&colorA=222222&colorB=58A6FF" /></a>
   <a href="https://discord.gg/UnyHB3tvRk"><img alt="Discord" src="https://img.shields.io/badge/discord-community-5865F2?style=flat-square&logo=discord&logoColor=white" /></a>
   <a href="https://github.com/pulseaiclub/phi/blob/main/LICENSE"><img src="https://img.shields.io/github/license/pulseaiclub/phi?style=flat&colorA=222222&colorB=58A6FF" alt="License"></a>
   <a href="https://github.com/pulseaiclub/phi/actions"><img src="https://img.shields.io/github/actions/workflow/status/pulseaiclub/phi/ci.yml?style=flat&colorA=222222&colorB=3FB950" alt="CI"></a>
@@ -28,7 +28,7 @@
 ![phi TUI](assets/image.png)
 
 - [스폰서](#스폰서)
-- [문서](https://pulseaiclub.github.io/docs/getting-started/)
+- [문서](https://usephiagent.com/docs/getting-started/)
 - [빠른 시작](#빠른-시작)
 - [리소스 사용량](#리소스-사용량)
 - [설정](#설정)
