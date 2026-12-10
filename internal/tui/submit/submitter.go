@@ -86,14 +86,8 @@ func (s *Submitter) Submit(text string) {
 		}
 		if s.commandContext != nil && s.commands.DispatchSlash(text, s.commandContext) {
 			s.composer.HideCompleters()
-			if !s.commands.PreservesDraft(text) {
-				s.composer.ClearInput()
-				s.composer.ClearPendingImages()
-			} else {
-				// KeepDraft commands edit the draft in place; strip the
-				// invocation line so it never lands back in the composer.
-				s.composer.SetInput(commands.RemainingDraft(text))
-			}
+			s.composer.ClearInput()
+			s.composer.ClearPendingImages()
 			s.composer.SetBashBorderActive(false)
 			return
 		}

@@ -95,8 +95,6 @@ func NewEditor(
 	theme components.Theme,
 	cwd, modelLabel string,
 	skillPaths []string,
-	globalShotsPath string,
-	projectShotsPath string,
 	modelNames []string,
 ) *Editor {
 	e := &Editor{
@@ -172,8 +170,6 @@ func NewEditor(
 		e.cwd,
 		modelNames,
 		skillPaths,
-		globalShotsPath,
-		projectShotsPath,
 		themeName,
 		e,
 		e.submitter,

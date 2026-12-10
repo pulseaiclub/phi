@@ -37,17 +37,6 @@ func TestNewComposerPaneRequiresBusAndCommands(t *testing.T) {
 	})
 }
 
-func TestAppendInput(t *testing.T) {
-	c := NewComposerPane(components.DefaultTheme(), "m", "/tmp", testDeps())
-	c.AppendInput("Review the diff.")
-	assert.Equal(t, "Review the diff.", c.Chat.Value)
-	assert.Equal(t, len(c.Chat.Value), c.Chat.Cursor)
-
-	c.AppendInput("Keep the public API.")
-	assert.Equal(t, "Review the diff.\n\nKeep the public API.", c.Chat.Value)
-	assert.Equal(t, len(c.Chat.Value), c.Chat.Cursor)
-}
-
 func TestTryAttachClipboardImageBlockedWithoutModelSupport(t *testing.T) {
 	c := NewComposerPane(components.DefaultTheme(), "m", "/tmp", testDeps())
 	c.imageEnabled = func() bool { return false }
@@ -192,24 +181,6 @@ func TestSlashEnterStillSubmits(t *testing.T) {
 
 	assert.Equal(t, "/new", c.Chat.Value)
 	assert.Equal(t, "/new", submittedText(t, bus), "Enter keeps running a no-arg command")
-}
-
-func TestSlashEnterPreservesDraftBelowInvocation(t *testing.T) {
-	c, bus := wiredComposer(t)
-	c.commands.Register(commands.Command{Name: "shot", Slash: true, Insert: "/shot", KeepDraft: true})
-	openSlashPicker(t, c, "/sh\nCheck this change.", "sh")
-	c.Chat.Cursor = len("/sh")
-
-	ctx := &components.EventContext{}
-	c.Handle(ctx, xui.KeyEvent{Code: xui.KeyEnter, Press: true})
-
-	assert.Equal(t, "/shot\nCheck this change.", c.Chat.Value)
-	assert.Equal(
-		t,
-		"/shot\nCheck this change.",
-		submittedText(t, bus),
-		"Enter must submit the completed invocation and the draft",
-	)
 }
 
 func TestMentionTabCompletesIntoComposer(t *testing.T) {

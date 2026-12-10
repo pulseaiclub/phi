@@ -160,8 +160,6 @@ func TestThemePaletteStartsFromConfigAndSaves(t *testing.T) {
 		"",
 		nil,
 		nil,
-		"",
-		"",
 		themeName,
 		nil,
 		nil,
