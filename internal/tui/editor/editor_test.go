@@ -1310,11 +1310,10 @@ func TestPaletteStaysUsableOnShortTerminals(t *testing.T) {
 
 func TestShotPickerAcceptAppendsPromptWithoutSubmitting(t *testing.T) {
 	e := skillEditor(t)
-	path := filepath.Join(e.cwd, "shots.yaml")
-	require.NoError(t, os.WriteFile(path, []byte(`shots:
-  - name: simplify
-    prompt: |-
-      Remove unnecessary code.
+	path := filepath.Join(e.cwd, "shots.md")
+	require.NoError(t, os.WriteFile(path, []byte(`## simplify
+
+Remove unnecessary code.
 `), 0o600))
 	builtins := commands.NewBuiltinRegistry(
 		e.commands,
@@ -1327,7 +1326,7 @@ func TestShotPickerAcceptAppendsPromptWithoutSubmitting(t *testing.T) {
 		nil,
 		nil,
 		path,
-		filepath.Join(e.cwd, "project-shots.yaml"),
+		filepath.Join(e.cwd, "project-shots.md"),
 		"",
 		e,
 		nil,

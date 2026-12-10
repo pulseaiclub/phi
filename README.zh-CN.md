@@ -42,6 +42,7 @@
 - [会话](#会话)
 - [无头模式](#无头模式)
 - [Skills（技能）](#skills技能)
+- [Shots（常用提示词）](#shots常用提示词)
 - [Extensions（扩展）](#extensions扩展)
 - [MCP](#mcp)
 - [子代理](#子代理)
@@ -417,21 +418,29 @@ Instructions the agent should follow when this skill is relevant.
 ## Shots（常用提示词）
 
 Shot 是通过 `/shot` 插入输入框的命名提示词。全局文件为
-`~/.phi/shots.yaml`，项目还可以提供 `<project>/.phi/shots.yaml`。项目条目
+`~/.phi/shots.md`，项目还可以提供 `<project>/.phi/shots.md`。项目条目
 优先显示，同名时整体覆盖全局条目。选择后，提示词追加到当前草稿，不会自动发送。
 
-```yaml
-shots:
-  - name: simplify
-    description: 寻找可以简化的 diff
-    prompt: |-
-      通读这个 diff，寻找任何简化机会。
-      避免不必要的抽象和低价值测试。
-      如果没有可以简化的地方，就直说。
+```markdown
+# Shots
+
+## Simplify
+
+通读这个 diff，寻找任何简化机会。
+
+避免不必要的抽象和低价值测试。
+
+如果没有可以简化的地方，就直说。
+
+## Review
+
+检查这次改动的正确性和测试是否充分。
 ```
 
-`name` 和 `prompt` 必填，`description` 可选；同一文件中的名称不能重复。
-每次执行 `/shot` 都会重新读取这两个文件。
+二级标题是 shot 名称，标题到下一个二级标题之间的正文是完整提示词。
+更低级标题和代码块内的 `##` 都属于提示词。第一个 shot 之前的文字仅用于
+文档说明。同一文件中的名称不能重复，每个 shot 都必须有非空正文。
+选择器直接预览提示词，不提供独立描述。每次执行 `/shot` 都会重新读取这两个文件。
 
 ## Extensions（扩展）
 

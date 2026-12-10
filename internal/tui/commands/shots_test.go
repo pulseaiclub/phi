@@ -41,11 +41,9 @@ func (c *recordingShotComposer) ShowList(
 }
 
 func TestShotsCommandLoadsAndInsertsShot(t *testing.T) {
-	path := writeShotFixture(t, `shots:
-  - name: simplify
-    description: Simplify the diff
-    prompt: |-
-      Remove unnecessary code.
+	path := writeShotFixture(t, `## Simplify
+
+Remove unnecessary code.
 `)
 	bus := controller.NewBus(nil)
 	comp := &recordingShotComposer{input: "Check this change."}
@@ -64,13 +62,13 @@ func TestShotsCommandLoadsAndInsertsShot(t *testing.T) {
 }
 
 func TestShotsCommandReloadsFile(t *testing.T) {
-	path := writeShotFixture(t, "shots:\n  - {name: first, prompt: one}\n")
+	path := writeShotFixture(t, "## First\n\nOne.\n")
 	comp := &recordingShotComposer{}
 	cmd := &ShotsCommands{Bus: controller.NewBus(nil), GlobalPath: path, composer: comp}
 	cmd.Show()
 	require.Len(t, comp.items, 1)
 
-	require.NoError(t, os.WriteFile(path, []byte("shots:\n  - {name: second, prompt: two}\n"), 0o600))
+	require.NoError(t, os.WriteFile(path, []byte("## second\n\nTwo.\n"), 0o600))
 	cmd.Show()
 	require.Len(t, comp.items, 1)
 	assert.Equal(t, "second", comp.items[0].ID)
@@ -84,11 +82,11 @@ func TestShotsCommandEmptyAndInvalidFilesSkipPicker(t *testing.T) {
 		toastKind toast.ToastKind
 	}{
 		{name: "missing", message: "No shots found", toastKind: toast.ToastWarning},
-		{name: "invalid", content: "shots: [\n", message: "parse shots", toastKind: toast.ToastError},
+		{name: "invalid", content: "## Review\n", message: "parse shots", toastKind: toast.ToastError},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			path := filepath.Join(t.TempDir(), "shots.yaml")
+			path := filepath.Join(t.TempDir(), "shots.md")
 			if tt.content != "" {
 				require.NoError(t, os.WriteFile(path, []byte(tt.content), 0o600))
 			}
@@ -111,7 +109,7 @@ func TestShotsCommandEmptyAndInvalidFilesSkipPicker(t *testing.T) {
 
 func writeShotFixture(t *testing.T, content string) string {
 	t.Helper()
-	path := filepath.Join(t.TempDir(), "shots.yaml")
+	path := filepath.Join(t.TempDir(), "shots.md")
 	require.NoError(t, os.WriteFile(path, []byte(content), 0o600))
 	return path
 }

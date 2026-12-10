@@ -49,7 +49,7 @@ func binCandidates(path string) []string {
 func (g GlobalLayout) SkillsDir() string { return filepath.Join(g.root, "skills") }
 
 // ShotsFile returns the path to the user's saved prompts.
-func (g GlobalLayout) ShotsFile() string { return filepath.Join(g.root, "shots.yaml") }
+func (g GlobalLayout) ShotsFile() string { return filepath.Join(g.root, "shots.md") }
 
 // ExtensionsDir returns the directory for Go extension plugins (~/.phi/extensions).
 func (g GlobalLayout) ExtensionsDir() string { return filepath.Join(g.root, "extensions") }
@@ -83,9 +83,9 @@ func (p *Project) MCPConfigFile() string {
 	return filepath.Join(p.root, ".phi", "mcp.json")
 }
 
-// ShotsFile returns <root>/.phi/shots.yaml, the per-project saved prompts.
+// ShotsFile returns <root>/.phi/shots.md, the per-project saved prompts.
 func (p *Project) ShotsFile() string {
-	return filepath.Join(p.root, ".phi", "shots.yaml")
+	return filepath.Join(p.root, ".phi", "shots.md")
 }
 
 // Project is the resolved phi workspace: the current working directory plus

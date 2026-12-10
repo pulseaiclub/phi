@@ -23,15 +23,12 @@ func ShotConfig() listpicker.ShowConfig {
 func ShotItems(list []shots.Shot) []listpicker.Item {
 	out := make([]listpicker.Item, 0, len(list))
 	for _, shot := range list {
-		detail := shot.Description
-		if detail == "" {
-			detail = strings.Join(strings.Fields(shot.Prompt), " ")
-		}
+		detail := strings.Join(strings.Fields(shot.Prompt), " ")
 		out = append(out, listpicker.Item{
 			ID:       shot.Name,
 			Primary:  shot.Name,
 			Detail:   detail,
-			Keywords: shot.Name + " " + shot.Description + " " + shot.Prompt,
+			Keywords: shot.Name + " " + shot.Prompt,
 		})
 	}
 	return out

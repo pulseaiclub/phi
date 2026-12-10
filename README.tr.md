@@ -39,6 +39,7 @@
 - [Oturumlar](#oturumlar)
 - [Başsız mod](#başsız-mod)
 - [Beceriler](#beceriler)
+- [Shots (hazır istemler)](#shots-hazır-istemler)
 - [Uzantılar](#uzantılar)
 - [MCP](#mcp)
 - [Araçlar](#araçlar)
@@ -379,6 +380,36 @@ Instructions the agent should follow when this skill is relevant.
 `disable-model-invocation: true` bir beceriyi sistem istemi kataloğunun dışında tutar — yalnızca açık istekte istediğiniz beceriler için iyidir. `/skill` listesinde kalır ve orada seçtiğinizde yine uygulanır. Yalnızca büyük/küçük harfe duyarsız `true` geçerlidir; başka herhangi bir değer `false` anlamına gelir. Bu bir erişim denetimi değil, katalog filtresidir: model dosyayı yine `ls` / `find` ile bulabilir.
 
 TUI'de `/skill` yazın ve listeden bir satır seçin, ardından seçili beceriler uygulanmış olarak mesajı gönderin.
+
+## Shots (hazır istemler)
+
+Shot, `/shot` ile giriş alanına eklenen adlandırılmış bir istemdir. Genel dosya
+`~/.phi/shots.md` konumundadır; proje ayrıca `<project>/.phi/shots.md`
+sağlayabilir. Proje kayıtları önce listelenir ve aynı adlı genel kayıtların yerini
+alır. Seçilen istem geçerli taslağa eklenir, otomatik olarak gönderilmez.
+
+```markdown
+# Shots
+
+## Simplify
+
+Bu diff'i okuyun ve sadeleştirme fırsatlarını bulun.
+
+Gereksiz soyutlamalardan ve düşük değerli testlerden kaçının.
+
+Sadeleştirilecek bir şey yoksa bunu belirtin.
+
+## Review
+
+Bu değişikliğin doğruluğunu ve testlerin yeterliliğini inceleyin.
+```
+
+İkinci düzey başlık Shot adını belirler; bir sonraki ikinci düzey başlığa kadar
+olan gövde istemin tamamıdır. Daha alt düzey başlıklar ve çitli kod blokları
+içindeki `##` satırları istemin parçası olarak kalır. İlk Shot öncesindeki metin
+yalnızca belge açıklamasıdır. Adlar her dosyada benzersiz olmalı ve her Shot boş
+olmayan bir gövde içermelidir. Seçici istemin kendisini önizler; ayrı bir açıklama
+yoktur. `/shot` her çalıştığında iki dosya da yeniden okunur.
 
 ## Uzantılar
 
