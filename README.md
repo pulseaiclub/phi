@@ -463,23 +463,33 @@ with the selected skills applied.
 
 ## Shots
 
-Shots are named prompt drafts for `/shot`. They live in `~/.phi/shots.yaml`
-and, optionally, `<project>/.phi/shots.yaml`. Project shots are listed first
+Shots are named prompt drafts for `/shot`. They live in `~/.phi/shots.md`
+and, optionally, `<project>/.phi/shots.md`. Project shots are listed first
 and replace global shots with the same name. Picking a shot appends its prompt
 to the current composer draft without submitting it.
 
-```yaml
-shots:
-  - name: simplify
-    description: Find ways to reduce the diff
-    prompt: |-
-      Read this diff and look for simplification opportunities.
-      Avoid unnecessary abstractions and low-value tests.
-      If there is nothing to simplify, say so.
+```markdown
+# Shots
+
+## Simplify
+
+Read this diff and look for simplification opportunities.
+
+Avoid unnecessary abstractions and low-value tests.
+
+If there is nothing to simplify, say so.
+
+## Review
+
+Review this change for correctness and focused tests.
 ```
 
-`name` and `prompt` are required; `description` is optional. Shot names must
-be unique within each file. Both files are reloaded each time `/shot` runs.
+A level-two heading names a shot; its body, up to the next level-two heading,
+is the complete prompt. Lower-level headings and `##` lines inside fenced code
+blocks remain part of the prompt. Text before the first shot is documentation
+only. Names must be unique within each file, and every shot needs a non-empty
+body. The picker previews the prompt itself; there is no separate description.
+Both files are reloaded each time `/shot` runs.
 
 ## Extensions
 

@@ -39,7 +39,7 @@
 - [Oturumlar](#oturumlar)
 - [Başsız mod](#başsız-mod)
 - [Beceriler](#beceriler)
-- [Shot'lar](#shotlar)
+- [Shots (hazır istemler)](#shots-hazır-istemler)
 - [Uzantılar](#uzantılar)
 - [MCP](#mcp)
 - [Araçlar](#araçlar)
@@ -306,7 +306,7 @@ Commit edilmemiş değişiklikler asla kaybolmaz: git reddeder ve nedenini göst
 | `phi config`       | Meta yapılandırmayı terminal arayüzünde düzenle — bkz. [Yapılandırma](#yapılandırma) |
 | `/sessions`        | Bu dizin için oturumları listele (TUI)        |
 | `/branch`          | Çalışma dalını değiştir — bkz. [Dal değiştirme](#dal-değiştirme) |
-| `/shot`            | Adlandırılmış istem taslağı ekle — bkz. [Shot'lar](#shotlar) |
+| `/shot`            | Adlandırılmış istem taslağı ekle — bkz. [Shots (hazır istemler)](#shots-hazır-istemler) |
 | `/new`             | Yeni boş bir oturum başlat (TUI)              |
 | `/fork`            | Bu oturumu geçerli noktasından yeni bir oturuma kopyala (TUI) |
 | `/compact`         | Eşiği beklemek yerine bu oturumun bağlamını şimdi sıkıştır (TUI) |
@@ -382,25 +382,35 @@ Instructions the agent should follow when this skill is relevant.
 
 TUI'de `/skill` yazın ve listeden bir satır seçin, ardından seçili beceriler uygulanmış olarak mesajı gönderin.
 
-## Shot'lar
+## Shots (hazır istemler)
 
-Shot'lar, `/shot` ile eklenen adlandırılmış istem taslaklarıdır. Genel dosya
-`~/.phi/shots.yaml` konumundadır; projeler ayrıca `<project>/.phi/shots.yaml`
-kullanabilir. Proje shot'ları önce listelenir ve aynı adlı genel shot'ların yerini alır.
-Seçilen istem otomatik gönderilmeden geçerli taslağa eklenir.
+Shot, `/shot` ile giriş alanına eklenen adlandırılmış bir istemdir. Genel dosya
+`~/.phi/shots.md` konumundadır; proje ayrıca `<project>/.phi/shots.md`
+sağlayabilir. Proje kayıtları önce listelenir ve aynı adlı genel kayıtların yerini
+alır. Seçilen istem geçerli taslağa eklenir, otomatik olarak gönderilmez.
 
-```yaml
-shots:
-  - name: simplify
-    description: Diff'i sadeleştirme yollarını bul
-    prompt: |-
-      Bu diff'i oku ve sadeleştirme fırsatlarını ara.
-      Gereksiz soyutlamalardan ve düşük değerli testlerden kaçın.
-      Sadeleştirilecek bir şey yoksa bunu belirt.
+```markdown
+# Shots
+
+## Simplify
+
+Bu diff'i okuyun ve sadeleştirme fırsatlarını bulun.
+
+Gereksiz soyutlamalardan ve düşük değerli testlerden kaçının.
+
+Sadeleştirilecek bir şey yoksa bunu belirtin.
+
+## Review
+
+Bu değişikliğin doğruluğunu ve testlerin yeterliliğini inceleyin.
 ```
 
-`name` ve `prompt` zorunlu, `description` isteğe bağlıdır. Adlar her dosyada benzersiz
-olmalıdır. `/shot` her çalıştırıldığında iki dosya da yeniden okunur.
+İkinci düzey başlık Shot adını belirler; bir sonraki ikinci düzey başlığa kadar
+olan gövde istemin tamamıdır. Daha alt düzey başlıklar ve çitli kod blokları
+içindeki `##` satırları istemin parçası olarak kalır. İlk Shot öncesindeki metin
+yalnızca belge açıklamasıdır. Adlar her dosyada benzersiz olmalı ve her Shot boş
+olmayan bir gövde içermelidir. Seçici istemin kendisini önizler; ayrı bir açıklama
+yoktur. `/shot` her çalıştığında iki dosya da yeniden okunur.
 
 ## Uzantılar
 
