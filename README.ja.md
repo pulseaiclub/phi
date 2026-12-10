@@ -27,8 +27,6 @@
 
 ![phi TUI](assets/image.png)
 
-![phi 差分レビュー](assets/diff.png)
-
 - [スポンサー](#スポンサー)
 - [ドキュメント](https://pulseaiclub.github.io/docs/getting-started/)
 - [クイックスタート](#クイックスタート)

@@ -27,8 +27,6 @@
 
 ![phi TUI](assets/image.png)
 
-![phi diff 审阅](assets/diff.png)
-
 你可以通过 [Skills（技能）](#skills技能)、[Extensions（扩展）](#extensions扩展)
 和 [MCP](#mcp) 扩展它——不必做成插件框架。
 

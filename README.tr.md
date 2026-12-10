@@ -27,8 +27,6 @@
 
 ![phi TUI](assets/image.png)
 
-![phi diff inceleme](assets/diff.png)
-
 - [Sponsorlar](#sponsorlar)
 - [Belgeler](https://pulseaiclub.github.io/docs/getting-started/)
 - [Hızlı başlangıç](#hızlı-başlangıç)
