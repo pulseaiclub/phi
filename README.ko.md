@@ -27,8 +27,6 @@
 
 ![phi TUI](assets/image.png)
 
-![phi diff 리뷰](assets/diff.png)
-
 - [스폰서](#스폰서)
 - [문서](https://pulseaiclub.github.io/docs/getting-started/)
 - [빠른 시작](#빠른-시작)

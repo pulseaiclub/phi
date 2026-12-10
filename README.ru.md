@@ -27,8 +27,6 @@
 
 ![Терминальный интерфейс phi](assets/image.png)
 
-![Просмотр изменений в phi](assets/diff.png)
-
 - [Спонсоры](#спонсоры)
 - [Документация](https://pulseaiclub.github.io/docs/getting-started/)
 - [Быстрый старт](#быстрый-старт)
