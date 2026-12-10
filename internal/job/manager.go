@@ -81,7 +81,6 @@ type Manager struct {
 type liveJob struct {
 	meta            Meta
 	parentToolUseID string
-	parentContext   ParentContext
 	model           core.ModelConfig
 	cancel          context.CancelFunc
 	done            chan struct{}
@@ -258,7 +257,6 @@ func (m *Manager) Spawn(ctx context.Context, req SpawnRequest) (Info, error) {
 	lj := &liveJob{
 		meta:            meta,
 		parentToolUseID: req.ParentToolUseID,
-		parentContext:   req.ParentContext,
 		model:           model,
 		cancel:          cancel,
 		done:            make(chan struct{}),
@@ -283,9 +281,8 @@ func (m *Manager) run(ctx context.Context, lj *liveJob) {
 	m.persistEvent(meta, "running")
 
 	env := RunEnv{
-		Job:           meta,
-		ParentContext: lj.parentContext,
-		Model:         lj.model,
+		Job:   meta,
+		Model: lj.model,
 		Log: func(message string) {
 			m.persistEvent(meta, message)
 		},

@@ -24,6 +24,7 @@ import (
 	"github.com/pulseaiclub/phi/internal/tui/commands"
 	"github.com/pulseaiclub/phi/internal/tui/composer"
 	"github.com/pulseaiclub/phi/internal/tui/controller"
+	"github.com/pulseaiclub/phi/internal/tui/submit"
 	"github.com/pulseaiclub/phi/internal/util/filesearch"
 
 	ext "github.com/pulseaiclub/phi/ext/go"
@@ -189,7 +190,7 @@ func TestActivityChangeRestartsSpinnerPace(t *testing.T) {
 func diffEditor(t *testing.T, dir string) *Editor {
 	t.Helper()
 	return NewEditor(app.NewApp(nil), controller.NewBus(nil), &controller.EngineController{}, nil,
-		components.DefaultTheme(), dir, "", nil, nil)
+		components.DefaultTheme(), dir, "", nil, "", "", nil)
 }
 
 func diffKey(e *Editor, code xui.KeyCode, r rune) *components.EventContext {
@@ -322,6 +323,8 @@ func newTestEditor(t *testing.T) *Editor {
 		dir,
 		"",
 		nil,
+		"",
+		"",
 		nil,
 	)
 	require.NotNil(t, e)
@@ -581,6 +584,8 @@ func branchEditor(t *testing.T) *Editor {
 		nil,
 		nil,
 		"",
+		"",
+		"",
 		e,
 		nil,
 	)
@@ -723,6 +728,8 @@ func failedPromptEditor(t *testing.T) (*Editor, string) {
 		cwd,
 		"primary",
 		nil,
+		"",
+		"",
 		[]string{"primary", "secondary"},
 	)
 
@@ -880,6 +887,8 @@ func TestLoopStartedMsgClearsModelPicker(t *testing.T) {
 		t.TempDir(),
 		"primary",
 		nil,
+		"",
+		"",
 		[]string{"primary", "secondary"},
 	)
 	e.Update(controller.OverlayMsg{Kind: controller.OverlayErrorAsk, ErrorText: "provider unavailable"})
@@ -964,7 +973,7 @@ func forkEditor(t *testing.T) *Editor {
 	require.NoError(t, err)
 	t.Cleanup(ctrl.Close)
 
-	return NewEditor(app.NewApp(nil), bus, ctrl, nil, components.DefaultTheme(), dir, "primary", nil, nil)
+	return NewEditor(app.NewApp(nil), bus, ctrl, nil, components.DefaultTheme(), dir, "primary", nil, "", "", nil)
 }
 
 func TestQueuedExtensionPromptStaysWithRunnerAndSession(t *testing.T) {
@@ -1061,6 +1070,8 @@ func TestPaletteReopenReflectsThinkingSelectionAndModelSwitch(t *testing.T) {
 		cwd,
 		"primary",
 		nil,
+		"",
+		"",
 		[]string{"primary", "secondary"},
 	)
 
@@ -1195,7 +1206,7 @@ func TestModelPaletteSavesDefaultAndRestoresSession(t *testing.T) {
 	require.NoError(t, err)
 	t.Cleanup(ctrl.Close)
 	e := NewEditor(app.NewApp(nil), bus, ctrl, nil, components.DefaultTheme(), cwd,
-		"primary", nil, []string{"primary", "secondary"})
+		"primary", nil, "", "", []string{"primary", "secondary"})
 	key := func(code xui.KeyCode, r rune, mods xui.Modifiers) {
 		t.Helper()
 		e.composer.Handle(&components.EventContext{}, xui.KeyEvent{Press: true, Code: code, Rune: r, Mods: mods})
@@ -1297,6 +1308,56 @@ func TestPaletteStaysUsableOnShortTerminals(t *testing.T) {
 	assert.Contains(t, text, "esc close", "the hint is visible")
 }
 
+func TestShotPickerAcceptAppendsPromptWithoutSubmitting(t *testing.T) {
+	e := skillEditor(t)
+	path := filepath.Join(e.cwd, "shots.md")
+	require.NoError(t, os.WriteFile(path, []byte(`## simplify
+
+Remove unnecessary code.
+`), 0o600))
+	builtins := commands.NewBuiltinRegistry(
+		e.commands,
+		commands.NewContext(e.bus),
+		e.bus,
+		nil,
+		e.composer,
+		nil,
+		e.cwd,
+		nil,
+		nil,
+		path,
+		filepath.Join(e.cwd, "project-shots.md"),
+		"",
+		e,
+		nil,
+	)
+	e.commands = builtins.Registry
+	e.submitter = submit.NewSubmitter(nil, e.commands, nil, nil, e.composer, e.bus,
+		commands.NewContext(e.bus), nil, submit.NewBusy(nil, nil))
+
+	// Bare invocation: the /shot line is stripped on dispatch, so the accepted
+	// prompt becomes the whole draft instead of "/shot\n\n<prompt>".
+	e.composer.SetInput("/shot")
+	e.Update(controller.SubmitMsg{Text: "/shot"})
+	assert.Empty(t, e.composer.Chat.Value)
+	assert.Contains(t, skillOverlay(t, e), "simplify")
+	e.composer.Handle(&components.EventContext{}, xui.KeyEvent{Press: true, Code: xui.KeyEnter})
+
+	assert.Equal(t, "Remove unnecessary code.", e.composer.Chat.Value)
+	assert.Empty(t, e.bus.Drain(), "selecting a shot must not publish a submission")
+
+	// A draft below the invocation line survives the dispatch; the /shot
+	// token itself does not.
+	e.composer.SetInput("/shot\nCheck this change.")
+	e.Update(controller.SubmitMsg{Text: "/shot\nCheck this change."})
+	assert.Equal(t, "Check this change.", e.composer.Chat.Value)
+	assert.Contains(t, skillOverlay(t, e), "simplify")
+	e.composer.Handle(&components.EventContext{}, xui.KeyEvent{Press: true, Code: xui.KeyEnter})
+
+	assert.Equal(t, "Check this change.\n\nRemove unnecessary code.", e.composer.Chat.Value)
+	assert.Empty(t, e.bus.Drain(), "selecting a shot must not publish a submission")
+}
+
 // TestSkillSlashOpensPicker walks the wiring the way the shell uses it:
 // registry → SkillsCommands → skills.LoadAll → listrows → composer overlay.
 // /skill is a slash command, not a Ctrl+K palette entry.
@@ -1361,6 +1422,8 @@ Do the work.
 		dir,
 		nil,
 		[]string{filepath.Join(dir, "skills")},
+		"",
+		"",
 		"",
 		e,
 		nil,
