@@ -21,3 +21,10 @@ func TestShotItems(t *testing.T) {
 	assert.Contains(t, items[0].Keywords, "Review correctness.")
 	assert.Equal(t, "Read the diff. Remove unnecessary code.", items[1].Detail)
 }
+
+func TestShotConfig(t *testing.T) {
+	cfg := ShotConfig()
+	assert.Equal(t, "Shots", cfg.Title)
+	assert.Contains(t, cfg.Hint, "insert")
+	assert.NotEmpty(t, cfg.EmptyFilter)
+}

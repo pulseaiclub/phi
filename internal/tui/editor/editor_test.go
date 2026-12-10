@@ -24,6 +24,7 @@ import (
 	"github.com/pulseaiclub/phi/internal/tui/commands"
 	"github.com/pulseaiclub/phi/internal/tui/composer"
 	"github.com/pulseaiclub/phi/internal/tui/controller"
+	"github.com/pulseaiclub/phi/internal/tui/submit"
 	"github.com/pulseaiclub/phi/internal/util/filesearch"
 
 	ext "github.com/pulseaiclub/phi/ext/go"
@@ -1305,6 +1306,57 @@ func TestPaletteStaysUsableOnShortTerminals(t *testing.T) {
 	text := components.SurfaceText(panel)
 	assert.Contains(t, text, chrome.FilterPrompt, "the filter line is visible")
 	assert.Contains(t, text, "esc close", "the hint is visible")
+}
+
+func TestShotPickerAcceptAppendsPromptWithoutSubmitting(t *testing.T) {
+	e := skillEditor(t)
+	path := filepath.Join(e.cwd, "shots.yaml")
+	require.NoError(t, os.WriteFile(path, []byte(`shots:
+  - name: simplify
+    prompt: |-
+      Remove unnecessary code.
+`), 0o600))
+	builtins := commands.NewBuiltinRegistry(
+		e.commands,
+		commands.NewContext(e.bus),
+		e.bus,
+		nil,
+		e.composer,
+		nil,
+		e.cwd,
+		nil,
+		nil,
+		path,
+		filepath.Join(e.cwd, "project-shots.yaml"),
+		"",
+		e,
+		nil,
+	)
+	e.commands = builtins.Registry
+	e.submitter = submit.NewSubmitter(nil, e.commands, nil, nil, e.composer, e.bus,
+		commands.NewContext(e.bus), nil, submit.NewBusy(nil, nil))
+
+	// Bare invocation: the /shot line is stripped on dispatch, so the accepted
+	// prompt becomes the whole draft instead of "/shot\n\n<prompt>".
+	e.composer.SetInput("/shot")
+	e.Update(controller.SubmitMsg{Text: "/shot"})
+	assert.Empty(t, e.composer.Chat.Value)
+	assert.Contains(t, skillOverlay(t, e), "simplify")
+	e.composer.Handle(&components.EventContext{}, xui.KeyEvent{Press: true, Code: xui.KeyEnter})
+
+	assert.Equal(t, "Remove unnecessary code.", e.composer.Chat.Value)
+	assert.Empty(t, e.bus.Drain(), "selecting a shot must not publish a submission")
+
+	// A draft below the invocation line survives the dispatch; the /shot
+	// token itself does not.
+	e.composer.SetInput("/shot\nCheck this change.")
+	e.Update(controller.SubmitMsg{Text: "/shot\nCheck this change."})
+	assert.Equal(t, "Check this change.", e.composer.Chat.Value)
+	assert.Contains(t, skillOverlay(t, e), "simplify")
+	e.composer.Handle(&components.EventContext{}, xui.KeyEvent{Press: true, Code: xui.KeyEnter})
+
+	assert.Equal(t, "Check this change.\n\nRemove unnecessary code.", e.composer.Chat.Value)
+	assert.Empty(t, e.bus.Drain(), "selecting a shot must not publish a submission")
 }
 
 // TestSkillSlashOpensPicker walks the wiring the way the shell uses it:
