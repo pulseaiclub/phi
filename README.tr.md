@@ -4,7 +4,7 @@
 <p align="center">Terminaliniz için hafif ve yüksek performanslı bir AI kodlama ajanı.</p>
 
 <p align="center">
-  <a href="https://pulseaiclub.github.io/"><img alt="Belgeler" src="https://img.shields.io/badge/docs-58A6FF?style=flat&colorA=222222&colorB=58A6FF" /></a>
+  <a href="https://usephiagent.com/"><img alt="Belgeler" src="https://img.shields.io/badge/docs-58A6FF?style=flat&colorA=222222&colorB=58A6FF" /></a>
   <a href="https://discord.gg/UnyHB3tvRk"><img alt="Discord" src="https://img.shields.io/badge/discord-community-5865F2?style=flat-square&logo=discord&logoColor=white" /></a>
   <a href="https://github.com/pulseaiclub/phi/blob/main/LICENSE"><img src="https://img.shields.io/github/license/pulseaiclub/phi?style=flat&colorA=222222&colorB=58A6FF" alt="License"></a>
   <a href="https://github.com/pulseaiclub/phi/actions"><img src="https://img.shields.io/github/actions/workflow/status/pulseaiclub/phi/ci.yml?style=flat&colorA=222222&colorB=3FB950" alt="CI"></a>
@@ -28,7 +28,7 @@
 ![phi TUI](assets/image.png)
 
 - [Sponsorlar](#sponsorlar)
-- [Belgeler](https://pulseaiclub.github.io/docs/getting-started/)
+- [Belgeler](https://usephiagent.com/docs/getting-started/)
 - [Hızlı başlangıç](#hızlı-başlangıç)
 - [Kaynak kullanımı](#kaynak-kullanımı)
 - [Yapılandırma](#yapılandırma)
