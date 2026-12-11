@@ -4,7 +4,7 @@
 <p align="center">軽量で高性能な、ターミナル向けAIコーディングエージェント。</p>
 
 <p align="center">
-  <a href="https://pulseaiclub.github.io/"><img alt="ドキュメント" src="https://img.shields.io/badge/docs-58A6FF?style=flat&colorA=222222&colorB=58A6FF" /></a>
+  <a href="https://usephiagent.com/"><img alt="ドキュメント" src="https://img.shields.io/badge/docs-58A6FF?style=flat&colorA=222222&colorB=58A6FF" /></a>
   <a href="https://discord.gg/UnyHB3tvRk"><img alt="Discord" src="https://img.shields.io/badge/discord-community-5865F2?style=flat-square&logo=discord&logoColor=white" /></a>
   <a href="https://github.com/pulseaiclub/phi/blob/main/LICENSE"><img src="https://img.shields.io/github/license/pulseaiclub/phi?style=flat&colorA=222222&colorB=58A6FF" alt="ライセンス"></a>
   <a href="https://github.com/pulseaiclub/phi/actions"><img src="https://img.shields.io/github/actions/workflow/status/pulseaiclub/phi/ci.yml?style=flat&colorA=222222&colorB=3FB950" alt="CI"></a>
@@ -28,7 +28,7 @@
 ![phi TUI](assets/image.png)
 
 - [スポンサー](#スポンサー)
-- [ドキュメント](https://pulseaiclub.github.io/docs/getting-started/)
+- [ドキュメント](https://usephiagent.com/docs/getting-started/)
 - [クイックスタート](#クイックスタート)
 - [リソース使用量](#リソース使用量)
 - [設定](#設定)

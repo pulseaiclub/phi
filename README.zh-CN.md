@@ -4,7 +4,7 @@
 <p align="center">轻量、高性能的终端 AI 编程助手。</p>
 
 <p align="center">
-  <a href="https://pulseaiclub.github.io/"><img alt="文档" src="https://img.shields.io/badge/docs-58A6FF?style=flat&colorA=222222&colorB=58A6FF" /></a>
+  <a href="https://usephiagent.com/"><img alt="文档" src="https://img.shields.io/badge/docs-58A6FF?style=flat&colorA=222222&colorB=58A6FF" /></a>
   <a href="https://discord.gg/UnyHB3tvRk"><img alt="Discord" src="https://img.shields.io/badge/discord-community-5865F2?style=flat-square&logo=discord&logoColor=white" /></a>
   <a href="https://github.com/pulseaiclub/phi/blob/main/LICENSE"><img src="https://img.shields.io/github/license/pulseaiclub/phi?style=flat&colorA=222222&colorB=58A6FF" alt="License"></a>
   <a href="https://github.com/pulseaiclub/phi/actions"><img src="https://img.shields.io/github/actions/workflow/status/pulseaiclub/phi/ci.yml?style=flat&colorA=222222&colorB=3FB950" alt="CI"></a>
@@ -31,7 +31,7 @@
 和 [MCP](#mcp) 扩展它——不必做成插件框架。
 
 - [赞助商](#赞助商)
-- [文档](https://pulseaiclub.github.io/docs/getting-started/)
+- [文档](https://usephiagent.com/docs/getting-started/)
 - [快速开始](#快速开始)
 - [资源占用](#资源占用)
 - [配置](#配置)
