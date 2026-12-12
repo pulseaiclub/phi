@@ -13,6 +13,17 @@ This project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.htm
 - The `/code` viewer moves by Vim word: `w`/`W` forward and `b`/`B` back,
   punctuation runs are words of their own, empty lines stop the motion, and
   the uppercase forms treat every run of non-blank characters as one word.
+- The `/code` search washes every hit of the live query in the file body, the
+  caret lands on the hit itself instead of the line's indentation, and a query
+  containing an uppercase letter switches to exact-case matching (smartcase).
+  `n`/`N` now walk hits rather than lines, so two matches on one line are two
+  steps apart and the `2/5` counter counts hits. Typing on only retests the
+  lines already matched, so large files stay responsive per keystroke.
+- The `/diff` review pane now runs the same search engine: hits wash inside the
+  rows (code, headers, and file paths), smartcase applies, `n`/`N` step
+  hit-wise with a `2/5` counter beside the location, and the jumping anchors on
+  the row where `/` was pressed instead of always restarting at the top. The
+  engine lives in `internal/util/codesearch`, shared by both panes.
 
 ### Removed
 

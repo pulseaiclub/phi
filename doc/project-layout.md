@@ -74,6 +74,7 @@
 | `internal/util/`         | Shared helpers (diff, retry, SSE, file search, …) |
 | `internal/util/archive/` | Release archive extraction with path validation |
 | `internal/util/clipboard/` | Reads image data from the system clipboard |
+| `internal/util/codesearch/` | Literal query engine shared by the `/code` and `/diff` panes: smartcase folding, hit-wise `n`/`N`, incremental match set |
 | `internal/util/diffreview/` | Unified-diff parse/render, in-memory review notes, git load |
 | `internal/util/filesearch/` | Finds workspace files via the `fd` binary |
 | `internal/util/githubrelease/` | Shared helpers for GitHub Releases API and asset downloads |
