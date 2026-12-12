@@ -174,7 +174,11 @@ func runeClass(r rune, big bool) int {
 		return classBlank
 	}
 	if big {
-		// "W" and "B" only care about blank boundaries.
+		// "W" and "B" only care about blank boundaries: every non-blank class
+		// folds into one, but the Unicode blanks that part words still do.
+		if unicodeClass(r) == classBlank {
+			return classBlank
+		}
 		return classPunct
 	}
 	if r < 0x100 {
