@@ -28,6 +28,32 @@ func TestUpdateMatchesWithColumns(t *testing.T) {
 	assert.False(t, e.Folded())
 }
 
+// A query that rewrites rather than extends the answered one can change the
+// case policy: "A" and "a" share a lowering, so a lowered-prefix check alone
+// would let "a" reuse the exact-case set — and read a lowercase copy the
+// exact query never built.
+func TestUpdateRescansWhenTheQueryRewritesItsCasePolicy(t *testing.T) {
+	e := New([]string{"A", "a"})
+	e.Update("A")
+	require.Len(t, e.Hits(), 1, "exact: only the capital line")
+
+	e.Update("a")
+	require.Len(t, e.Hits(), 2, "folded: both lines, rescanned on a fresh copy")
+	assert.Equal(t, []Hit{{Line: 0, Col: 0}, {Line: 1, Col: 0}}, e.Hits())
+
+	e.Update("A")
+	assert.Equal(t, []Hit{{Line: 0, Col: 0}}, e.Hits(), "back to exact: the lowercase line drops")
+
+	// An exact query then a folded growth must rescan the document too:
+	// filtering would only revisit lines the exact query had matched, and
+	// never see the lines only folding reaches.
+	grown := New([]string{"A", "ab"})
+	grown.Update("A")
+	require.Len(t, grown.Hits(), 1)
+	grown.Update("ab")
+	assert.Equal(t, []Hit{{Line: 1, Col: 0}}, grown.Hits(), "folded ab matches the second line only")
+}
+
 func TestUpdateGrowthRetestsOnlyMatchedLines(t *testing.T) {
 	doc := []string{"alpha", "alpha beta", "alphabet", "beta"}
 	e := New(doc)

@@ -26,7 +26,7 @@ type Engine struct {
 	loweredQ string
 	fold     bool   // smartcase verdict: lowercase queries fold, uppercase unfolds
 	matches  []Hit  // line-ordered hits of query
-	prev     string // the query matches answered before this Update
+	prev     string // the typed query matches answered before this Update
 }
 
 // New builds an engine over document lines. A nil or empty document simply
@@ -37,10 +37,12 @@ func New(lines []string) *Engine {
 
 // Update recomputes the match set for query. Appending to the query the
 // current set already answers can only shrink it — every new hit contains the
-// old query — so only the lines already matched are retested; anything else
-// (backspace, a new prompt) rescans the document. Folding follows smartcase:
-// an uppercase rune demands exact case, and an exact-case query never pays
-// for the lowercase copy.
+// old query as typed — so only the lines already matched are retested. The
+// check is on the typed query, not its lowering: "A" and "a" share one, and
+// reusing across that rewrite would flip the case policy on a stale set.
+// Anything else (backspace, a new prompt, a rewritten query) rescans the
+// document. Folding follows smartcase: an uppercase rune demands exact case,
+// and an exact-case query never pays for the lowercase copy.
 func (e *Engine) Update(query string) {
 	lq := strings.ToLower(query)
 	e.fold = lq == query
@@ -49,7 +51,7 @@ func (e *Engine) Update(query string) {
 		e.query, e.loweredQ, e.prev, e.matches, e.fold = "", "", "", nil, false
 		return
 	}
-	if e.prev != "" && strings.HasPrefix(lq, e.prev) && len(e.matches) > 0 {
+	if e.prev != "" && len(query) > len(e.prev) && strings.HasPrefix(query, e.prev) && len(e.matches) > 0 {
 		kept := e.matches[:0]
 		last := -1
 		for _, m := range e.matches {
@@ -76,7 +78,7 @@ func (e *Engine) Update(query string) {
 			}
 		}
 	}
-	e.query, e.loweredQ, e.prev = query, lq, lq
+	e.query, e.loweredQ, e.prev = query, lq, query
 }
 
 // ensureLowered builds the lowercase copy folded scans run against. One pass
