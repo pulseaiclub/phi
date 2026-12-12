@@ -7,6 +7,7 @@ import (
 
 	"github.com/pulseaiclub/phi/internal/components"
 	"github.com/pulseaiclub/phi/internal/components/chrome"
+	"github.com/pulseaiclub/phi/internal/util/codesearch"
 )
 
 // Model is everything the painter needs for one frame of the file viewer.
@@ -24,6 +25,8 @@ type Model struct {
 	CursorLine int                       // 0-based line index of the cursor; -1 hides it
 	NoGutter   bool                      // no line numbers: text starts at column 0
 	CursorCol  int                       // 0-based display column
+	Match      string                    // literal query to wash in the body; "" = none
+	MatchFold  bool                      // wash q case-insensitively (smartcase folded the query)
 	Scroll     int                       // first visible line index
 	XScroll    int                       // horizontal column offset
 	ViewH      int                       // body height in rows (0 = derive from ctx.Max.Height-2)
@@ -139,10 +142,51 @@ func paintLine(
 			}
 		}
 	}
+	if m.Match != "" {
+		// After the cursor-line wash so hits stay visible on the caret row.
+		spans = ApplyMatches(spans, codesearch.Ranges(m.Lines[line], m.Match, m.MatchFold), st.Search)
+	}
 	if m.XScroll > 0 {
 		spans = skipCols(spans, m.XScroll, method)
 	}
 	components.PaintSpans(s, gutterW, y, clipSpans(spans, codeW, method), method)
+}
+
+// ApplyMatches splits spans at match byte ranges and washes the pieces inside
+// them. Ranges must be byte offsets into the spans' concatenated text —
+// codesearch.Ranges over the same text the spans paint. Ranges that no span
+// covers simply stay unpainted. Shared by the code and diff painters.
+func ApplyMatches(spans []components.Span, ranges [][2]int, st xui.Style) []components.Span {
+	if len(ranges) == 0 {
+		return spans
+	}
+	out := make([]components.Span, 0, len(spans)+len(ranges))
+	off := 0 // bytes consumed by the spans handed to the loop so far
+	ri := 0
+	for _, sp := range spans {
+		start, end := off, off+len(sp.Text)
+		off = end
+		for ri < len(ranges) && ranges[ri][1] <= start {
+			ri++
+		}
+		cur := start
+		for ri < len(ranges) && ranges[ri][0] < end {
+			s, e := max(ranges[ri][0], cur), min(ranges[ri][1], end)
+			if s > cur {
+				out = append(out, components.Span{Text: sp.Text[cur-start : s-start], Style: sp.Style})
+			}
+			out = append(out, components.Span{Text: sp.Text[s-start : e-start], Style: st})
+			cur = e
+			if ranges[ri][1] > end {
+				break // the range runs into the next span
+			}
+			ri++
+		}
+		if cur < end {
+			out = append(out, components.Span{Text: sp.Text[cur-start:], Style: sp.Style})
+		}
+	}
+	return out
 }
 
 // paintGutter writes the right-aligned 1-based line number and the rule that

@@ -11,6 +11,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/pulseaiclub/phi/internal/components"
+	"github.com/pulseaiclub/phi/internal/util/codesearch"
 	"github.com/pulseaiclub/phi/internal/util/diffreview"
 	"github.com/pulseaiclub/phi/internal/util/gitx"
 )
@@ -57,7 +58,7 @@ func TestPaneOpenCommentSearchAndSend(t *testing.T) {
 	}
 	p.Handle(ctx, xui.KeyEvent{Press: true, Code: xui.KeyEnter})
 	assert.False(t, p.searchMode)
-	assert.NotEmpty(t, p.searchMatches)
+	assert.NotEmpty(t, p.search.Hits())
 
 	key('s')
 	assert.True(t, p.sideBySide)
@@ -110,6 +111,70 @@ func TestPanePasteReviewNote(t *testing.T) {
 	assert.False(t, p.commentEdit)
 	require.Len(t, p.drafts, 1)
 	assert.Equal(t, "[中文\n第二行!]", p.drafts[0].Body)
+}
+
+// The review pane's search shares the code pane's engine: smartcase verdicts,
+// hit-wise stepping, and a counter that follows the landed hit.
+func TestPaneSearchSmartcaseAndHits(t *testing.T) {
+	diff := "diff --git a/x.go b/x.go\n--- a/x.go\n+++ b/x.go\n@@ -1,1 +1,1 @@\n-alpha Beta\n+alpha BETA\n"
+	p := NewDiff(components.DefaultTheme(), t.TempDir(), nil, nil, nil)
+	p.OpenText(diff, nil)
+	ctx := &components.EventContext{}
+	key := func(r rune) {
+		p.Handle(ctx, xui.KeyEvent{Press: true, Code: xui.KeyRune, Rune: r})
+	}
+
+	key('/')
+	for _, r := range "Beta" {
+		key(r)
+	}
+	assert.False(t, p.search.Folded(), "an uppercase rune demands exact case")
+	require.Len(t, p.search.Hits(), 1, "BETA is not a Beta")
+	hit := p.search.Hits()[0]
+	assert.Equal(t, 6, hit.Col)
+	assert.Equal(t, "alpha Beta", p.rows[hit.Line].Code)
+
+	p.Handle(ctx, xui.KeyEvent{Press: true, Code: xui.KeyEscape})
+	key('/')
+	for _, r := range "beta" {
+		key(r)
+	}
+	assert.True(t, p.search.Folded())
+	require.Len(t, p.search.Hits(), 2, "folded: Beta and BETA both hit")
+	assert.Equal(t, "alpha Beta", p.rows[p.search.Hits()[0].Line].Code)
+	assert.Equal(t, "alpha BETA", p.rows[p.search.Hits()[1].Line].Code)
+}
+
+// Two hits on one row are two steps of n, and the counter says which.
+func TestPaneSearchStepsHitsWithinARow(t *testing.T) {
+	diff := "diff --git a/x.go b/x.go\n@@ -1,1 +1,1 @@\n+one two one\n"
+	p := NewDiff(components.DefaultTheme(), t.TempDir(), nil, nil, nil)
+	p.OpenText(diff, nil)
+	ctx := &components.EventContext{}
+	key := func(r rune) {
+		p.Handle(ctx, xui.KeyEvent{Press: true, Code: xui.KeyRune, Rune: r})
+	}
+
+	key('/')
+	for _, r := range "one" {
+		key(r)
+	}
+	hits := p.search.Hits()
+	require.Len(t, hits, 2)
+	row := hits[0].Line
+	assert.Equal(t, 0, hits[0].Col)
+	assert.Equal(t, codesearch.Hit{Line: row, Col: 8}, hits[1], "both hits sit on the one row")
+	require.Equal(t, row, p.cursor, "the first hit lands the cursor")
+
+	p.Handle(ctx, xui.KeyEvent{Press: true, Code: xui.KeyEnter})
+	key('n')
+	assert.Equal(t, row, p.cursor, "the second hit sits on the same row")
+	assert.Contains(t, components.SurfaceText(p.Draw(components.DrawContext{
+		Max: components.Size{Width: 80, Height: 24}, Method: xui.WidthUnicode,
+	})), "2/2")
+
+	key('n')
+	assert.Equal(t, row, p.cursor, "n wraps back to the first hit of the set")
 }
 
 func TestPaneDropsNotesWhenDiffChanges(t *testing.T) {

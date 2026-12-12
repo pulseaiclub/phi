@@ -160,6 +160,74 @@ func TestPaintCursorLineCarriesWash(t *testing.T) {
 	assert.NotEqual(t, th.SelectionBg.Bg, surf.Buffer[1*surf.Size.Width].Style.Bg, "other rows plain")
 }
 
+func TestApplyMatchesSplitsSpansAtRangeBounds(t *testing.T) {
+	code := xui.Style{Fg: xui.IndexedColor(2)}
+	spans := []components.Span{
+		{Text: "one ", Style: code},
+		{Text: "needle tail", Style: code},
+	}
+	wash := xui.Style{Fg: xui.IndexedColor(9), Bg: xui.IndexedColor(11)}
+
+	// A range inside one span cuts it in three.
+	got := ApplyMatches(spans, [][2]int{{4, 10}}, wash)
+	require.Len(t, got, 3)
+	assert.Equal(t, "one ", got[0].Text)
+	assert.Equal(t, "needle", got[1].Text)
+	assert.Equal(t, wash, got[1].Style)
+	assert.Equal(t, " tail", got[2].Text)
+	assert.Equal(t, code, got[2].Style)
+
+	// A range straddling two spans cuts both at the boundary.
+	got = ApplyMatches(spans, [][2]int{{2, 8}}, wash)
+	require.Len(t, got, 4)
+	assert.Equal(t, "on", got[0].Text)
+	assert.Equal(t, code, got[0].Style)
+	assert.Equal(t, "e ", got[1].Text)
+	assert.Equal(t, wash, got[1].Style)
+	assert.Equal(t, "need", got[2].Text)
+	assert.Equal(t, wash, got[2].Style)
+	assert.Equal(t, "le tail", got[3].Text)
+
+	// No ranges: the spans come back untouched.
+	assert.Equal(t, spans, ApplyMatches(spans, nil, wash))
+}
+
+// A live query washes its hits in the body, and the wash survives the cursor
+// line's own background so the caret row never hides the hit.
+func TestPaintMatchWashesHits(t *testing.T) {
+	th := components.DefaultTheme()
+	st := ThemeStyles(th)
+	surf := Paint(testCtx(10), Model{
+		Theme:      th,
+		Lines:      []string{"one needle two needle end", "no hits here"},
+		CursorLine: 0,
+		Match:      "needle",
+	})
+	row := surf.Size.Width // scroll 0: first body row
+	gutter := oneDigitGutter()
+	hit := func(col int) xui.Cell { return surf.Buffer[row+gutter+col] }
+	assert.Equal(t, "n", hit(4).Char)
+	assert.Equal(t, st.Search.Bg, hit(4).Style.Bg, "first hit washed")
+	assert.Equal(t, st.Search.Bg, hit(15).Style.Bg, "second hit washed")
+	assert.Equal(t, "o", hit(13).Char)
+	assert.NotEqual(t, st.Search.Bg, hit(13).Style.Bg, "columns outside the query keep the row style")
+	assert.Equal(t, th.SelectionBg.Bg, hit(0).Style.Bg, "the caret row keeps its wash between hits")
+}
+
+func TestPaintMatchFoldWashesCaseInsensitive(t *testing.T) {
+	th := components.DefaultTheme()
+	st := ThemeStyles(th)
+	base := Model{Theme: th, Lines: []string{"a NEEDLE here"}, Match: "needle"}
+	cell := func(fold bool) xui.Cell {
+		base.MatchFold = fold
+		surf := Paint(testCtx(10), base)
+		return surf.Buffer[surf.Size.Width+oneDigitGutter()+3] // the first hit's column
+	}
+	assert.Equal(t, st.Search.Bg, cell(true).Style.Bg, "folded washes NEEDLE")
+	assert.NotEqual(t, st.Search.Bg, cell(false).Style.Bg,
+		"without the fold flag an exact-case query leaves the line alone")
+}
+
 func TestPaintSelectionHighlightsRange(t *testing.T) {
 	th := components.DefaultTheme()
 	surf := Paint(testCtx(10), Model{
