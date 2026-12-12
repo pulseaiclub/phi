@@ -6,6 +6,8 @@ package codesearch
 import (
 	"slices"
 	"strings"
+	"unicode"
+	"unicode/utf8"
 )
 
 // Hit is one query match: a line index and the byte column the query starts at.
@@ -94,14 +96,18 @@ func (e *Engine) ensureLowered() {
 	}
 }
 
-// rangesIn is every occurrence of query on line i as byte ranges. Folded
-// scans read the memoized lowercase copy for the lowered needle; exact-case
-// scans read the line itself for the query as typed.
+// rangesIn is every occurrence of query on line i as byte ranges of the
+// line itself. Folded scans read the memoized lowercase copy for the lowered
+// needle; exact-case scans read the line for the query as typed.
 func (e *Engine) rangesIn(i int, query, lq string) [][2]int {
-	if e.fold {
-		return rangesIn(e.lowered[i], lq)
+	if !e.fold {
+		return rangesIn(e.lines[i], query)
 	}
-	return rangesIn(e.lines[i], query)
+	rs := rangesIn(e.lowered[i], lq)
+	if len(e.lowered[i]) == len(e.lines[i]) {
+		return rs // lowering kept the bytes: the offsets already fit
+	}
+	return remap(e.lines[i], rs)
 }
 
 // Hits is the live match set, ordered by line.
@@ -153,9 +159,9 @@ func (e *Engine) Before(pos Hit) (Hit, bool) {
 	return Hit{}, false
 }
 
-// Ranges is where query sits in line as non-overlapping byte ranges, left to
-// right. Folded scans use the same ToLower primitive the match set is built
-// from, so a painted hit is exactly one the match set promised.
+// Ranges is where query sits in line as non-overlapping byte ranges of line,
+// left to right. Folded scans use the same ToLower primitive the match set is
+// built from, so a painted hit is exactly one the match set promised.
 func Ranges(line, query string, fold bool) [][2]int {
 	if query == "" {
 		return nil
@@ -164,7 +170,44 @@ func Ranges(line, query string, fold bool) [][2]int {
 	if fold {
 		hay, needle = strings.ToLower(line), strings.ToLower(query)
 	}
-	return rangesIn(hay, needle)
+	rs := rangesIn(hay, needle)
+	if fold && len(hay) != len(line) {
+		rs = remap(line, rs)
+	}
+	return rs
+}
+
+// remap translates byte ranges found in a lowered line back onto orig. ToLower
+// maps one rune to one rune, but the UTF-8 byte lengths can differ (İ -> i,
+// U+212A K -> k), so a lowered offset names a different original spot. Ranges
+// sit on lowered rune boundaries — a match starts at a rune start and
+// consumes whole runes — so the original is walked in lockstep with the same
+// ToLower primitive and every boundary falls out at a rune start.
+func remap(orig string, rs [][2]int) [][2]int {
+	if len(rs) == 0 {
+		return rs
+	}
+	out := make([][2]int, len(rs))
+	j := 0
+	o := 0 // lowered bytes consumed before the current rune
+	for i, r := range orig {
+		if j >= len(rs) {
+			break
+		}
+		lr := unicode.ToLower(r)
+		if rs[j][1] == o { // close before opening: adjacent matches share a rune
+			out[j][1] = i
+			j++
+		}
+		if j < len(rs) && rs[j][0] == o {
+			out[j][0] = i
+		}
+		o += utf8.RuneLen(lr)
+	}
+	if j < len(rs) {
+		out[j][1] = len(orig) // a range ending at the lowered tail ends here too
+	}
+	return out
 }
 
 // rangesIn is every non-overlapping occurrence of needle in hay, byte offsets

@@ -182,6 +182,21 @@ func TestRangesFindsFoldedAndOverlapping(t *testing.T) {
 	assert.Nil(t, Ranges("abc", "", false))
 }
 
+// Lowercasing can change a rune's byte length (İ -> i, U+212A K -> k), so an
+// offset found in the lowered copy sits somewhere else in the original line.
+// Hits and paint ranges must both land on the original bytes.
+func TestFoldedOffsetsMapBackToTheOriginalText(t *testing.T) {
+	e := New([]string{"İ x", "\u212a x"})
+	e.Update("x")
+	assert.Equal(t, []Hit{{Line: 0, Col: 3}, {Line: 1, Col: 4}}, e.Hits(),
+		"İ holds two bytes, KELVIN SIGN three: the original x follows them")
+
+	assert.Equal(t, [][2]int{{3, 4}}, Ranges("İ x", "x", true))
+	assert.Equal(t, [][2]int{{4, 5}}, Ranges("\u212a x", "x", true))
+	// Same byte length under lowering: offsets pass through untouched.
+	assert.Equal(t, [][2]int{{3, 4}}, Ranges("É x", "x", true))
+}
+
 func TestEngineSurvivesAnEmptyDocument(t *testing.T) {
 	e := New(nil)
 	e.Update("x")
