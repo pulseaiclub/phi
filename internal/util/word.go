@@ -2,6 +2,7 @@ package util
 
 import (
 	"sort"
+	"unicode"
 	"unicode/utf8"
 )
 
@@ -131,8 +132,7 @@ func (b wordBuf) isEmptyLine(p wordPos) bool {
 func (b wordBuf) inc(p wordPos) (wordPos, int) {
 	s := b.lines[p.line]
 	if p.col < len(s) {
-		_, size := utf8.DecodeRuneInString(s[p.col:])
-		p.col += size
+		p.col += clusterLen(s[p.col:])
 		if p.col < len(s) {
 			return p, stepInLine
 		}
@@ -149,14 +149,35 @@ func (b wordBuf) inc(p wordPos) (wordPos, int) {
 // boundary instead of skipping over it.
 func (b wordBuf) dec(p wordPos) (wordPos, int) {
 	if p.col > 0 {
-		_, size := utf8.DecodeLastRuneInString(b.lines[p.line][:p.col])
-		p.col -= size
+		s := b.lines[p.line]
+		for p.col > 0 {
+			r, size := utf8.DecodeLastRuneInString(s[:p.col])
+			p.col -= size
+			if !unicode.IsMark(r) {
+				break
+			}
+		}
 		return p, stepInLine
 	}
 	if p.line > 0 {
 		return wordPos{p.line - 1, len(b.lines[p.line-1])}, stepNextLine
 	}
 	return p, stepEOF
+}
+
+// clusterLen is the byte length of the character at the start of s: one rune
+// plus the combining marks and variation selectors that decorate it. That is
+// the cell the pane paints, so the caret never rests inside one.
+func clusterLen(s string) int {
+	_, n := utf8.DecodeRuneInString(s)
+	for n < len(s) {
+		r, size := utf8.DecodeRuneInString(s[n:])
+		if !unicode.IsMark(r) {
+			break
+		}
+		n += size
+	}
+	return n
 }
 
 func clampWordCol(s string, col int) int {

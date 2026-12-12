@@ -50,6 +50,8 @@ func TestWordForward(t *testing.T) {
 		{"W treats blanks only", "a-b c", true, map[int]int{0: 4, 4: 4}},
 		{"W stops on an empty line", "a\n\nb", true, map[int]int{0: 2, 2: 3}},
 		{"W parts at an ideographic space", "foo\u3000bar baz", true, map[int]int{0: 6, 3: 6, 6: 10, 9: 10, 10: 12, 13: 13}},
+		{"variation selector joins its character", "❤️ x", false, map[int]int{0: 7, 3: 7, 6: 7, 7: 7}},
+		{"combining mark joins punctuation", "\"\u0301x", false, map[int]int{0: 3, 1: 3, 3: 3}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			lines := strings.Split(tc.text, "\n")
@@ -87,6 +89,8 @@ func TestWordBackward(t *testing.T) {
 		{"B folds punctuation", "foo.bar baz", true, map[int]int{8: 0, 11: 8}},
 		{"B stops on an empty line", "a\n\nb", true, map[int]int{3: 2}},
 		{"B parts at an ideographic space", "foo\u3000bar baz", true, map[int]int{3: 0, 6: 0, 7: 6, 9: 6, 10: 6, 13: 10}},
+		{"variation selector joins its character", "❤️ x", false, map[int]int{3: 0, 6: 0, 7: 0, 8: 7}},
+		{"combining mark joins punctuation", "\"\u0301x", false, map[int]int{1: 0, 3: 0, 4: 3}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			lines := strings.Split(tc.text, "\n")
@@ -102,7 +106,7 @@ func TestWordBackward(t *testing.T) {
 // Walking every offset of the samples must stay inside the text, on rune
 // boundaries, and move in the motion's direction only.
 func TestWordMotionsStayOnRuneBoundaries(t *testing.T) {
-	for _, text := range []string{"", "x", "foo bar", "a\n\nb", "  \nfoo bar\n", "你好，world!x", "foo.bar\n\n"} {
+	for _, text := range []string{"", "x", "foo bar", "a\n\nb", "  \nfoo bar\n", "你好，world!x", "foo.bar\n\n", "❤️ x", "\"\u0301x"} {
 		lines := strings.Split(text, "\n")
 		for cur := 0; cur <= len(text); cur++ {
 			if cur < len(text) && !utf8.RuneStart(text[cur]) {
