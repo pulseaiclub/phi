@@ -20,14 +20,23 @@ const shellWaitDelay = 3 * time.Second
 
 // shellEnv returns the environment for shell commands: the parent env with
 // phi's bin dir (~/.phi/bin, where fd/ripgrep are downloaded) prepended to
-// PATH.
+// PATH. The bash tool prefers childEnv (a login-shell snapshot); this is
+// the fallback when no snapshot is available.
 func shellEnv() []string {
 	env := os.Environ()
-	binDir := project.GetDefaultProject().Global().BinDir()
-	if _, err := os.Stat(binDir); err != nil {
-		return env
+	if dir, ok := binDir(); ok {
+		return prependPathEntry(env, dir)
 	}
-	return prependPathEntry(env, binDir)
+	return env
+}
+
+// binDir returns phi's tool bin dir when it exists.
+func binDir() (string, bool) {
+	dir := project.GetDefaultProject().Global().BinDir()
+	if _, err := os.Stat(dir); err != nil {
+		return "", false
+	}
+	return dir, true
 }
 
 // prependPathEntry prepends dir to the PATH entry of env (the PATH key is
@@ -81,7 +90,7 @@ func buildShellCommand(ctx context.Context, command string) (*exec.Cmd, error) {
 		//nolint:gosec // G204: shell is the bash tool's purpose
 		cmd = exec.CommandContext(ctx, cfg.shell, append(cfg.args, command)...)
 	}
-	cmd.Env = shellEnv()
+	cmd.Env = childEnv()
 	if dir, err := tooldef.Cwd(ctx); err == nil && dir != "" {
 		cmd.Dir = dir
 	}

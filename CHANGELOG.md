@@ -13,6 +13,11 @@ This project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.htm
 - The `/code` viewer moves by Vim word: `w`/`W` forward and `b`/`B` back,
   punctuation runs are words of their own, empty lines stop the motion, and
   the uppercase forms treat every run of non-blank characters as one word.
+- bash: shell commands now run with the login shell's captured environment
+  instead of phi's own. PATH entries from nvm, Homebrew, and pyenv work even
+  when phi is launched from an IDE or desktop launcher. The capture runs
+  once per process and refreshes when a startup file changes; if the login
+  shell cannot be captured, phi keeps the previous behavior.
 
 ### Removed
 
