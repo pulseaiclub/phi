@@ -10,11 +10,19 @@ This project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.htm
 
 ### Added
 
+- The `/code` viewer moves by Vim word: `w`/`W` forward and `b`/`B` back,
+  punctuation runs are words of their own, empty lines stop the motion, and
+  the uppercase forms treat every run of non-blank characters as one word.
+
 ### Removed
 
 ### Changed
 
 ### Fixed
+
+- The `/code` caret was drawn one column left for every tab in front of it
+  on tab-indented lines, so a `w` onto the `(` of `\tsync()` showed the caret
+  on the `c`. The caret column now counts a tab as the cell it is painted in.
 
 ### Security
 

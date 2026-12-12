@@ -143,6 +143,51 @@ func TestHorizontalKeysMoveTheCaret(t *testing.T) {
 	assert.Equal(t, 0, h.pane.col)
 }
 
+func TestWordMotions(t *testing.T) {
+	h := newHarness(t, map[string]string{
+		"a.go": "foo.bar baz\n\nnext line\n",
+		"b.go": "x\nend\n",
+	})
+	h.pane.Open("a.go")
+
+	h.key(t, 'w')
+	assert.Equal(t, 0, h.pane.line)
+	assert.Equal(t, len("foo"), h.pane.col, "w stops on the punctuation run")
+	h.key(t, 'w')
+	assert.Equal(t, len("foo."), h.pane.col)
+	h.key(t, 'W')
+	assert.Equal(t, len("foo.bar "), h.pane.col, "W skips the punctuation run to the next WORD")
+	h.key(t, 'W')
+	assert.Equal(t, 1, h.pane.line, "W stops on the empty line")
+	assert.Equal(t, 0, h.pane.col)
+	h.key(t, 'w')
+	assert.Equal(t, 2, h.pane.line, "w leaves the empty line for the next word")
+	assert.Equal(t, 0, h.pane.col)
+	h.key(t, 'w')
+	assert.Equal(t, len("next "), h.pane.col, "w skips the blank to the next word")
+
+	h.key(t, 'b')
+	assert.Equal(t, 0, h.pane.col, "b returns to the start of the word")
+	h.key(t, 'b')
+	assert.Equal(t, 1, h.pane.line, "b stops on the empty line")
+	h.key(t, 'b')
+	assert.Equal(t, 0, h.pane.line)
+	assert.Equal(t, len("foo.bar "), h.pane.col, "b from an empty line lands on the previous word")
+	h.key(t, 'b')
+	assert.Equal(t, len("foo."), h.pane.col)
+	h.key(t, 'B')
+	assert.Equal(t, 0, h.pane.col, "B folds the punctuation into the WORD")
+
+	// At the end of the file, w rests on the last character.
+	h.pane.Open("b.go")
+	h.key(t, 'w')
+	assert.Equal(t, 1, h.pane.line, "w crosses onto the last line")
+	h.key(t, 'w')
+	assert.Equal(t, len("en"), h.pane.col, "w lands on the last character")
+	h.key(t, 'w')
+	assert.Equal(t, len("en"), h.pane.col, "w stays put at the end of the file")
+}
+
 func TestArrowKeysMoveTheCaret(t *testing.T) {
 	h := newHarness(t, map[string]string{"a.go": "0123456789\n"})
 	h.pane.Open("a.go")
@@ -306,6 +351,24 @@ func TestDisplayColCountsWideGlyphs(t *testing.T) {
 	assert.Equal(t, 0, displayCol("日本", 0, xui.WidthUnicode))
 	assert.Equal(t, 2, displayCol("日本", len("日"), xui.WidthUnicode))
 	assert.Equal(t, 4, displayCol("日本", 99, xui.WidthUnicode))
+	assert.Equal(t, 1, displayCol("\t", len("\t"), xui.WidthUnicode), "a tab takes the cell Print gives it")
+	assert.Equal(t, 5, displayCol("\tsync", len("\tsync"), xui.WidthUnicode))
+}
+
+// The caret must land on the cell the motion targeted: on a tab-indented
+// line a tab is painted as one cell, so a column measured without it sits
+// one character too far left.
+func TestWordMotionCaretLandsOnPaintedCell(t *testing.T) {
+	h := newHarness(t, map[string]string{"a.go": "\tsync()\n"})
+	h.pane.Open("a.go")
+	h.key(t, 'w')
+	require.Equal(t, len("\tsync"), h.pane.col, "w moves onto the parenthesis")
+
+	surf := h.draw()
+	require.NotNil(t, surf.Cursor)
+	x, y := surf.Cursor.X, surf.Cursor.Y
+	cell := surf.Buffer[y*surf.Size.Width+x]
+	assert.Equal(t, "(", cell.Char, "the caret is drawn on the parenthesis")
 }
 
 func TestClampColSnapsToRuneBoundary(t *testing.T) {

@@ -306,6 +306,10 @@ func (p *Code) handleRune(ctx *components.EventContext, r rune) string {
 		p.moveCol(-1)
 	case 'l':
 		p.moveCol(1)
+	case 'w', 'W':
+		p.line, p.col = util.WordForward(p.lines, p.line, p.col, r == 'W')
+	case 'b', 'B':
+		p.line, p.col = util.WordBackward(p.lines, p.line, p.col, r == 'B')
 	case 'g':
 		p.pendingG = true
 		ctx.ConsumeAndRedraw()
@@ -611,7 +615,9 @@ func clampCol(s string, col int) int {
 	return col
 }
 
-// displayCol is the screen column of a byte offset, counting wide glyphs.
+// displayCol is the screen column of a byte offset, measured the way Print
+// paints: every grapheme takes at least one cell, so a tab counts as the one
+// cell it is drawn in rather than the zero StringWidth gives it.
 func displayCol(s string, col int, method xui.WidthMethod) int {
 	if col <= 0 {
 		return 0
@@ -619,7 +625,13 @@ func displayCol(s string, col int, method xui.WidthMethod) int {
 	if col > len(s) {
 		col = len(s)
 	}
-	return xui.StringWidth(s[:clampCol(s, col)], method)
+	w := 0
+	for rest := s[:clampCol(s, col)]; rest != ""; {
+		var width int
+		_, width, rest = xui.FirstGrapheme(rest, method)
+		w += max(width, 1)
+	}
+	return w
 }
 
 func gutterWidth(lines int) int {
@@ -779,6 +791,7 @@ func (p *Code) emptyText() string {
 // truncation never removes the way out of the pane.
 var codeHelp = []codeview.Hint{
 	{Key: "j/k", Action: "MOVE"},
+	{Key: "w/b", Action: "WORD"},
 	{Key: "/", Action: "FIND"},
 	{Key: ":", Action: "LINE"},
 	{Key: "v", Action: "SELECT"},
