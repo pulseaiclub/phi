@@ -2,6 +2,9 @@ package codeview
 
 import (
 	"strconv"
+	"strings"
+	"unicode"
+	"unicode/utf8"
 
 	"github.com/pulseaiclub/xui"
 
@@ -160,6 +163,9 @@ func ApplyMatches(spans []components.Span, ranges [][2]int, st xui.Style) []comp
 	if len(ranges) == 0 {
 		return spans
 	}
+	// A cut mid-cluster would repaint a mark as its own cell and shift the
+	// rest of the row, so cuts land on cluster boundaries before splitting.
+	ranges = snapClusters(spansText(spans), ranges)
 	out := make([]components.Span, 0, len(spans)+len(ranges))
 	off := 0 // bytes consumed by the spans handed to the loop so far
 	ri := 0
@@ -187,6 +193,58 @@ func ApplyMatches(spans []components.Span, ranges [][2]int, st xui.Style) []comp
 		}
 	}
 	return out
+}
+
+// snapClusters grows each range end over the combining marks that follow it
+// and retreats a start sitting on a mark back under its base, so a painted
+// cut never splits a cluster: a lone mark paints into a cell of its own and
+// shifts the rest of the row. Engine hit positions are untouched — this only
+// widens what a cut washes, and ranges stay non-overlapping.
+func snapClusters(text string, ranges [][2]int) [][2]int {
+	out := make([][2]int, len(ranges))
+	copy(out, ranges)
+	for i := range out {
+		s, e := out[i][0], out[i][1]
+		if s < len(text) {
+			if r, _ := utf8.DecodeRuneInString(text[s:]); isMark(r) {
+				for s > 0 {
+					r, w := utf8.DecodeLastRuneInString(text[:s])
+					s -= w
+					if !isMark(r) {
+						break // the base joins its marks
+					}
+				}
+			}
+		}
+		for e < len(text) {
+			r, w := utf8.DecodeRuneInString(text[e:])
+			if !isMark(r) {
+				break
+			}
+			e += w
+		}
+		out[i] = [2]int{s, e}
+	}
+	for i := 1; i < len(out); i++ { // a grown end can swallow the next start
+		if out[i-1][1] > out[i][0] {
+			out[i][0] = out[i-1][1]
+		}
+	}
+	return out
+}
+
+// isMark is the extend set xui.FirstGrapheme clusters over.
+func isMark(r rune) bool {
+	return unicode.Is(unicode.Mn, r) || unicode.Is(unicode.Me, r) || unicode.Is(unicode.Mc, r)
+}
+
+// spansText is the spans' concatenated text: the coordinates ranges speak.
+func spansText(spans []components.Span) string {
+	var b strings.Builder
+	for _, sp := range spans {
+		b.WriteString(sp.Text)
+	}
+	return b.String()
 }
 
 // paintGutter writes the right-aligned 1-based line number and the rule that

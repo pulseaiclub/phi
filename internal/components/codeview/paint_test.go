@@ -192,6 +192,44 @@ func TestApplyMatchesSplitsSpansAtRangeBounds(t *testing.T) {
 	assert.Equal(t, spans, ApplyMatches(spans, nil, wash))
 }
 
+// A cut between a base and its combining marks would paint the mark as a lone
+// cluster in its own cell and shift the rest of the line right; a cut that
+// starts on the mark slices the cluster the same way. Cuts snap to the
+// cluster instead: ends grow over the marks, starts retreat under the base.
+func TestApplyMatchesKeepsCombiningMarksWithTheBase(t *testing.T) {
+	code := xui.Style{Fg: xui.IndexedColor(2)}
+	wash := xui.Style{Fg: xui.IndexedColor(9)}
+	spans := []components.Span{{Text: "e\u0301x", Style: code}}
+
+	// A hit on "e" carries the mark instead of orphaning it.
+	got := ApplyMatches(spans, [][2]int{{0, 1}}, wash)
+	require.Len(t, got, 2)
+	assert.Equal(t, "e\u0301", got[0].Text, "the mark stays with its base")
+	assert.Equal(t, wash, got[0].Style)
+	assert.Equal(t, "x", got[1].Text)
+	assert.Equal(t, code, got[1].Style)
+
+	// A hit starting on the mark washes the whole cluster.
+	got = ApplyMatches(spans, [][2]int{{1, 3}}, wash)
+	require.Len(t, got, 2)
+	assert.Equal(t, "e\u0301", got[0].Text)
+	assert.Equal(t, wash, got[0].Style)
+	assert.Equal(t, "x", got[1].Text)
+}
+
+// The painted row keeps the no-search layout when the query cuts a cluster.
+func TestPaintMatchKeepsGraphemeColumns(t *testing.T) {
+	line := "e\u0301x"
+	plain := Paint(testCtx(8), Model{Theme: components.DefaultTheme(), Lines: []string{line}})
+	washed := Paint(testCtx(8), Model{Theme: components.DefaultTheme(), Lines: []string{line}, Match: "e"})
+	gutter := oneDigitGutter()
+	row := plain.Size.Width // scroll 0: the first body row
+	assert.Equal(t, "e\u0301", washed.Buffer[row+gutter].Char, "the cluster paints as one cell")
+	assert.Equal(t, "x", washed.Buffer[row+gutter+1].Char,
+		"x keeps its column: the mark never becomes its own cell")
+	assert.Equal(t, "x", plain.Buffer[row+gutter+1].Char, "washing does not shift the row")
+}
+
 // A live query washes its hits in the body, and the wash survives the cursor
 // line's own background so the caret row never hides the hit.
 func TestPaintMatchWashesHits(t *testing.T) {
