@@ -136,3 +136,40 @@ func TestWordMotionsClampOutOfRangeCursor(t *testing.T) {
 	require.Equal(t, 0, l)
 	require.Equal(t, 0, c, "before the start behaves like the start")
 }
+
+// A stray continuation byte at the start of a line has no rune start to snap
+// back to; the motions must stay inside the buffer instead of scanning before it.
+func TestWordMotionsSurviveInvalidUTF8(t *testing.T) {
+	motions := []struct {
+		name string
+		move func([]string, int, int, bool) (int, int)
+		big  bool
+	}{
+		{"w", WordForward, false},
+		{"W", WordForward, true},
+		{"b", WordBackward, false},
+		{"B", WordBackward, true},
+	}
+	for _, text := range []string{"\x80x", "\x80\x80", "a\x80b", "\xe4\xbd", "\x80\nfoo"} {
+		lines := strings.Split(text, "\n")
+		for cur := 0; cur <= len(text); cur++ {
+			l, c := splitPos(text, cur)
+			for _, m := range motions {
+				var gl, gc int
+				require.NotPanics(t, func() { gl, gc = m.move(lines, l, c, m.big) },
+					"%s from %d in %q", m.name, cur, text)
+				require.GreaterOrEqual(t, gl, 0, "%s from %d in %q", m.name, cur, text)
+				require.Less(t, gl, len(lines), "%s from %d in %q", m.name, cur, text)
+				require.GreaterOrEqual(t, gc, 0, "%s from %d in %q", m.name, cur, text)
+				require.LessOrEqual(t, gc, len(lines[gl]), "%s from %d in %q", m.name, cur, text)
+			}
+		}
+	}
+	// A stray byte reads as RuneError, a one-byte word character.
+	gl, gc := WordForward([]string{"\x80x"}, 0, 0, false)
+	require.Equal(t, 0, gl)
+	require.Equal(t, 1, gc, "w moves onto the next character")
+	gl, gc = WordBackward([]string{"\x80x"}, 0, 0, false)
+	require.Equal(t, 0, gl)
+	require.Equal(t, 0, gc, "b at the start of the buffer stays put")
+}

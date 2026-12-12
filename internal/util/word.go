@@ -161,7 +161,9 @@ func (b wordBuf) dec(p wordPos) (wordPos, int) {
 
 func clampWordCol(s string, col int) int {
 	col = min(max(col, 0), len(s))
-	for col < len(s) && !utf8.RuneStart(s[col]) {
+	// A line that begins with a stray continuation byte has no rune start to
+	// snap back to; stop at 0 and let the decoder report RuneError there.
+	for col > 0 && col < len(s) && !utf8.RuneStart(s[col]) {
 		col--
 	}
 	return col
