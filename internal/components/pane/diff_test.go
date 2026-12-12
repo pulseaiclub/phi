@@ -175,6 +175,9 @@ func TestPaneSearchStepsHitsWithinARow(t *testing.T) {
 
 	key('n')
 	assert.Equal(t, row, p.cursor, "n wraps back to the first hit of the set")
+	assert.Contains(t, components.SurfaceText(p.Draw(components.DrawContext{
+		Max: components.Size{Width: 80, Height: 24}, Method: xui.WidthUnicode,
+	})), "1/2", "the counter proves the wrap: both hits share the row, so the cursor alone cannot")
 }
 
 func TestPaneDropsNotesWhenDiffChanges(t *testing.T) {
