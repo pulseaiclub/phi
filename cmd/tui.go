@@ -26,6 +26,8 @@ func runTUI() error {
 		return exitCode(ExitUsage)
 	}
 
+	milestone("tui.config")
+
 	// Download fd/rg in the background so a cold install does not block the
 	// first TUI frame. Failures stay non-fatal (tools fall back to PATH).
 	go func() {
@@ -42,6 +44,7 @@ func runTUI() error {
 		fmt.Fprintln(os.Stderr, "phi: terminal UI:", err)
 		return exitCode(ExitError)
 	}
+	milestone("tui.terminal")
 	defer func(vx *xui.XUI) {
 		err := vx.Close()
 		if err != nil {
@@ -57,6 +60,7 @@ func runTUI() error {
 		return exitCode(ExitError)
 	}
 	defer ctrl.Close()
+	milestone("tui.controller")
 
 	models := proj.Config().AllModels()
 	modelNames := make([]string, 0, len(models))
@@ -99,6 +103,7 @@ func runTUI() error {
 	redraw.Bind(ui.RequestRedraw)
 	ui.StartUpdateCheck(proj.Global().Root())
 	ui.StartBranchWatch()
+	milestone("tui.ui")
 	if err := application.Run(ui); err != nil {
 		fmt.Fprintln(os.Stderr, "phi:", err)
 		return exitCode(ExitError)

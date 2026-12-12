@@ -74,6 +74,7 @@ func runHeadless(opts runOptions) error {
 		fmt.Fprintln(os.Stderr, "phi run:", err)
 		return exitCode(ExitUsage)
 	}
+	milestone("run.bootstrap")
 
 	resumeID, resumePath := "", ""
 	if opts.continueLast {
@@ -175,6 +176,7 @@ func runHeadless(opts runOptions) error {
 		fmt.Fprintln(os.Stderr, "phi run:", err)
 		return exitCode(ExitUsage)
 	}
+	milestone("run.engine")
 
 	fmt.Fprintf(os.Stderr, "session: %s\n", sess.ID())
 	if f := sess.File(); f != "" {
