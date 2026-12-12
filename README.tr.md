@@ -278,7 +278,7 @@ Eğik çizgi seçicide Enter, isteme `/diff` ve ardından bir boşluk ekler; aç
 
 ## Kod görüntüleyici
 
-`/code <path>[:line]` tam ekran bir kaynak görüntüleyici açar: sözdizimi vurgulama, CJK uyumlu bir imleç (`j`/`k`, `h`/`l`, `gg`/`G`), dosya içi arama (`/`, ardından `n`/`N`), bir satıra atlamak için `:line`, satırlar için `v` veya imlecin altındaki paragraf için `p`, ardından seçimi modelin okuyacağı bir `path:12-18` başvurusu olarak sohbet girişine teslim etmek için `a`. Bölme dosyaları kendisi okur ve hassas yolları (`~/.ssh`, `.env`, …), ikili dosyaları ve 8 MiB üzerindeki dosyaları bir bildirimle reddeder.
+`/code <path>[:line]` tam ekran bir kaynak görüntüleyici açar: sözdizimi vurgulama, CJK uyumlu bir imleç (`j`/`k`, `h`/`l`, `gg`/`G`, sözcük hareketleri `w`/`W`/`b`/`B`), dosya içi arama (`/`, ardından `n`/`N`), bir satıra atlamak için `:line`, satırlar için `v` veya imlecin altındaki paragraf için `p`, ardından seçimi modelin okuyacağı bir `path:12-18` başvurusu olarak sohbet girişine teslim etmek için `a`. Bölme dosyaları kendisi okur ve hassas yolları (`~/.ssh`, `.env`, …), ikili dosyaları ve 8 MiB üzerindeki dosyaları bir bildirimle reddeder.
 
 Mermaid kaynakları (`*.mmd`, `*.mermaid`, `*.flow`) metin yerine diyagram olarak çizilir: görüntüleyici bunları terminale sığan tam ekran Unicode sanatına dönüştürür ve tema renkleriyle boyar. Diyagram ile Mermaid kaynağı arasında geçiş yapmak için `s`, kaynağı kopyalamak için `c`, terminalden geniş diyagramlarda yatay kaydırma için `h`/`l` tuşlarını kullanın. Okunamayan veya çizilemeyen dosya kapatılmak yerine hata nedenini gösterir.
 

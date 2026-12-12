@@ -305,7 +305,7 @@ diffs drops them and nothing is written to disk.
 ## Code viewer
 
 `/code <path>[:line]` opens a full-screen source viewer: syntax highlighting, a
-CJK-aware caret (`j`/`k`, `h`/`l`, `gg`/`G`), in-file search (`/`, then `n`/`N`),
+CJK-aware caret (`j`/`k`, `h`/`l`, `gg`/`G`, word motions `w`/`W`/`b`/`B`), in-file search (`/`, then `n`/`N`),
 `:line` to jump to a line, and `v` for lines or `p` for the paragraph under the
 caret, then `a` to hand the selection to the chat input as a `path:12-18`
 reference the model reads. The pane reads files itself and refuses sensitive
