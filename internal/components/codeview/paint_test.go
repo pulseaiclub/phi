@@ -217,6 +217,30 @@ func TestApplyMatchesKeepsCombiningMarksWithTheBase(t *testing.T) {
 	assert.Equal(t, "x", got[1].Text)
 }
 
+// Chroma rewrites bytes it cannot decode — an invalid byte becomes U+FFFD —
+// so the highlighted spans differ from the raw line and the raw line's
+// offsets point at painted bytes that are not the hit. Ranges must come from
+// the text being painted.
+func TestPaintMatchWashesThePaintedTextNotTheRawLine(t *testing.T) {
+	th := components.DefaultTheme()
+	st := ThemeStyles(th)
+	line := "// \xff needle"
+	hl := Highlight("main.go", []string{line}, st)
+	surf := Paint(testCtx(20), Model{
+		Theme:     th,
+		Lines:     []string{line},
+		Highlight: hl,
+		Match:     "needle",
+	})
+	gutter := oneDigitGutter()
+	row := surf.Size.Width // scroll 0: the first body row
+	// Display columns: "// " fills 0-2, the U+FFFD cell is 3, needle starts at 5.
+	assert.Equal(t, "\uFFFD", surf.Buffer[row+gutter+3].Char, "the invalid byte paints whole")
+	assert.Equal(t, "n", surf.Buffer[row+gutter+5].Char, "the needle paints where the spans put it")
+	assert.Equal(t, st.Search.Bg, surf.Buffer[row+gutter+5].Style.Bg, "the wash lands on the needle")
+	assert.NotEqual(t, st.Search.Bg, surf.Buffer[row+gutter+4].Style.Bg, "the space before it stays plain")
+}
+
 // The painted row keeps the no-search layout when the query cuts a cluster.
 func TestPaintMatchKeepsGraphemeColumns(t *testing.T) {
 	line := "e\u0301x"

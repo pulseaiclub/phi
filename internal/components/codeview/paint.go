@@ -147,7 +147,10 @@ func paintLine(
 	}
 	if m.Match != "" {
 		// After the cursor-line wash so hits stay visible on the caret row.
-		spans = ApplyMatches(spans, codesearch.Ranges(m.Lines[line], m.Match, m.MatchFold), st.Search)
+		// Ranges come from the spans' text, not the raw line: a highlighter
+		// may rewrite bytes (an invalid byte becomes U+FFFD) and move the
+		// painted offsets.
+		spans = ApplyMatches(spans, codesearch.Ranges(spansText(spans), m.Match, m.MatchFold), st.Search)
 	}
 	if m.XScroll > 0 {
 		spans = skipCols(spans, m.XScroll, method)
@@ -197,9 +200,10 @@ func ApplyMatches(spans []components.Span, ranges [][2]int, st xui.Style) []comp
 
 // snapClusters grows each range end over the combining marks that follow it
 // and retreats a start sitting on a mark back under its base, so a painted
-// cut never splits a cluster: a lone mark paints into a cell of its own and
-// shifts the rest of the row. Engine hit positions are untouched — this only
-// widens what a cut washes, and ranges stay non-overlapping.
+// cut never splits a cluster:
+// a lone mark paints into a cell of its own and shifts the rest of the row.
+// Engine hit positions are untouched — this only widens what a cut washes,
+// and ranges stay non-overlapping.
 func snapClusters(text string, ranges [][2]int) [][2]int {
 	out := make([][2]int, len(ranges))
 	copy(out, ranges)
