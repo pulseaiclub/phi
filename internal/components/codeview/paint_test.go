@@ -241,6 +241,25 @@ func TestPaintMatchWashesThePaintedTextNotTheRawLine(t *testing.T) {
 	assert.NotEqual(t, st.Search.Bg, surf.Buffer[row+gutter+4].Style.Bg, "the space before it stays plain")
 }
 
+// Clusters snap one by one: a cut that only touches boundaries stays put, and
+// one cluster's run never bleeds into its neighbor's wash.
+func TestApplyMatchesSnapsEachClusterOnItsOwn(t *testing.T) {
+	code := xui.Style{Fg: xui.IndexedColor(2)}
+	wash := xui.Style{Fg: xui.IndexedColor(9)}
+	// bytes: e(0) mark(1,2) space(3) f(4) mark(5,6) space(7) x(8)
+	spans := []components.Span{{Text: "e\u0301 f\u0301 x", Style: code}}
+	got := ApplyMatches(spans, [][2]int{{2, 3}, {4, 5}}, wash)
+	require.Len(t, got, 4)
+	assert.Equal(t, "e\u0301", got[0].Text, "a start on the mark pulls under its base")
+	assert.Equal(t, wash, got[0].Style)
+	assert.Equal(t, " ", got[1].Text, "the boundary between clusters stays a boundary")
+	assert.Equal(t, code, got[1].Style)
+	assert.Equal(t, "f\u0301", got[2].Text, "an end on the mark grows to the cluster tail")
+	assert.Equal(t, wash, got[2].Style)
+	assert.Equal(t, " x", got[3].Text)
+	assert.Equal(t, code, got[3].Style)
+}
+
 // The painted row keeps the no-search layout when the query cuts a cluster.
 func TestPaintMatchKeepsGraphemeColumns(t *testing.T) {
 	line := "e\u0301x"

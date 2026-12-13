@@ -198,40 +198,42 @@ func ApplyMatches(spans []components.Span, ranges [][2]int, st xui.Style) []comp
 	return out
 }
 
-// snapClusters grows each range end over the combining marks that follow it
-// and retreats a start sitting on a mark back under its base, so a painted
-// cut never splits a cluster:
+// snapClusters pulls a start sitting on a mark back under its base and grows
+// an end over the marks it lands in, so a painted cut never splits a cluster:
 // a lone mark paints into a cell of its own and shifts the rest of the row.
 // Engine hit positions are untouched — this only widens what a cut washes,
-// and ranges stay non-overlapping.
+// and ranges stay non-overlapping. One scan per boundary keeps the cost
+// linear in the line even when every hit sits in one long mark run.
 func snapClusters(text string, ranges [][2]int) [][2]int {
 	out := make([][2]int, len(ranges))
 	copy(out, ranges)
-	for i := range out {
-		s, e := out[i][0], out[i][1]
-		if s < len(text) {
-			if r, _ := utf8.DecodeRuneInString(text[s:]); isMark(r) {
-				for s > 0 {
-					r, w := utf8.DecodeLastRuneInString(text[:s])
-					s -= w
-					if !isMark(r) {
-						break // the base joins its marks
-					}
+	si, ei := 0, 0 // next range for the start pass and the end pass
+	for pos := 0; pos < len(text); {
+		cs := pos // cluster base
+		r, w := utf8.DecodeRuneInString(text[pos:])
+		pos += w
+		if !isMark(r) { // carry the marks that follow the base
+			for pos < len(text) {
+				m, mw := utf8.DecodeRuneInString(text[pos:])
+				if !isMark(m) {
+					break
 				}
+				pos += mw
 			}
 		}
-		for e < len(text) {
-			r, w := utf8.DecodeRuneInString(text[e:])
-			if !isMark(r) {
-				break
+		ce := pos // cluster tail; a lone mark is a cluster of its own
+		for si < len(out) && out[si][0] < ce {
+			if out[si][0] > cs {
+				out[si][0] = cs // a start inside the cluster sits on a mark
 			}
-			e += w
+			si++
 		}
-		out[i] = [2]int{s, e}
-	}
-	for i := 1; i < len(out); i++ { // a grown end can swallow the next start
-		if out[i-1][1] > out[i][0] {
-			out[i][0] = out[i-1][1]
+		for ei < len(out) && out[ei][1] <= cs {
+			ei++ // ended on or before this cluster: already a clean boundary
+		}
+		if ei < len(out) && out[ei][1] < ce {
+			out[ei][1] = ce // an end inside the cluster takes its marks along
+			ei++
 		}
 	}
 	return out
