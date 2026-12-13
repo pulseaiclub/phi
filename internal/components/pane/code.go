@@ -19,6 +19,7 @@ import (
 	"github.com/pulseaiclub/phi/internal/components/chrome"
 	"github.com/pulseaiclub/phi/internal/components/codeview"
 	"github.com/pulseaiclub/phi/internal/util"
+	"github.com/pulseaiclub/phi/internal/util/codesearch"
 )
 
 const (
@@ -64,18 +65,15 @@ type Code struct {
 	selecting bool
 	selAnchor int
 
-	// A search is / then n/N. searchMode is the open prompt; searchQuery and
-	// matches outlive it, because Enter commits the query and n/N repeat it.
+	// A search is / then n/N. searchMode is the open prompt; searchQuery
+	// outlives it, because Enter commits the query and n/N repeat it.
 	// searchFrom is where the prompt opened: narrowing a query must not walk
-	// the caret down the file, and Esc hands the position back.
+	// the caret down the file, and Esc hands the position back. The matching
+	// itself lives in codesearch.Engine, rebuilt whenever the document does.
 	searchMode  bool
 	searchQuery string
-	matches     []int
+	search      *codesearch.Engine
 	searchFrom  caretPos
-	// lowered is a lowercase copy of lines, built on the first search of a
-	// file: scanning it costs a Contains per line, where lowercasing the file
-	// again on every keystroke costs a ToLower per line.
-	lowered []string
 
 	// goto line
 	gotoMode bool
@@ -92,6 +90,7 @@ func NewCode(theme components.Theme, cwd string, onRef func(chat.Ref), onToast f
 		theme:   theme,
 		styles:  codeview.ThemeStyles(theme),
 		method:  xui.WidthUnicode,
+		search:  codesearch.New(nil),
 	}
 }
 
@@ -122,6 +121,7 @@ func (p *Code) OpenAt(path string, line int) {
 	if err := p.load(path, line); err != nil {
 		p.lines = nil
 		p.hl = nil
+		p.search = codesearch.New(nil)
 		p.abs, p.rel = "", ""
 		p.loadErr = loadMessage(p.cwd, err)
 		p.line, p.col, p.scroll, p.xScroll = 0, 0, 0, 0
@@ -140,7 +140,7 @@ func (p *Code) Close() {
 func (p *Code) resetPrompts() {
 	p.searchMode = false
 	p.searchQuery = ""
-	p.matches = nil
+	p.search = codesearch.New(p.lines)
 	p.gotoMode = false
 	p.gotoBuf = ""
 }
@@ -176,7 +176,7 @@ func (p *Code) handleSearchKey(ctx *components.EventContext, e xui.KeyEvent) {
 		// prompt opened rather than staying on a match nobody picked.
 		p.searchMode = false
 		p.searchQuery = ""
-		p.matches = nil
+		p.search = codesearch.New(p.lines)
 		p.jumpTo(p.searchFrom)
 	case xui.KeyEnter:
 		p.searchMode = false
@@ -327,7 +327,7 @@ func (p *Code) handleRune(ctx *components.EventContext, r rune) string {
 	case '/':
 		p.searchMode = true
 		p.searchQuery = ""
-		p.matches = nil
+		p.search = codesearch.New(p.lines)
 		p.searchFrom = p.pos()
 		ctx.ConsumeAndRedraw()
 		return ""
@@ -375,7 +375,7 @@ func (p *Code) load(path string, line int) error {
 	p.abs = abs
 	p.rel = relPath(p.cwd, abs)
 	p.lines = lines
-	p.lowered = nil // the next search builds its copy from these lines
+	p.search = codesearch.New(lines)
 	p.hl = codeview.Highlight(abs, lines, p.styles)
 	p.loadErr = ""
 	p.selecting = false
@@ -711,6 +711,8 @@ func (p *Code) snapshot(ctx components.DrawContext) codeview.Model {
 		Highlight:  p.hl,
 		CursorLine: p.line,
 		CursorCol:  displayCol(p.lineText(), p.col, ctx.Method),
+		Match:      p.searchQuery,
+		MatchFold:  p.search.Folded(),
 		Scroll:     p.scroll,
 		XScroll:    p.xScroll,
 		ViewH:      p.viewH,
@@ -801,59 +803,49 @@ var codeHelp = []codeview.Hint{
 	{Key: "q", Action: "QUIT"},
 }
 
-// updateSearch rebuilds the match list for the query typed so far and lands the
-// caret on the first match at or below the line the prompt opened on, wrapping
-// to the top when the query only matches above it. Anchoring on that opening
-// line, not on the caret, is what keeps the caret from walking down the file as
-// characters are added to the query.
+// updateSearch recomputes the match set for the query typed so far and lands
+// the caret on the first hit at or below the line the prompt opened on,
+// wrapping to the top when the query only matches above it. Anchoring on that
+// opening line, not on the caret, is what keeps the caret from walking down
+// the file as characters are added to the query.
 func (p *Code) updateSearch() {
-	q := strings.ToLower(p.searchQuery)
-	p.matches = p.matches[:0]
-	if q == "" {
-		return
-	}
-	p.ensureLowered()
-	for i, line := range p.lowered {
-		if strings.Contains(line, q) {
-			p.matches = append(p.matches, i)
-		}
-	}
-	if len(p.matches) > 0 {
-		p.jumpToLine(p.matches[p.firstMatchAtOrAfter(p.searchFrom.line)])
+	p.search.Update(p.searchQuery)
+	if hit, ok := p.search.AtOrAfter(p.searchFrom.line); ok {
+		p.jumpToHit(hit)
 	}
 }
 
-// ensureLowered builds the lowercase copy search scans. One pass per file beats
-// a ToLower per line per keystroke: on an 8 MiB file the first character typed
-// pays ~9 ms once, and the ones after it scan in ~1 ms.
-func (p *Code) ensureLowered() {
-	if p.lowered != nil {
-		return
-	}
-	p.lowered = make([]string, len(p.lines))
-	for i, line := range p.lines {
-		p.lowered[i] = strings.ToLower(line)
-	}
+// jumpToHit puts the caret on a hit: the caret belongs on the match's first
+// byte, not on the indentation ahead of it.
+func (p *Code) jumpToHit(hit codesearch.Hit) {
+	p.line = clampLine(hit.Line, len(p.lines))
+	p.col = clampCol(p.lineText(), hit.Col)
+	p.clamp()
+	p.reveal()
 }
 
-// moveMatch steps n (dir > 0) and N (dir < 0) from the caret. Measuring from
-// the caret rather than from the index of the match last visited is what stops
-// n from stepping backwards after a j or k.
+// moveMatch steps n (dir > 0) and N (dir < 0) from the caret, hit-wise: two
+// hits on one line are two steps apart. Measuring from the caret rather than
+// from the hit last visited is what stops n from stepping backwards after a
+// j or k.
 func (p *Code) moveMatch(dir int) string {
-	if len(p.matches) == 0 {
+	if len(p.search.Hits()) == 0 {
 		if p.searchQuery == "" {
 			return "" // no query to repeat: n has nothing to do
 		}
-		p.updateSearch()
-		if len(p.matches) == 0 {
+		p.search.Update(p.searchQuery)
+		if len(p.search.Hits()) == 0 {
 			return "no matches"
 		}
 	}
-	idx := p.matchBefore(p.line)
+	from := codesearch.Hit{Line: p.line, Col: p.col}
+	var hit codesearch.Hit
 	if dir > 0 {
-		idx = p.matchAfter(p.line)
+		hit, _ = p.search.After(from)
+	} else {
+		hit, _ = p.search.Before(from)
 	}
-	p.jumpToLine(p.matches[idx])
+	p.jumpToHit(hit)
 	return ""
 }
 
@@ -884,59 +876,24 @@ func (p *Code) matchLabel() string {
 	if p.searchQuery == "" {
 		return ""
 	}
-	if len(p.matches) == 0 {
+	if len(p.search.Hits()) == 0 {
 		return "no matches"
 	}
 	if i := p.matchIndex(); i >= 0 {
-		return fmt.Sprintf("%d/%d", i+1, len(p.matches))
+		return fmt.Sprintf("%d/%d", i+1, len(p.search.Hits()))
 	}
 	return ""
 }
 
-// matchIndex is where the caret sits in the match list, or -1 when its line is
-// not one of them.
+// matchIndex is where the caret sits in the hit list, or -1 when it is not on
+// a hit: the counter follows the caret, so a j/k off the match empties it.
 func (p *Code) matchIndex() int {
-	for i, m := range p.matches {
-		if m == p.line {
+	for i, h := range p.search.Hits() {
+		if h.Line == p.line && h.Col == p.col {
 			return i
 		}
 	}
 	return -1
-}
-
-// firstMatchAtOrAfter is the index of the first match on or below line, or the
-// top of the file when the query only matches above it.
-func (p *Code) firstMatchAtOrAfter(line int) int {
-	for i, m := range p.matches {
-		if m >= line {
-			return i
-		}
-	}
-	return 0
-}
-
-// matchAfter is the index of the first match below line, wrapping to the top:
-// what n does at the end of the file.
-func (p *Code) matchAfter(line int) int {
-	for i, m := range p.matches {
-		if m > line {
-			return i
-		}
-	}
-	return 0
-}
-
-// matchBefore is the index of the last match above line, wrapping to the
-// bottom: what N does at the top of the file.
-func (p *Code) matchBefore(line int) int {
-	idx := len(p.matches) - 1 // nothing above: wrap to the bottom match
-	for i, m := range p.matches {
-		if m >= line {
-			break
-		}
-		idx = i
-	}
-	return idx
 }
 
 // selectParagraph selects the paragraph around the caret: the run of non-blank

@@ -18,6 +18,7 @@ type Styles struct {
 	CursorBg  xui.Color // wash behind the cursor line; nil = no wash
 	Gutter    xui.Style // line numbers
 	Rule      xui.Style // the rule between line number and code
+	Search    xui.Style // wash behind live search hits
 	HelpBg    xui.Color // first shortcut segment; zero = terminal gray
 	HelpAltBg xui.Color // alternating shortcut segment; zero = derived from HelpBg
 	Syntax    syntax.Styles
@@ -26,10 +27,14 @@ type Styles struct {
 // ThemeStyles derives the viewer's styles from th.
 func ThemeStyles(th components.Theme) Styles {
 	return Styles{
-		Row:       th.Foreground,
-		CursorBg:  th.SelectionBg.Bg,
-		Gutter:    th.Muted,
-		Rule:      th.Border,
+		Row:      th.Foreground,
+		CursorBg: th.SelectionBg.Bg,
+		Gutter:   th.Muted,
+		Rule:     th.Border,
+		// A hit is a flag the eye must catch preattentively, so the theme's
+		// warning amber becomes a full wash behind near-black text instead of
+		// a quiet foreground accent.
+		Search:    xui.Style{Fg: xui.IndexedColor(0), Bg: th.Warning.Fg},
 		HelpBg:    helpBg(th.SelectionBg.Bg),
 		HelpAltBg: alternateHelpBg(helpBg(th.SelectionBg.Bg)),
 		Syntax:    syntax.ThemeStyles(th),

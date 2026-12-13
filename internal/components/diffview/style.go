@@ -35,6 +35,7 @@ type Styles struct {
 	FileStatus   xui.Style // the M / R letter on a file row
 	CommitHeader xui.Style
 	Meta         xui.Style
+	Search       xui.Style // wash behind live search hits
 	Syntax       syntax.Styles
 }
 
@@ -70,7 +71,10 @@ func ThemeStyles(th components.Theme) Styles {
 		FileStatus:   th.ToolName,
 		CommitHeader: th.IdentityOrSuccess(),
 		Meta:         th.Muted,
-		Syntax:       syntax.ThemeStyles(th),
+		// The code view's hit wash: the warning amber behind near-black text,
+		// so a query hit reads as a flag rather than another row tint.
+		Search: xui.Style{Fg: xui.IndexedColor(0), Bg: th.Warning.Fg},
+		Syntax: syntax.ThemeStyles(th),
 	}
 }
 

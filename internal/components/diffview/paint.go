@@ -1,12 +1,15 @@
 package diffview
 
 import (
+	"strings"
+
 	"github.com/pulseaiclub/xui"
 
 	"github.com/pulseaiclub/phi/internal/components"
 	"github.com/pulseaiclub/phi/internal/components/chrome"
 	"github.com/pulseaiclub/phi/internal/components/codeview"
 	"github.com/pulseaiclub/phi/internal/components/layout"
+	"github.com/pulseaiclub/phi/internal/util/codesearch"
 	"github.com/pulseaiclub/phi/internal/util/diffreview"
 )
 
@@ -45,6 +48,8 @@ type Model struct {
 	PromptKind  string // "/" or "note" or ""
 	CursorByte  int    // comment editor cursor
 	Highlighted map[int][]components.Span
+	Match       string // literal query to wash in the painted rows; "" = none
+	MatchFold   bool   // wash q case-insensitively (smartcase folded the query)
 	Empty       string
 }
 
@@ -241,6 +246,8 @@ func paintCoded(
 		Active:      active,
 		SelectionBg: model.Theme.SelectionBg.Bg,
 		XScroll:     model.XScroll,
+		Match:       model.Match,
+		MatchFold:   model.MatchFold,
 	}, method)
 }
 
@@ -254,6 +261,8 @@ type RowPaint struct {
 	Active      bool              // selection wash under the row instead of its change tint
 	SelectionBg xui.Color
 	XScroll     int
+	Match       string // literal search query to wash in this row; "" = none
+	MatchFold   bool   // wash q case-insensitively
 }
 
 // PaintRow paints one document row across [x, x+width) of s: the gutter and
@@ -274,18 +283,35 @@ func PaintRow(s *components.Surface, x, y, width int, p RowPaint, method xui.Wid
 	}
 	switch row.Kind {
 	case diffreview.RowFile:
-		paintFileRow(s, x, y, width, row, st, bg, method)
+		paintFileRow(s, x, y, width, p, bg, method)
 	case diffreview.RowHunk:
-		paintSpans(s, x, y, width, []components.Span{
+		spans := washMatches([]components.Span{
 			{Text: row.Prefix, Style: onBg(st.Hunk, bg)},
 			{Text: row.Code, Style: onBg(st.HunkContext, bg)},
-		}, method)
+		}, p, st)
+		paintSpans(s, x, y, width, spans, method)
 	case diffreview.RowContext, diffreview.RowAdd, diffreview.RowDelete:
 		paintCodeRow(s, x, y, width, p, bg, method)
 	default:
-		st := onBg(st.Row(row.Kind), bg)
-		s.Print(x, y, components.TruncateToWidth(row.Text, width, method), st, method)
+		text := onBg(st.Row(row.Kind), bg)
+		spans := washMatches([]components.Span{{Text: row.Text, Style: text}}, p, st)
+		paintSpans(s, x, y, width, spans, method)
 	}
+}
+
+// washMatches applies the live query's hits to the spans a row is about to
+// paint. Ranges are byte offsets into the spans' concatenated text, which is
+// exactly what the review pane feeds codesearch.Engine, so a washed hit is one
+// the match set promised.
+func washMatches(spans []components.Span, p RowPaint, st Styles) []components.Span {
+	if p.Match == "" {
+		return spans
+	}
+	var b strings.Builder
+	for _, sp := range spans {
+		b.WriteString(sp.Text)
+	}
+	return codeview.ApplyMatches(spans, codesearch.Ranges(b.String(), p.Match, p.MatchFold), st.Search)
 }
 
 // paintCodeRow lays the gutter and the code of one hunk body row.
@@ -306,6 +332,8 @@ func paintCodeRow(s *components.Surface, x, y, width int, p RowPaint, bg xui.Col
 		spans = withBg(spans, bg)
 	}
 	spans = applyInline(spans, row.Code, row.InlineSpans, st.InlineMark(row.Kind))
+	// After the inline marks so a hit wash also wins on the word blocks.
+	spans = washMatches(spans, p, st)
 	if p.XScroll > 0 {
 		spans = skipCols(spans, p.XScroll, method)
 	}
@@ -317,16 +345,15 @@ func paintCodeRow(s *components.Surface, x, y, width int, p RowPaint, bg xui.Col
 func paintFileRow(
 	s *components.Surface,
 	x, y, width int,
-	row diffreview.Row,
-	st Styles,
+	p RowPaint,
 	bg xui.Color,
 	method xui.WidthMethod,
 ) {
-	head := []components.Span{
+	row, st := p.Row, p.Styles
+	head := washMatches([]components.Span{
 		{Text: row.FileStatus.String() + "  ", Style: onBg(st.Status(row.FileStatus), bg)},
-
 		{Text: row.Text, Style: onBg(st.File, bg)},
-	}
+	}, p, st)
 	totals := withBg(StatSpans(row.Stat, st), bg)
 	totalsW := spansWidth(totals, method)
 	if totalsW > 0 && width-totalsW-2 >= 8 {

@@ -12,6 +12,7 @@ import (
 
 	"github.com/pulseaiclub/phi/internal/components"
 	"github.com/pulseaiclub/phi/internal/components/chat"
+	"github.com/pulseaiclub/phi/internal/util/codesearch"
 )
 
 // harness collects the pane's side effects so tests can assert on them.
@@ -551,19 +552,87 @@ func TestSearchWithNothingToRepeat(t *testing.T) {
 	assert.Contains(t, components.SurfaceText(h.draw()), "a.go:1:1")
 }
 
-func TestSearchScansOneLowercaseCopy(t *testing.T) {
-	h := newHarness(t, map[string]string{"a.go": "Alpha One\nbeta two\n"})
+func TestSearchSmartcaseFlipsToExactCase(t *testing.T) {
+	h := newHarness(t, map[string]string{"a.go": "Alpha One\nalpha two\n"})
 	h.pane.Open("a.go")
-	assert.Nil(t, h.pane.lowered, "no lowercase copy before the first search")
 
 	h.key(t, '/')
-	h.key(t, 'a')
-	require.Len(t, h.pane.lowered, len(h.pane.lines))
-	assert.Equal(t, "alpha one", h.pane.lowered[0])
+	for _, r := range "Alpha" {
+		h.key(t, r)
+	}
+	assert.False(t, h.pane.search.Folded(), "an uppercase rune demands exact case")
+	assert.Equal(t, []codesearch.Hit{{Line: 0, Col: 0}}, h.pane.search.Hits())
+	assert.Equal(t, 0, h.pane.col, "the caret sits on the hit, not the indent")
+	assert.False(t, h.pane.snapshot(components.DrawContext{Method: xui.WidthUnicode}).MatchFold)
 
-	// Reopening drops the copy: it belongs to the lines it was built from.
+	h.code(t, xui.KeyEscape)
+	h.key(t, '/')
+	for _, r := range "alpha" {
+		h.key(t, r)
+	}
+	assert.True(t, h.pane.search.Folded(), "an all-lowercase query folds")
+	assert.Equal(t, []codesearch.Hit{{Line: 0, Col: 0}, {Line: 1, Col: 0}}, h.pane.search.Hits())
+
+	h.code(t, xui.KeyEscape)
+	assert.Empty(t, h.pane.snapshot(components.DrawContext{Method: xui.WidthUnicode}).Match,
+		"Esc clears the query, so nothing washes")
+}
+
+func TestSearchLandsOnTheHitColumn(t *testing.T) {
+	h := newHarness(t, map[string]string{"a.go": "alpha one\nbeta two\n"})
 	h.pane.Open("a.go")
-	assert.Nil(t, h.pane.lowered)
+
+	h.key(t, '/')
+	for _, r := range "two" {
+		h.key(t, r)
+	}
+	assert.Equal(t, 1, h.pane.line)
+	assert.Equal(t, 5, h.pane.col, "the caret sits on the hit, not the line's indent")
+
+	h.code(t, xui.KeyEnter)
+	assert.Contains(t, components.SurfaceText(h.draw()), "a.go:2:6")
+}
+
+func TestSearchGrowthFiltersInsteadOfRescanning(t *testing.T) {
+	h := newHarness(t, map[string]string{"a.go": "alpha\nalpha beta\ngamma\n"})
+	h.pane.Open("a.go")
+
+	h.key(t, '/')
+	for _, r := range "alpha" {
+		h.key(t, r)
+	}
+	require.Equal(t, []codesearch.Hit{{Line: 0, Col: 0}, {Line: 1, Col: 0}}, h.pane.search.Hits())
+
+	// A grown query retests the lines it already had: the set may only shrink.
+	h.key(t, ' ')
+	assert.Equal(t, []codesearch.Hit{{Line: 1, Col: 0}}, h.pane.search.Hits())
+	assert.Equal(t, 1, h.pane.line)
+
+	// A shrunk query needs the rescan: matches can reappear anywhere.
+	h.code(t, xui.KeyBackspace)
+	assert.Equal(t, []codesearch.Hit{{Line: 0, Col: 0}, {Line: 1, Col: 0}}, h.pane.search.Hits())
+}
+
+// n walks hits, not lines: vim steps between two matches on one line, and so
+// does the counter riding next to them.
+func TestSearchNextWalksHitsNotLines(t *testing.T) {
+	h := newHarness(t, map[string]string{"a.go": "a x x b\nx\n"})
+	h.pane.Open("a.go")
+
+	h.key(t, '/')
+	h.key(t, 'x')
+	h.code(t, xui.KeyEnter)
+	require.Equal(t, 0, h.pane.line)
+	require.Equal(t, 2, h.pane.col, "the first hit, on its column")
+
+	h.key(t, 'n')
+	assert.Equal(t, 0, h.pane.line)
+	assert.Equal(t, 4, h.pane.col, "n walks to the second hit on the same line")
+	assert.Contains(t, components.SurfaceText(h.draw()), "2/3")
+
+	h.key(t, 'n')
+	assert.Equal(t, 1, h.pane.line)
+	assert.Equal(t, 0, h.pane.col)
 }
 
 func TestSelectParagraph(t *testing.T) {
@@ -657,7 +726,7 @@ func TestReopenDropsPromptState(t *testing.T) {
 	h.pane.Close()
 	assert.False(t, h.pane.searchMode)
 	assert.Empty(t, h.pane.searchQuery)
-	assert.Nil(t, h.pane.matches)
+	assert.Empty(t, h.pane.search.Hits())
 
 	h.pane.Open("a.go")
 	h.key(t, ':')

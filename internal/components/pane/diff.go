@@ -13,9 +13,11 @@ import (
 	"github.com/pulseaiclub/xui"
 
 	"github.com/pulseaiclub/phi/internal/components"
+	"github.com/pulseaiclub/phi/internal/components/chrome"
 	"github.com/pulseaiclub/phi/internal/components/codeview"
 	"github.com/pulseaiclub/phi/internal/components/diffview"
 	"github.com/pulseaiclub/phi/internal/components/listpicker"
+	"github.com/pulseaiclub/phi/internal/util/codesearch"
 	"github.com/pulseaiclub/phi/internal/util/diffreview"
 	"github.com/pulseaiclub/phi/internal/util/gitx"
 )
@@ -49,10 +51,14 @@ type Diff struct {
 	pendingG       bool
 	pendingBracket rune
 
-	searchMode    bool
-	searchQuery   string
-	searchMatches []int
-	searchIndex   int
+	// The search is the code pane's: / types into codesearch.Engine, hits wash
+	// in the rows, and n/N steps hit-wise. The cursor is row-granular, so the
+	// last landed hit rides alongside to keep same-row steps apart.
+	searchMode  bool
+	searchQuery string
+	search      *codesearch.Engine
+	searchHit   codesearch.Hit
+	searchFrom  int
 
 	commentEdit   bool
 	commentBody   string
@@ -85,6 +91,7 @@ func NewDiff(
 		onCopy:   onCopy,
 		onToast:  onToast,
 		picker:   listpicker.Picker{Theme: theme},
+		search:   codesearch.New(nil),
 	}
 	p.picker.OnAccept = p.acceptPicker
 	return p
@@ -190,6 +197,9 @@ func (p *Diff) openParsed(input, loadErr string, keepNotes bool) {
 	p.err = loadErr
 	p.help = false
 	p.searchMode = false
+	p.searchQuery = ""
+	p.search = codesearch.New(nil)
+	p.searchHit = codesearch.Hit{}
 	p.commentEdit = false
 	p.picker.Hide()
 	p.pendingG = false
@@ -234,6 +244,7 @@ func (p *Diff) openParsed(input, loadErr string, keepNotes bool) {
 		}
 	}
 	p.highlighted = diffview.HighlightRows(p.rows, p.styles)
+	p.search = codesearch.New(p.searchLines())
 	p.cursor = 0
 	p.scroll = 0
 	p.xScroll = 0
@@ -425,7 +436,8 @@ func (p *Diff) handleRune(ctx *components.EventContext, r rune) {
 	case '/':
 		p.searchMode = true
 		p.searchQuery = ""
-		p.searchMatches = nil
+		p.search = codesearch.New(p.searchLines())
+		p.searchFrom = p.cursor
 	case 'n':
 		p.moveSearch(1)
 	case 'N':
@@ -460,7 +472,8 @@ func (p *Diff) handleSearchKey(ctx *components.EventContext, e xui.KeyEvent) {
 	case xui.KeyEscape:
 		p.searchMode = false
 		p.searchQuery = ""
-		p.searchMatches = nil
+		p.search = codesearch.New(p.searchLines())
+		p.searchHit = codesearch.Hit{}
 	case xui.KeyEnter:
 		p.searchMode = false
 	case xui.KeyBackspace:
@@ -652,39 +665,80 @@ func (p *Diff) acceptPicker(item listpicker.Item) {
 	p.setCursor(row)
 }
 
-func (p *Diff) updateSearch() {
-	q := strings.ToLower(p.searchQuery)
-	p.searchMatches = p.searchMatches[:0]
-	if q == "" {
-		return
-	}
+// searchLines is the searchable text of each row: exactly the text its painted
+// spans carry, so a washed hit is always one the match set promised.
+func (p *Diff) searchLines() []string {
+	lines := make([]string, len(p.rows))
 	for i, row := range p.rows {
-		hay := strings.ToLower(row.Code + " " + row.Text + " " + row.FileName)
-		if strings.Contains(hay, q) {
-			p.searchMatches = append(p.searchMatches, i)
+		switch row.Kind {
+		case diffreview.RowFile:
+			lines[i] = row.FileStatus.String() + "  " + row.Text
+		case diffreview.RowHunk:
+			lines[i] = row.Prefix + row.Code
+		case diffreview.RowContext, diffreview.RowAdd, diffreview.RowDelete:
+			lines[i] = row.Code
+		default:
+			lines[i] = row.Text
 		}
 	}
-	if len(p.searchMatches) > 0 {
-		p.searchIndex = 0
-		p.setCursor(p.searchMatches[0])
+	return lines
+}
+
+// updateSearch recomputes the match set and lands on the first hit at or below
+// the row the prompt opened on, wrapping to the top when the query only
+// matches above it. Anchoring on the opening row keeps the cursor from walking
+// down the diff as the query grows.
+func (p *Diff) updateSearch() {
+	p.search.Update(p.searchQuery)
+	if hit, ok := p.search.AtOrAfter(p.searchFrom); ok {
+		p.searchHit = hit
+		p.setCursor(hit.Line)
 	}
 }
 
+// moveSearch steps n (dir > 0) and N (dir < 0) hit-wise. The cursor carries no
+// column, so a row's hits are stepped through the last landed hit and rows are
+// crossed from the cursor itself.
 func (p *Diff) moveSearch(dir int) {
-	if len(p.searchMatches) == 0 {
-		if p.searchQuery != "" {
-			p.updateSearch()
+	if len(p.search.Hits()) == 0 {
+		if p.searchQuery == "" {
+			return
 		}
-		if len(p.searchMatches) == 0 {
+		p.search.Update(p.searchQuery)
+		if len(p.search.Hits()) == 0 {
 			p.toast("no matches")
 			return
 		}
 	}
-	p.searchIndex = (p.searchIndex + dir) % len(p.searchMatches)
-	if p.searchIndex < 0 {
-		p.searchIndex = len(p.searchMatches) - 1
+	from := codesearch.Hit{Line: p.cursor, Col: -1}
+	if p.searchHit.Line == p.cursor {
+		from = p.searchHit
 	}
-	p.setCursor(p.searchMatches[p.searchIndex])
+	var hit codesearch.Hit
+	if dir > 0 {
+		hit, _ = p.search.After(from)
+	} else {
+		hit, _ = p.search.Before(from)
+	}
+	p.searchHit = hit
+	p.setCursor(hit.Line)
+}
+
+// matchLabel is the landed hit's place in the set: "2/5", or "no matches" for
+// a query that hit nothing, or "" when no query is live.
+func (p *Diff) matchLabel() string {
+	if p.searchQuery == "" {
+		return ""
+	}
+	if len(p.search.Hits()) == 0 {
+		return "no matches"
+	}
+	for i, h := range p.search.Hits() {
+		if h == p.searchHit {
+			return fmt.Sprintf("%d/%d", i+1, len(p.search.Hits()))
+		}
+	}
+	return ""
 }
 
 func (p *Diff) jumpFile(dir int) {
@@ -895,7 +949,11 @@ func (p *Diff) Draw(ctx components.DrawContext) components.Surface {
 	if p.commentEdit {
 		kind, prompt, cur = "note", p.commentBody, p.commentCur
 	} else if p.searchMode {
-		kind, prompt = "/", p.searchQuery
+		kind = "/"
+		prompt = p.searchQuery
+		if label := p.matchLabel(); label != "" {
+			prompt += "  " + label
+		}
 	}
 
 	status := p.status
@@ -903,6 +961,11 @@ func (p *Diff) Draw(ctx components.DrawContext) components.Surface {
 		status = p.err
 	} else if loc := p.location(); loc != "" {
 		status = loc
+	}
+	if !p.searchMode {
+		if label := p.matchLabel(); label != "" {
+			status += chrome.Sep + label
+		}
 	}
 
 	surf := diffview.Paint(ctx, diffview.Model{
@@ -921,6 +984,8 @@ func (p *Diff) Draw(ctx components.DrawContext) components.Surface {
 		PromptKind:  kind,
 		CursorByte:  cur,
 		Highlighted: p.highlighted,
+		Match:       p.searchQuery,
+		MatchFold:   p.search.Folded(),
 		Empty:       p.emptyText(),
 	})
 	if p.picker.Open {

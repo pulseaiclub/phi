@@ -237,6 +237,36 @@ func rowKindIndex(rows []diffreview.Row, kind diffreview.RowKind) int {
 	return -1
 }
 
+// A live query washes its hits inside the painted row: the code text starts
+// after the gutter, and the wash lands on the query's own bytes.
+func TestPaintRowWashesSearchHits(t *testing.T) {
+	th := components.DefaultTheme()
+	st := ThemeStyles(th)
+	s := components.NewSurface(40, 1, nil)
+	PaintRow(&s, 0, 0, 40, RowPaint{
+		Row:       diffreview.Row{Kind: diffreview.RowAdd, Code: "one needle two", Gutter: "+"},
+		Gutter:    "+",
+		Styles:    st,
+		Match:     "needle",
+		MatchFold: true,
+	}, xui.WidthUnicode)
+
+	assert.Equal(t, "n", s.Buffer[5].Char, "the hit starts at code byte 4, after the 1-cell gutter")
+	assert.Equal(t, st.Search.Bg, s.Buffer[5].Style.Bg)
+	assert.NotEqual(t, st.Search.Bg, s.Buffer[1].Style.Bg, "code bytes outside the query stay plain")
+
+	// A file row's hit inside the path washes too, past the status prefix.
+	f := components.NewSurface(40, 1, nil)
+	PaintRow(&f, 0, 0, 40, RowPaint{
+		Row:       diffreview.Row{Kind: diffreview.RowFile, FileStatus: diffreview.FileModified, Text: "a/b.go"},
+		Styles:    st,
+		Match:     "b.go",
+		MatchFold: true,
+	}, xui.WidthUnicode)
+	assert.Equal(t, "b", f.Buffer[5].Char, "M  a/ is three bytes of prefix before the path hit")
+	assert.Equal(t, st.Search.Bg, f.Buffer[5].Style.Bg, "the path hit washes after the M  prefix")
+}
+
 // An added row is one tinted bar: the wash runs under the gutter, the code,
 // and the empty cells out to the right edge, so the gutter starts at column
 // 0. A context row has neither wash.
