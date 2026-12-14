@@ -10,6 +10,14 @@ This project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.htm
 
 ### Added
 
+- The `/code` viewer speaks Vim's `g` prefix: pressing `g` swaps the shortcut
+  ribbon to Zellij-style completions (`gg TOP | G BOTTOM`) until the prefix is
+  spent, and `Esc` cancels the pending prefix instead of closing the pane.
+  Symbol motions (`gd`/`gr`/`gs`) stay out until a language server can back
+  them.
+- The `/code` search gets the same Zellij-style ribbon: `enter CONFIRM |
+  esc CANCEL` while a `/` query is being typed, and `n NEXT | N PREV` once the
+  query is committed.
 - The `/code` viewer moves by Vim word: `w`/`W` forward and `b`/`B` back,
   punctuation runs are words of their own, empty lines stop the motion, and
   the uppercase forms treat every run of non-blank characters as one word.

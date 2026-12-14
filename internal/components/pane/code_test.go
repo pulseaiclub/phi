@@ -58,6 +58,15 @@ func (h *harness) draw() components.Surface {
 	})
 }
 
+// drawWide draws wide: the hint ribbon truncates from the front, so
+// full-ribbon assertions need more room than the default pane gives them.
+func (h *harness) drawWide() components.Surface {
+	return h.pane.Draw(components.DrawContext{
+		Max:    components.Size{Width: 120, Height: 12},
+		Method: xui.WidthUnicode,
+	})
+}
+
 func TestOpenLoadsFileAndActivates(t *testing.T) {
 	h := newHarness(t, map[string]string{"src/a.go": "package main\n\nfunc main() {}\n"})
 
@@ -712,6 +721,88 @@ func TestGotoLine(t *testing.T) {
 	h.key(t, ':')
 	h.code(t, xui.KeyEnter)
 	assert.Equal(t, 49, h.pane.line)
+}
+
+func TestGPrefixSwapsTheHintBarToItsCompletions(t *testing.T) {
+	h := newHarness(t, map[string]string{"a.go": "one\ntwo\n"})
+	h.pane.Open("a.go")
+
+	assert.Equal(t, codeHelp, h.pane.helpHints())
+	text := components.SurfaceText(h.drawWide())
+	assert.Contains(t, text, "q QUIT", "the resting ribbon")
+
+	h.key(t, 'g')
+	require.True(t, h.pane.pendingG)
+	text = components.SurfaceText(h.drawWide())
+	assert.Contains(t, text, "gg TOP")
+	assert.Contains(t, text, "G BOTTOM")
+	assert.NotContains(t, text, "j/k", "the prefix replaces the resting ribbon")
+
+	h.code(t, xui.KeyEscape)
+	assert.False(t, h.pane.pendingG)
+	assert.True(t, h.pane.Active(), "esc cancels the pending prefix, not the pane")
+	assert.Equal(t, codeHelp, h.pane.helpHints(), "the resting ribbon is back")
+	assert.Contains(t, components.SurfaceText(h.drawWide()), "q QUIT")
+}
+
+// An unknown completion spends the prefix without moving; arrows fall through
+// as plain motions.
+func TestUnknownGCompletionSpendsThePrefix(t *testing.T) {
+	h := newHarness(t, map[string]string{"a.go": "one\ntwo\nthree\n"})
+	h.pane.Open("a.go")
+	h.key(t, 'j')
+	require.Equal(t, 1, h.pane.line)
+
+	h.key(t, 'g')
+	h.key(t, 'x')
+	assert.False(t, h.pane.pendingG)
+	assert.Equal(t, 1, h.pane.line, "a spent prefix moves nothing")
+
+	h.key(t, 'g')
+	h.code(t, xui.KeyDown)
+	assert.False(t, h.pane.pendingG)
+	assert.Equal(t, 2, h.pane.line, "special keys act as motions")
+}
+
+// The search prompt and a committed query each get their own ribbon: what
+// completes / while typing, then what repeats it (n/N).
+func TestSearchSwapsTheHintBar(t *testing.T) {
+	h := newHarness(t, map[string]string{"a.go": "alpha one\nbeta two\nalpha three\n"})
+	h.pane.Open("a.go")
+
+	h.key(t, '/')
+	require.True(t, h.pane.searchMode)
+	assert.Equal(t, searchHelp, h.pane.helpHints())
+	text := components.SurfaceText(h.drawWide())
+	assert.Contains(t, text, "enter CONFIRM")
+	assert.Contains(t, text, "esc CANCEL")
+
+	for _, r := range "alpha" {
+		h.key(t, r)
+	}
+	h.code(t, xui.KeyEnter)
+	require.False(t, h.pane.searchMode)
+	assert.Equal(t, searchNextHelp, h.pane.helpHints())
+	text = components.SurfaceText(h.drawWide())
+	assert.Contains(t, text, "n NEXT")
+	assert.Contains(t, text, "N PREV")
+
+	h.key(t, 'n')
+	assert.Equal(t, 2, h.pane.line, "n still walks the matches")
+}
+
+// A completion spends the prefix and the resting ribbon comes back.
+func TestGPrefixHintReturnsAfterCompletion(t *testing.T) {
+	h := newHarness(t, map[string]string{"a.go": "one\ntwo\n"})
+	h.pane.Open("a.go")
+
+	h.key(t, 'g')
+	require.True(t, h.pane.pendingG)
+	h.key(t, 'g')
+
+	assert.False(t, h.pane.pendingG, "the completion spent the prefix")
+	assert.Equal(t, codeHelp, h.pane.helpHints(), "the resting ribbon is back")
+	assert.NotContains(t, components.SurfaceText(h.drawWide()), "gg TOP")
 }
 
 func TestReopenDropsPromptState(t *testing.T) {

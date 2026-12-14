@@ -225,10 +225,15 @@ func (p *Code) handleGotoKey(ctx *components.EventContext, e xui.KeyEvent) {
 // handleKey runs one key against pane state. It returns a toast to raise, which
 // the caller delivers once the key is done with.
 func (p *Code) handleKey(ctx *components.EventContext, e xui.KeyEvent) string {
-	if e.Code == xui.KeyEscape && p.selecting {
-		// Cancel the selection first: losing a ten-line pick to a close that was
-		// meant to undo it is worse than one extra Esc.
-		p.selecting = false
+	if e.Code == xui.KeyEscape && (p.selecting || p.pendingG) {
+		// Cancel the innermost state first: losing a ten-line pick or a g
+		// prompt the hint bar just advertised to a close that was meant to
+		// undo it is worse than one extra Esc.
+		if p.selecting {
+			p.selecting = false
+		} else {
+			p.pendingG = false
+		}
 		ctx.ConsumeAndRedraw()
 		return ""
 	}
@@ -240,7 +245,8 @@ func (p *Code) handleKey(ctx *components.EventContext, e xui.KeyEvent) string {
 		ctx.ConsumeAndRedraw()
 		return ""
 	}
-	if p.handlePending(ctx, e) {
+	if p.handlePending(e) {
+		ctx.ConsumeAndRedraw()
 		return ""
 	}
 
@@ -283,16 +289,20 @@ func (p *Code) handleKey(ctx *components.EventContext, e xui.KeyEvent) string {
 	return ""
 }
 
-func (p *Code) handlePending(ctx *components.EventContext, e xui.KeyEvent) bool {
+// handlePending resolves a pending g prefix: gg goes to the top. An unknown
+// rune spends the prefix without moving; non-rune keys fall through as plain
+// motions. Symbol motions (gd/gr/gs) wait for a language server.
+func (p *Code) handlePending(e xui.KeyEvent) bool {
 	if !p.pendingG {
 		return false
 	}
 	p.pendingG = false
-	if e.Code != xui.KeyRune || e.Rune != 'g' {
+	if e.Code != xui.KeyRune {
 		return false
 	}
-	p.line, p.col, p.scroll, p.xScroll = 0, 0, 0, 0
-	ctx.ConsumeAndRedraw()
+	if e.Rune == 'g' {
+		p.line, p.col, p.scroll, p.xScroll = 0, 0, 0, 0
+	}
 	return true
 }
 
@@ -705,7 +715,7 @@ func (p *Code) snapshot(ctx components.DrawContext) codeview.Model {
 		Styles:     p.styles,
 		Title:      "code" + chrome.Sep + p.title(),
 		Status:     p.status(),
-		Help:       codeHelp,
+		Help:       p.helpHints(),
 		Path:       p.abs,
 		Lines:      p.lines,
 		Highlight:  p.hl,
@@ -794,6 +804,7 @@ func (p *Code) emptyText() string {
 var codeHelp = []codeview.Hint{
 	{Key: "j/k", Action: "MOVE"},
 	{Key: "w/b", Action: "WORD"},
+	{Key: "g", Action: "GOTO"},
 	{Key: "/", Action: "FIND"},
 	{Key: ":", Action: "LINE"},
 	{Key: "v", Action: "SELECT"},
@@ -801,6 +812,40 @@ var codeHelp = []codeview.Hint{
 	{Key: "a", Action: "ADD"},
 	{Key: "esc", Action: "CLOSE"},
 	{Key: "q", Action: "QUIT"},
+}
+
+// gHelp takes over the ribbon while a g prefix is pending, Zellij style: the
+// pressed prefix shows what completes it.
+var gHelp = []codeview.Hint{
+	{Key: "gg", Action: "TOP"},
+	{Key: "G", Action: "BOTTOM"},
+}
+
+// searchHelp is the ribbon while a / query is being typed; the prompt jumps
+// live, so the only pending decisions are keeping or dropping it.
+var searchHelp = []codeview.Hint{
+	{Key: "enter", Action: "CONFIRM"},
+	{Key: "esc", Action: "CANCEL"},
+}
+
+// searchNextHelp rides along once a query is committed: n/N repeat it.
+var searchNextHelp = []codeview.Hint{
+	{Key: "n", Action: "NEXT"},
+	{Key: "N", Action: "PREV"},
+}
+
+// helpHints swaps the ribbon to whatever mode is live, Zellij style: the
+// pressed prefix shows what completes it.
+func (p *Code) helpHints() []codeview.Hint {
+	switch {
+	case p.searchMode:
+		return searchHelp
+	case p.pendingG:
+		return gHelp
+	case p.searchQuery != "":
+		return searchNextHelp
+	}
+	return codeHelp
 }
 
 // updateSearch recomputes the match set for the query typed so far and lands
