@@ -33,10 +33,6 @@ func ParseDiffArgs(args []string) (*DiffRequest, error) {
 	case string(DiffLocal), string(DiffStaged), string(DiffLast):
 		request.Mode = DiffMode(strings.ToLower(args[0]))
 		start = 1
-	case "head":
-		return nil, errors.New("/diff HEAD was replaced by /diff last")
-	case "--staged", "--cached":
-		return nil, fmt.Errorf("/diff %s was replaced by /diff staged", args[0])
 	case "--":
 		return nil, errors.New("custom Git commands are not supported by /diff; use !git ... instead")
 	default:

@@ -37,8 +37,9 @@ This project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.htm
   `local` shows every uncommitted change (staged, unstaged, and untracked),
   `staged` the index, and `last` the most recent commit. Paths always use
   `@path` and are literal pathspecs, so a file named like a branch stays a
-  file. The mode names are user-facing: `HEAD`, `--cached`, and `git show`
-  never appear in the command, its errors, or the overlay title.
+  file. The overlay title uses the mode names (`Local changes`, `Staged
+  changes`, `Last commit`); old spellings such as `HEAD` and `--cached` are
+  rejected as unknown modes instead of prompting for a replacement.
 
 ### Fixed
 

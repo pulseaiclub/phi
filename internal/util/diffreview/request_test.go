@@ -24,8 +24,17 @@ func TestParseDiffArgs(t *testing.T) {
 		{name: "default paths", args: []string{"@a.go"}, want: &DiffRequest{
 			Mode: DiffLocal, Paths: []string{"a.go"},
 		}},
-		{name: "legacy head", args: []string{"HEAD"}, err: "/diff HEAD was replaced by /diff last"},
-		{name: "legacy staged", args: []string{"--cached"}, err: "/diff --cached was replaced by /diff staged"},
+		{name: "legacy head", args: []string{"HEAD"}, err: `unknown diff mode "HEAD"; use local, staged, or last`},
+		{
+			name: "legacy staged",
+			args: []string{"--staged"},
+			err:  `unknown diff mode "--staged"; use local, staged, or last`,
+		},
+		{
+			name: "legacy cached",
+			args: []string{"--cached"},
+			err:  `unknown diff mode "--cached"; use local, staged, or last`,
+		},
 		{
 			name: "passthrough",
 			args: []string{"--", "git", "show", "HEAD~1"},

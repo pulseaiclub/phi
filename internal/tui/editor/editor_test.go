@@ -305,8 +305,9 @@ func TestDiffRejectsLegacyArguments(t *testing.T) {
 		args []string
 		want string
 	}{
-		{name: "head", args: []string{"HEAD"}, want: "/diff HEAD was replaced by /diff last"},
-		{name: "cached", args: []string{"--cached"}, want: "/diff --cached was replaced by /diff staged"},
+		{name: "head", args: []string{"HEAD"}, want: `unknown diff mode "HEAD"`},
+		{name: "cached", args: []string{"--cached"}, want: `unknown diff mode "--cached"`},
+		{name: "staged flag", args: []string{"--staged"}, want: `unknown diff mode "--staged"`},
 		{name: "passthrough", args: []string{"--", "git", "show", "HEAD~1"}, want: "custom Git commands are not supported"},
 		{name: "revision", args: []string{"HEAD~1"}, want: `unknown diff mode "HEAD~1"`},
 		{name: "bare path", args: []string{"local", "a.txt"}, want: "diff paths must use @path"},
