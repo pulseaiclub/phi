@@ -33,8 +33,6 @@ func ParseDiffArgs(args []string) (*DiffRequest, error) {
 	case string(DiffLocal), string(DiffStaged), string(DiffLast):
 		request.Mode = DiffMode(strings.ToLower(args[0]))
 		start = 1
-	case "--":
-		return nil, errors.New("custom Git commands are not supported by /diff; use !git ... instead")
 	default:
 		if !strings.HasPrefix(args[0], "@") {
 			return nil, fmt.Errorf("unknown diff mode %q; use local, staged, or last", args[0])

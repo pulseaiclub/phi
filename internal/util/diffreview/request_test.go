@@ -38,7 +38,7 @@ func TestParseDiffArgs(t *testing.T) {
 		{
 			name: "passthrough",
 			args: []string{"--", "git", "show", "HEAD~1"},
-			err:  "custom Git commands are not supported by /diff; use !git ... instead",
+			err:  `unknown diff mode "--"; use local, staged, or last`,
 		},
 		{name: "revision", args: []string{"HEAD~1"}, err: `unknown diff mode "HEAD~1"; use local, staged, or last`},
 		{
