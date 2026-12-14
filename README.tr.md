@@ -49,14 +49,6 @@
 
 phi'ye sponsor olmak ister misiniz? <a href="mailto:zhengel2022@163.com">zhengel2022@163.com</a> adresinden ulaşın.
 
-<table>
-<tr>
-<tr>
-<td align="center" width="50%"><a href="https://mozhenzhen.com/go/phi"><img src="assets/sponsor/mozz-en.png" alt="Mozhenzhen" width="100%" /></a></td>
-<td valign="top" width="50%">🐼 <strong>İş Ortağı Seçimi: Yapay zekaya fazla ödemeyi bırakın! Pahalı API'ler? Sahte modeller? Kazıklanıyor musunuz? Satın almadan önce <a href="https://mozhenzhen.com/go/phi">Mozhenzhen</a>'e göz atın:</strong><br/><br/>🏷️ <strong>Jetonlara fazla ödemekten bıktınız mı? [Fiyat Kontrolü]</strong> 2.000+ model · 350B+ ilan. Resmi abonelikleri, API aktarıcılarını ve kullandıkça öde fiyatlarını yan yana karşılaştırın.<br/>🛡️ <strong>Sahte veya kısılmış modellerden mi endişelisiniz? [Doğrulama]</strong> 5.000+ API aktarıcısı · 100B doğrulama raporu. Gerçek geliştirici incelemelerini kontrol edin ve model özgünlüğünü denetleyin.<br/>🧭 <strong>Güvenilir hesaplar veya bakiye yüklemeleri mi arıyorsunuz? [Hesap ve Yükleme Dizini]</strong> 1.200+ satıcı · 20B+ ürün (hesaplar, yüklemeler, ekip koltukları) peşin fiyat, teslimat hızı ve garanti koşullarıyla.<br/>🎁 <strong>Ücretsiz API kredisi mi arıyorsunuz? [Ücretsiz Avantajlar]</strong> Günlük güncellenen ücretsiz katmanlar, promosyonlar ve istediğiniz zaman alabileceğiniz topluluk aktarım merkezleri.<br/>⭐ <strong>Her Zaman Ücretsiz · Mozhenzhen yapay zeka hizmetleri satmaz — sıralamalar tamamen veri odaklıdır</strong> 👉 Şimdi kontrol edin: <a href="https://mozhenzhen.com/go/phi">mozhenzhen.com</a></td>
-</tr>
-</table>
-
 ## Hızlı başlangıç
 
 En son sürümü kurun (macOS / Linux):
