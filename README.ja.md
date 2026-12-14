@@ -49,14 +49,6 @@
 
 スポンサーになりたいですか？ <a href="mailto:zhengel2022@163.com">zhengel2022@163.com</a> までご連絡ください。
 
-<table>
-<tr>
-<tr>
-<td align="center" width="50%"><a href="https://mozhenzhen.com/go/phi"><img src="assets/sponsor/mozz-en.png" alt="Mozhenzhen" width="100%" /></a></td>
-<td valign="top" width="50%">🐼 <strong>パートナーおすすめ: AIに過剰な出費をやめろ！高額API？偽モデル？騙されてない？購入前に <a href="https://mozhenzhen.com/go/phi">Mozhenzhen</a> をチェック：</strong><br/><br/>🏷️ <strong>トークンに過剰支払いにうんざり？[価格チェック]</strong> 2,000以上のモデル · 35万以上のリスト。公式サブスクリプション、APIリレー、従量課金の料金を横並びで比較。<br/>🛡️ <strong>偽モデルや性能低下モデルが心配？[検証]</strong> 5,000以上のAPIリレー · 10万以上のレポート。開発者の実際のレビューを確認し、モデルの正当性を検証。<br/>🧭 <strong>信頼できるアカウントやチャージを探している？[アカウント＆チャージディレクトリ]</strong> 1,200以上の販売者 · 2万以上の商品（アカウント、チャージ、チーム席）で、事前価格、納品速度、保証条件を確認。<br/>🎁 <strong>無料APIクレジットが欲しい？[無料特典]</strong> 毎日更新される無料プラン、プロモーション、コミュニティリレーハブをいつでもゲット。<br/>⭐ <strong>常に無料 · MozhenzhenはAIサービスを販売しない — ランキングは完全にデータドリブン</strong> 👉 今すぐチェック: <a href="https://mozhenzhen.com/go/phi">mozhenzhen.com</a></td>
-</tr>
-</table>
-
 ## クイックスタート
 
 最新リリースをインストール（macOS / Linux）：

@@ -49,14 +49,6 @@
 
 Interested in sponsoring phi? Reach out at <a href="mailto:zhengel2022@163.com">zhengel2022@163.com</a>.
 
-<table>
-<tr>
-<tr>
-<td align="center" width="50%"><a href="https://mozhenzhen.com/go/phi"><img src="assets/sponsor/mozz-en.png" alt="Mozhenzhen" width="100%" /></a></td>
-<td valign="top" width="50%">🐼 <strong>Partner Pick: Stop overpaying for AI! Overpriced APIs? Fake models? Getting ripped off? Check <a href="https://mozhenzhen.com/go/phi">Mozhenzhen</a> before you buy:</strong><br/><br/>🏷️ <strong>Tired of overpaying for tokens? [Price Check]</strong> 2,000+ models · 350K+ listings. Compare official subscriptions, API relays, and pay-as-you-go rates side-by-side.<br/>🛡️ <strong>Worried about fake or nerfed models? [Verification]</strong> 5,000+ API relays · 100K verification reports. Check real developer reviews and audit model authenticity.<br/>🧭 <strong>Looking for reliable accounts or top-ups? [Account &amp; Top-Up Directory]</strong> 1,200+ sellers · 20K+ products (accounts, top-ups, team seats) with upfront pricing, delivery speed, and warranty terms.<br/>🎁 <strong>Looking for free API credits? [Free Perks]</strong> Daily updated free tiers, promos, and community relay hubs you can claim anytime.<br/>⭐ <strong>Always Free · Mozhenzhen doesn't sell AI services — rankings are purely data-driven</strong> 👉 Check now: <a href="https://mozhenzhen.com/go/phi">mozhenzhen.com</a></td>
-</tr>
-</table>
-
 ## Quick start
 
 Install the latest release (macOS / Linux):
