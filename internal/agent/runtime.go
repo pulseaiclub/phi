@@ -15,6 +15,7 @@ import (
 	"github.com/pulseaiclub/phi/internal/llm/extmodel"
 	"github.com/pulseaiclub/phi/internal/mcp"
 	modelcfg "github.com/pulseaiclub/phi/internal/project/model"
+	"github.com/pulseaiclub/phi/internal/specialist"
 	"github.com/pulseaiclub/phi/internal/tools"
 	"github.com/pulseaiclub/phi/internal/tools/agenttool"
 	"github.com/pulseaiclub/phi/internal/tools/tooldef"
@@ -32,6 +33,18 @@ import (
 type Runtime struct {
 	MCP  *mcp.Pool
 	Jobs *job.Manager
+	// Specialists resolves sub-agent manifests for agent_spawn. It is re-read
+	// per spawn; nil falls back to the built-in specialists.
+	Specialists func() (*specialist.Registry, error)
+	// ParentModel is the model children inherit when their manifest does not
+	// name one. Read per spawn, so a live model switch reaches future children.
+	ParentModel func() core.ModelConfig
+	// LookupModel resolves a model name (manifest or config override) against
+	// configured models, including extension-served routes.
+	LookupModel func(name string) (core.ModelConfig, bool)
+	// ConfigModel returns the configured model-name override for a specialist
+	// ("" → none). It predates manifest model keys and yields to them.
+	ConfigModel func(specialist string) string
 }
 
 // extOrDisabled returns a non-nil runner. Concrete runners are nil-safe, so
@@ -61,6 +74,10 @@ func (rt Runtime) CoreTools(sess *Session, builtin []tooldef.Tool, skillPaths ..
 		agenttool.WithManager(rt.Jobs),
 		agenttool.WithParentID(sess.ID),
 		agenttool.WithWorkDir(sess.Cwd),
+		agenttool.WithParentModel(rt.ParentModel),
+		agenttool.WithModelLookup(rt.LookupModel),
+		agenttool.WithSpecialists(rt.Specialists),
+		agenttool.WithConfigModel(rt.ConfigModel),
 	)
 	out := make([]tooldef.Tool, 0, len(base)+len(agentTools))
 	out = append(out, base...)

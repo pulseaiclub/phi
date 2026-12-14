@@ -54,13 +54,16 @@ func TestEngineRunnerAPIErrorFailsJob(t *testing.T) {
 	defer srv.Close()
 
 	updates := make(chan job.Progress, 1)
-	mgr, err := agent.NewJobManager(t.TempDir(), map[job.Role]core.ModelConfig{
-		job.RoleExplore: {Name: "fake", BaseURL: srv.URL, APIKey: "bad"},
-	}, nil, job.WithOnTerminal(func(p job.Progress) { updates <- p }))
+	mgr, err := agent.NewJobManager(t.TempDir(), nil, job.WithOnTerminal(func(p job.Progress) { updates <- p }))
 	require.NoError(t, err)
 	t.Cleanup(func() { _ = mgr.Close(t.Context()) })
 
-	info, err := mgr.Spawn(t.Context(), job.SpawnRequest{Prompt: "fail", WorkDir: t.TempDir()})
+	info, err := mgr.Spawn(t.Context(), job.SpawnRequest{
+		Prompt:     "fail",
+		Specialist: "explore",
+		Model:      core.ModelConfig{Name: "fake", BaseURL: srv.URL, APIKey: "bad"},
+		WorkDir:    t.TempDir(),
+	})
 	require.NoError(t, err)
 	res, err := mgr.Wait(t.Context(), info.ID)
 	require.NoError(t, err)
@@ -85,9 +88,7 @@ func TestEngineRunnerViaJobManager(t *testing.T) {
 	workdir := t.TempDir()
 
 	runner := agent.EngineRunner{}
-	mgr, err := job.New(jobsRoot, runner, job.WithRoleModels(map[job.Role]core.ModelConfig{
-		job.RoleExplore: {Name: "fake", BaseURL: srv.URL, APIKey: "x"},
-	}))
+	mgr, err := job.New(jobsRoot, runner)
 	require.NoError(t, err)
 	t.Cleanup(func() { _ = mgr.Close(t.Context()) })
 
@@ -95,6 +96,8 @@ func TestEngineRunnerViaJobManager(t *testing.T) {
 		Prompt:      "Look at auth",
 		Description: "auth explore",
 		ParentID:    "parent-sess-1",
+		Specialist:  "explore",
+		Model:       core.ModelConfig{Name: "fake", BaseURL: srv.URL, APIKey: "x"},
 		WorkDir:     workdir,
 	})
 	require.NoError(t, err)
@@ -169,13 +172,16 @@ func TestNewEngineRunnerWiresToolsAndExtensions(t *testing.T) {
 			return nil
 		},
 	)
-	mgr, err := job.New(t.TempDir(), runner, job.WithRoleModels(map[job.Role]core.ModelConfig{
-		job.RoleExplore: {Name: "fake", BaseURL: srv.URL, APIKey: "x"},
-	}))
+	mgr, err := job.New(t.TempDir(), runner)
 	require.NoError(t, err)
 	t.Cleanup(func() { _ = mgr.Close(t.Context()) })
 
-	info, err := mgr.Spawn(t.Context(), job.SpawnRequest{Prompt: "probe", WorkDir: t.TempDir()})
+	info, err := mgr.Spawn(t.Context(), job.SpawnRequest{
+		Prompt:     "probe",
+		Specialist: "explore",
+		Model:      core.ModelConfig{Name: "fake", BaseURL: srv.URL, APIKey: "x"},
+		WorkDir:    t.TempDir(),
+	})
 	require.NoError(t, err)
 	_, err = mgr.Wait(t.Context(), info.ID)
 	require.NoError(t, err)
@@ -241,15 +247,15 @@ func TestEngineRunnerCancel(t *testing.T) {
 	defer close(block)
 
 	runner := agent.EngineRunner{}
-	mgr, err := job.New(t.TempDir(), runner, job.WithRoleModels(map[job.Role]core.ModelConfig{
-		job.RoleExplore: {Name: "fake", BaseURL: srv.URL, APIKey: "x"},
-	}))
+	mgr, err := job.New(t.TempDir(), runner)
 	require.NoError(t, err)
 	t.Cleanup(func() { _ = mgr.Close(t.Context()) })
 
 	info, err := mgr.Spawn(t.Context(), job.SpawnRequest{
-		Prompt:  "hang",
-		WorkDir: t.TempDir(),
+		Prompt:     "hang",
+		Specialist: "explore",
+		Model:      core.ModelConfig{Name: "fake", BaseURL: srv.URL, APIKey: "x"},
+		WorkDir:    t.TempDir(),
 	})
 	require.NoError(t, err)
 
@@ -300,13 +306,16 @@ func TestEngineRunnerChildUsesItsOwnWorkdir(t *testing.T) {
 	require.NoError(t, os.Mkdir(workdir, 0o755))
 	require.NoError(t, os.WriteFile(filepath.Join(root, "AGENTS.md"), []byte("child-workdir-rule"), 0o644))
 
-	mgr, err := job.New(t.TempDir(), agent.EngineRunner{}, job.WithRoleModels(map[job.Role]core.ModelConfig{
-		job.RoleExplore: {Name: "fake", BaseURL: srv.URL, APIKey: "x"},
-	}))
+	mgr, err := job.New(t.TempDir(), agent.EngineRunner{})
 	require.NoError(t, err)
 	t.Cleanup(func() { _ = mgr.Close(t.Context()) })
 
-	info, err := mgr.Spawn(t.Context(), job.SpawnRequest{Prompt: "recon", WorkDir: workdir})
+	info, err := mgr.Spawn(t.Context(), job.SpawnRequest{
+		Prompt:     "recon",
+		Specialist: "explore",
+		Model:      core.ModelConfig{Name: "fake", BaseURL: srv.URL, APIKey: "x"},
+		WorkDir:    workdir,
+	})
 	require.NoError(t, err)
 	_, err = mgr.Wait(t.Context(), info.ID)
 	require.NoError(t, err)

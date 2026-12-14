@@ -9,7 +9,6 @@ import (
 
 	"github.com/pulseaiclub/phi/internal/components"
 	"github.com/pulseaiclub/phi/internal/core"
-	"github.com/pulseaiclub/phi/internal/job"
 	"github.com/pulseaiclub/phi/internal/llm"
 	"github.com/pulseaiclub/phi/internal/project/model"
 )
@@ -34,44 +33,49 @@ type Config struct {
 }
 
 // AgentsConfig controls whether the main agent may spawn sub-agents
-// (agent_spawn / agent_wait / …). Default is enabled; set enabled: false
-// to keep ordinary sessions lean and avoid loading the extra tool schemas.
+// (agent_spawn / agent_wait / agent_cancel). Default is enabled; set
+// enabled: false to keep ordinary sessions lean and avoid loading the extra
+// tool schemas.
 type AgentsConfig struct {
 	Enabled bool // true when absent from config
-	// Models names optional per-role defaults (explore|review|worker).
-	// Empty → inherit the parent session model.
+	// Models holds optional per-specialist model name overrides. It predates
+	// user-defined specialists and only knows the three built-in names; a
+	// manifest's own model: key wins over these entries.
 	Models AgentsRoleModels
 }
 
-// AgentsRoleModels maps sub-agent roles to configured model names.
+// AgentsRoleModels maps built-in specialist names to configured model names.
 type AgentsRoleModels struct {
 	Explore string `yaml:"explore,omitempty"`
 	Review  string `yaml:"review,omitempty"`
 	Worker  string `yaml:"worker,omitempty"`
 }
 
-// ForRole returns the configured model name for a sub-agent role.
-func (m AgentsRoleModels) ForRole(role job.Role) string {
-	switch job.NormalizeRole(string(role)) {
-	case job.RoleReview:
+// ForSpecialist returns the configured model name overriding a specialist's
+// parent-model inheritance. Unknown names return "" (inherit).
+func (m AgentsRoleModels) ForSpecialist(specialistName string) string {
+	switch specialistName {
+	case "explore":
+		return m.Explore
+	case "review":
 		return m.Review
-	case job.RoleWorker:
+	case "worker":
 		return m.Worker
 	default:
-		return m.Explore
+		return ""
 	}
 }
 
-// RoleOverrides returns configured non-empty model names keyed by sub-agent role.
-func (m AgentsRoleModels) RoleOverrides() map[job.Role]string {
-	overrides := make(map[job.Role]string, 3)
-	for role, name := range map[job.Role]string{
-		job.RoleExplore: m.Explore,
-		job.RoleReview:  m.Review,
-		job.RoleWorker:  m.Worker,
+// RoleOverrides returns configured non-empty model names keyed by specialist.
+func (m AgentsRoleModels) RoleOverrides() map[string]string {
+	overrides := make(map[string]string, 3)
+	for specialistName, name := range map[string]string{
+		"explore": m.Explore,
+		"review":  m.Review,
+		"worker":  m.Worker,
 	} {
 		if name != "" {
-			overrides[role] = name
+			overrides[specialistName] = name
 		}
 	}
 	return overrides

@@ -11,7 +11,6 @@ import (
 
 	"github.com/pulseaiclub/phi/internal/components"
 	"github.com/pulseaiclub/phi/internal/core"
-	"github.com/pulseaiclub/phi/internal/job"
 )
 
 // discoverInTempHome runs Discover("") with HOME redirected to a temp dir so
@@ -354,18 +353,19 @@ agents:
 	assert.False(t, ok)
 }
 
-func TestAgentsRoleModelsForRole(t *testing.T) {
+func TestAgentsRoleModelsForSpecialist(t *testing.T) {
 	models := AgentsRoleModels{Explore: "cheap", Review: "strong", Worker: "coding"}
 
-	assert.Equal(t, "cheap", models.ForRole("explore"))
-	assert.Equal(t, "strong", models.ForRole("review"))
-	assert.Equal(t, "coding", models.ForRole("worker"))
-	assert.Equal(t, "cheap", models.ForRole("unknown"))
+	assert.Equal(t, "cheap", models.ForSpecialist("explore"))
+	assert.Equal(t, "strong", models.ForSpecialist("review"))
+	assert.Equal(t, "coding", models.ForSpecialist("worker"))
+	// Unknown specialists have no config override; the manifest decides.
+	assert.Empty(t, models.ForSpecialist("api-review"))
 
-	assert.Equal(t, map[job.Role]string{
-		job.RoleExplore: "cheap",
-		job.RoleReview:  "strong",
-		job.RoleWorker:  "coding",
+	assert.Equal(t, map[string]string{
+		"explore": "cheap",
+		"review":  "strong",
+		"worker":  "coding",
 	}, models.RoleOverrides())
 }
 

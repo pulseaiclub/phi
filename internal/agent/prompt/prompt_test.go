@@ -13,7 +13,7 @@ func TestBuildAgentsEnabledToggle(t *testing.T) {
 	without := Build("", nil, false, 0, nil)
 
 	require.Contains(t, with, "agent_spawn")
-	require.Contains(t, with, "Sub-agents:")
+	require.Contains(t, with, "Sub-agents are specialist manifests")
 	require.Contains(t, with, "At most 4 sub-agents run concurrently")
 	require.NotContains(t, without, "agent_spawn")
 	require.NotContains(t, without, "sub-agents run concurrently")

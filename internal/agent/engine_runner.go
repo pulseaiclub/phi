@@ -11,6 +11,7 @@ import (
 	"github.com/pulseaiclub/phi/internal/extension"
 	"github.com/pulseaiclub/phi/internal/job"
 	"github.com/pulseaiclub/phi/internal/session"
+	"github.com/pulseaiclub/phi/internal/specialist"
 	"github.com/pulseaiclub/phi/internal/tools/tooldef"
 )
 
@@ -18,20 +19,20 @@ import (
 //
 // Each Run creates a fresh Engine with a persisted session under <job.Dir>/session/.
 // Child engines do not receive Jobs, so they have no agent_* tools, and they
-// never inherit the parent's RegisterTool tools. The job manager supplies a
-// model snapshot for each run.
+// never inherit the parent's RegisterTool tools. The spawn-time model and
+// manifest snapshot arrive through job.RunEnv; nothing is re-resolved here.
 //
-// The zero value is valid: role spec tools (see SpecForRole) and no extensions.
+// The zero value is valid: read-only specialist tools and no extensions.
 type EngineRunner struct {
 	tools  []tooldef.Tool
 	getExt func() extension.Extensions
 }
 
-// NewEngineRunner builds a runner for sub-agent jobs. tools replaces the role
-// spec tools when non-nil. getExt supplies the parent's extension runner so
-// tool_call handlers apply to children; it is called on every run, so pass a
-// live getter and a reload reaches sub-agents too. A nil getExt disables
-// extensions in children.
+// NewEngineRunner builds a runner for sub-agent jobs. tools replaces the
+// manifest-derived tool set when non-nil. getExt supplies the parent's
+// extension runner so tool_call handlers apply to children; it is called on
+// every run, so pass a live getter and a reload reaches sub-agents too. A nil
+// getExt disables extensions in children.
 func NewEngineRunner(tools []tooldef.Tool, getExt func() extension.Extensions) EngineRunner {
 	return EngineRunner{tools: tools, getExt: getExt}
 }
@@ -42,13 +43,19 @@ func (r EngineRunner) Run(ctx context.Context, env job.RunEnv) (string, error) {
 		return "", errors.New("agent: EngineRunner requires job Dir")
 	}
 
-	spec := SpecForRole(env.Job.Role, env.Model.SkillPaths...)
+	childTools, err := specialist.SpecTools(env.Job.Tools, env.Model.SkillPaths...)
+	if err != nil {
+		return "", err
+	}
+	spec := ChildSpec{Name: env.Job.Specialist, Tools: childTools, Hint: env.Job.Instructions}
 	engine, err := r.newEngine(env.Job, env.Model, spec)
 	if err != nil {
 		return "", err
 	}
 
-	env.Log(fmt.Sprintf("sub-agent role=%s session=%s parent=%s", spec.Role, engine.session.ID(), env.Job.ParentID))
+	env.Log(
+		fmt.Sprintf("sub-agent specialist=%s session=%s parent=%s", spec.Name, engine.session.ID(), env.Job.ParentID),
+	)
 
 	prompt := env.Job.Prompt
 	if env.Job.Description != "" {

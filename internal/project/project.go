@@ -60,6 +60,10 @@ func (g GlobalLayout) SessionBase() string { return filepath.Join(g.root, "sessi
 // JobsDir returns the directory for sub-agent job artifacts.
 func (g GlobalLayout) JobsDir() string { return filepath.Join(g.root, "jobs") }
 
+// SpecialistsDir returns ~/.phi/specialists, the user-scoped sub-agent
+// manifests. Project manifests live under Project().SpecialistsDir().
+func (g GlobalLayout) SpecialistsDir() string { return filepath.Join(g.root, "specialists") }
+
 // SessionDir returns the per-cwd session storage directory
 // (~/.phi/session/<encoded-cwd>/).
 func (p *Project) SessionDir() string {
@@ -69,6 +73,12 @@ func (p *Project) SessionDir() string {
 // JobsDir returns ~/.phi/jobs for sub-agent job artifacts.
 func (p *Project) JobsDir() string {
 	return p.global.JobsDir()
+}
+
+// SpecialistsDir returns <root>/.phi/specialists, the project-scoped
+// sub-agent manifests (override user and built-in ones by name).
+func (p *Project) SpecialistsDir() string {
+	return filepath.Join(p.root, ".phi", "specialists")
 }
 
 // ExtensionsDir returns <root>/.phi/extensions, the per-project extensions

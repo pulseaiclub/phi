@@ -23,6 +23,7 @@ import (
 	"github.com/pulseaiclub/phi/internal/mcp"
 	"github.com/pulseaiclub/phi/internal/project"
 	"github.com/pulseaiclub/phi/internal/session"
+	"github.com/pulseaiclub/phi/internal/specialist"
 	"github.com/pulseaiclub/phi/internal/tools"
 	"github.com/pulseaiclub/phi/internal/tools/tooldef"
 	"github.com/pulseaiclub/phi/internal/util"
@@ -124,18 +125,8 @@ func runHeadless(opts runOptions) error {
 	defer func() { extRunner.Close() }()
 	var jobs *job.Manager
 	if bs.Config.Agents.Enabled {
-		roleModels := make(map[job.Role]domain.ModelConfig, 3)
-		for _, role := range []job.Role{job.RoleExplore, job.RoleReview, job.RoleWorker} {
-			cfg := primary
-			if name := bs.Config.Agents.Models.ForRole(role); name != "" {
-				if configured, ok := bs.Config.FindModel(name); ok {
-					cfg = configured
-				}
-			}
-			roleModels[role] = cfg
-		}
 		var jobErr error
-		jobs, jobErr = agent.NewJobManager(bs.Proj.JobsDir(), roleModels, func() extension.Extensions {
+		jobs, jobErr = agent.NewJobManager(bs.Proj.JobsDir(), func() extension.Extensions {
 			return extRunner
 		})
 		if jobErr != nil {
@@ -161,7 +152,18 @@ func runHeadless(opts runOptions) error {
 		return exitCode(ExitUsage)
 	}
 
-	rt := agent.Runtime{MCP: mcpPool, Jobs: jobs}
+	rt := agent.Runtime{
+		MCP:  mcpPool,
+		Jobs: jobs,
+		Specialists: func() (*specialist.Registry, error) {
+			return specialist.Load(bs.Proj.Global().SpecialistsDir(), bs.Proj.SpecialistsDir())
+		},
+		ParentModel: func() domain.ModelConfig { return primary },
+		LookupModel: func(name string) (domain.ModelConfig, bool) {
+			return bs.Config.FindModel(name)
+		},
+		ConfigModel: bs.Config.Agents.Models.ForSpecialist,
+	}
 	extRunner = loadRunExtensions(ctx, bs, core.HostConfig{
 		Host: ext.HostOpts{
 			Cwd: sess.Cwd(), SessionID: sess.ID(),

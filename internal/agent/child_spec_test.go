@@ -10,13 +10,26 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/pulseaiclub/phi/internal/agent"
-	"github.com/pulseaiclub/phi/internal/job"
+	"github.com/pulseaiclub/phi/internal/specialist"
 	"github.com/pulseaiclub/phi/internal/tools/tooldef"
 )
 
-func TestSpecForRoleExplore(t *testing.T) {
-	spec := agent.SpecForRole(job.RoleExplore)
-	assert.Equal(t, job.RoleExplore, spec.Role)
+// builtinSpec resolves a built-in specialist manifest the way agent_spawn
+// does, then maps its tool entries to concrete tools.
+func builtinSpec(t *testing.T, name string) agent.ChildSpec {
+	t.Helper()
+	reg, err := specialist.Load()
+	require.NoError(t, err)
+	m, err := reg.Resolve(name)
+	require.NoError(t, err)
+	tools, err := specialist.SpecTools(m.Tools)
+	require.NoError(t, err)
+	return agent.ChildSpec{Name: m.Name, Tools: tools, Hint: m.Prompt}
+}
+
+func TestBuiltinExploreSpec(t *testing.T) {
+	spec := builtinSpec(t, "explore")
+	assert.Equal(t, "explore", spec.Name)
 	assert.Contains(t, spec.Hint, "explore sub-agent")
 	assert.Contains(t, spec.Hint, "cannot modify files")
 	names := toolNameSet(spec.Tools)
@@ -27,9 +40,9 @@ func TestSpecForRoleExplore(t *testing.T) {
 	assert.False(t, names["agent_spawn"])
 }
 
-func TestSpecForRoleWorker(t *testing.T) {
-	spec := agent.SpecForRole(job.RoleWorker)
-	assert.Equal(t, job.RoleWorker, spec.Role)
+func TestBuiltinWorkerSpec(t *testing.T) {
+	spec := builtinSpec(t, "worker")
+	assert.Equal(t, "worker", spec.Name)
 	assert.Contains(t, spec.Hint, "worker sub-agent")
 	assert.Contains(t, spec.Hint, "cannot spawn further agents")
 	names := toolNameSet(spec.Tools)
@@ -39,45 +52,83 @@ func TestSpecForRoleWorker(t *testing.T) {
 	assert.False(t, names["agent_spawn"])
 }
 
-func TestSpecForRoleReview(t *testing.T) {
-	spec := agent.SpecForRole(job.RoleReview)
-	assert.Equal(t, job.RoleReview, spec.Role)
+func TestBuiltinReviewSpec(t *testing.T) {
+	spec := builtinSpec(t, "review")
+	assert.Equal(t, "review", spec.Name)
 	assert.Contains(t, spec.Hint, "review sub-agent")
-	assert.NotContains(t, spec.Hint, "allowlisted")
 	names := toolNameSet(spec.Tools)
 	assert.True(t, names["bash"])
 	assert.True(t, names["grep"])
 	assert.False(t, names["write"])
 }
 
-func TestSpecForRoleReadUsesSessionSkillPaths(t *testing.T) {
+func TestSpecToolsReadUsesSessionSkillPaths(t *testing.T) {
 	root := t.TempDir()
 	require.NoError(
 		t,
 		os.WriteFile(filepath.Join(root, "SKILL.md"), []byte("---\nname: demo\n---\nchild skill"), 0o600),
 	)
-	for _, role := range []job.Role{job.RoleExplore, job.RoleReview, job.RoleWorker} {
-		t.Run(string(role), func(t *testing.T) {
-			tools := tooldef.NewRegistry(agent.SpecForRole(role, root).Tools)
-			res, err := tools["read"].Run(t.Context(), json.RawMessage(`{"path":"skills://demo"}`))
+	for _, name := range []string{"explore", "review", "worker"} {
+		t.Run(name, func(t *testing.T) {
+			reg, err := specialist.Load()
+			require.NoError(t, err)
+			m, err := reg.Resolve(name)
+			require.NoError(t, err)
+			tools, err := specialist.SpecTools(m.Tools, root)
+			require.NoError(t, err)
+			registry := tooldef.NewRegistry(tools)
+			res, err := registry["read"].Run(t.Context(), json.RawMessage(`{"path":"skills://demo"}`))
 			require.NoError(t, err)
 			assert.Contains(t, res.Content, "child skill")
 		})
 	}
 }
 
-func TestSpecForRoleEmptyDefaultsExplore(t *testing.T) {
-	spec := agent.SpecForRole("")
-	assert.Equal(t, job.RoleExplore, spec.Role)
+func TestSpecToolsEmptyDefaultsReadOnly(t *testing.T) {
+	tools, err := specialist.SpecTools(nil)
+	require.NoError(t, err)
+	names := toolNameSet(tools)
+	assert.True(t, names["read"])
+	assert.True(t, names["bash"])
+	assert.False(t, names["write"])
 }
 
-func TestParseRole(t *testing.T) {
-	r, err := job.ParseRole("")
+func TestSpecToolsDedupesAndOrders(t *testing.T) {
+	tools, err := specialist.SpecTools([]string{"edit", "bash", "read-only"})
 	require.NoError(t, err)
-	assert.Equal(t, job.RoleExplore, r)
+	names := toolNameSet(tools)
+	assert.Len(t, tools, 7)
+	assert.True(t, names["write"])
+	assert.True(t, names["bash"])
+}
 
-	_, err = job.ParseRole("nope")
+func TestSpecToolsUnknownEntry(t *testing.T) {
+	_, err := specialist.SpecTools([]string{"teleport"})
 	require.Error(t, err)
+	assert.Contains(t, err.Error(), `unknown tool "teleport"`)
+}
+
+func TestSpecToolsIndividualIds(t *testing.T) {
+	tools, err := specialist.SpecTools([]string{"read", "grep"})
+	require.NoError(t, err)
+	names := toolNameSet(tools)
+	assert.True(t, names["read"])
+	assert.True(t, names["grep"])
+	assert.Len(t, tools, 2)
+}
+
+func TestChildToolsNeverIncludeAgent(t *testing.T) {
+	reg, err := specialist.Load()
+	require.NoError(t, err)
+	for _, name := range reg.Names() {
+		m, err := reg.Resolve(name)
+		require.NoError(t, err)
+		tools, err := specialist.SpecTools(m.Tools)
+		require.NoError(t, err)
+		for _, tool := range tools {
+			assert.NotContains(t, tool.Definition.Name, "agent_", name)
+		}
+	}
 }
 
 func toolNameSet(list []tooldef.Tool) map[string]bool {

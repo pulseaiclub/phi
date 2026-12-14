@@ -26,6 +26,7 @@ import (
 	"github.com/pulseaiclub/phi/internal/project"
 	"github.com/pulseaiclub/phi/internal/project/model"
 	"github.com/pulseaiclub/phi/internal/session"
+	"github.com/pulseaiclub/phi/internal/specialist"
 	"github.com/pulseaiclub/phi/internal/tools/tooldef"
 )
 
@@ -79,8 +80,10 @@ type EngineController struct {
 
 	modelMu  sync.RWMutex // Protect engine/session/model snapshots read by background jobs and local bash.
 	modelCfg coretypes.ModelConfig
-	// roleModels maps sub-agent role → model name. Empty → inherit modelCfg.
-	roleModels map[job.Role]string
+	// roleModels maps specialist name → model name (session-only override;
+	// empty → inherit the live modelCfg). Keys come from the config file
+	// (agents.models) and the settings palette.
+	roleModels map[string]string
 	jobs       *job.Manager
 	unsubJobs  func()
 
@@ -124,7 +127,6 @@ func NewController(bus *Bus, proj *project.Project) (controller *EngineControlle
 
 	jobs, err := agent.NewJobManager(
 		proj.JobsDir(),
-		roleModelConfigs(modelCfg, roleModels, nil, config),
 		func() extension.Extensions {
 			return c.Extensions()
 		},
@@ -155,18 +157,17 @@ func NewController(bus *Bus, proj *project.Project) (controller *EngineControlle
 		}()
 	}
 
-	r := loadStartupExtensions(proj, sess, jobs, config.Agents.Enabled, mcpPool, bus, defaultAskTimeoutSec)
+	r := c.loadStartupExtensions(proj, sess, jobs, config.Agents.Enabled, bus, defaultAskTimeoutSec)
 	defer func() {
 		if err != nil {
 			r.Close()
 		}
 	}()
-	eng, err := buildEngine(modelCfg, r, sess, jobs, config.Agents.Enabled, mcpPool)
+	eng, err := c.buildEngine(modelCfg, r, sess, jobs, config.Agents.Enabled)
 	if err != nil {
 		return nil, err
 	}
 	c.extRunner.Store(r)
-	jobs.SetRoleModels(roleModelConfigs(modelCfg, roleModels, r, config))
 	c.engine = eng
 	c.sess = sess
 	ch, cancel := c.jobs.Subscribe()
@@ -220,7 +221,7 @@ func (c *EngineController) shouldPublishJobProgress(p job.Progress) bool {
 
 func (c *EngineController) SetAgentsEnabled(v bool) error {
 	sess, modelCfg, r := c.sess, c.modelSnapshot(), c.Extensions()
-	rt := agent.Runtime{MCP: c.mcpPool, Jobs: agentsJobs(c.jobs, v)}
+	rt := c.runtimeFor(agentsJobs(c.jobs, v))
 	eng, err := rt.NewEngine(modelCfg, sess, r, nil)
 	if err != nil {
 		return err
@@ -241,52 +242,48 @@ func lookupExtensionModel(extRunner extension.Extensions, name string) (core.Mod
 	return extRunner.LookupModel(name)
 }
 
-func roleModelConfigs(
-	parent coretypes.ModelConfig,
-	roleModels map[job.Role]string,
-	extRunner extension.Extensions,
-	config *project.Config,
-) map[job.Role]coretypes.ModelConfig {
-	models := map[job.Role]coretypes.ModelConfig{
-		job.RoleExplore: parent,
-		job.RoleReview:  parent,
-		job.RoleWorker:  parent,
-	}
-	for role, name := range roleModels {
-		if route, ok := lookupExtensionModel(extRunner, name); ok {
-			m, err := extensionModelConfig(route, config)
-			if err == nil {
-				models[role] = m
-				continue
-			}
-			debuglog.Logf("agents: extension role model %q: %v; using parent", name, err)
-		} else if m, ok := config.FindModel(name); ok {
-			models[role] = m
-			continue
-		} else {
-			debuglog.Logf("agents: unknown role model %q for %s; using parent", name, role)
+// resolveModelConfig resolves a model name through extension-served routes
+// first, then the configured models list.
+func (c *EngineController) resolveModelConfig(name string) (coretypes.ModelConfig, bool) {
+	if route, ok := lookupExtensionModel(c.Extensions(), name); ok {
+		m, err := extensionModelConfig(route, c.proj.Config())
+		if err == nil {
+			return m, true
 		}
+		debuglog.Logf("agents: extension model %q: %v", name, err)
 	}
-	return models
+	return c.proj.Config().FindModel(name)
 }
 
-// RoleModel returns the session-only model name for a sub-agent role.
-// Empty means the role inherits the parent model.
-func (c *EngineController) RoleModel(role string) string {
-	r, err := job.ParseRole(role)
-	if err != nil {
-		return ""
+// specialistModelName returns the configured model-name override for a
+// specialist: the session-only palette choice first, then agents.models.
+func (c *EngineController) specialistModelName(specialist string) string {
+	c.modelMu.RLock()
+	sessionOverride, ok := c.roleModels[specialist]
+	c.modelMu.RUnlock()
+	if ok {
+		return sessionOverride
 	}
+	return c.proj.Config().Agents.Models.ForSpecialist(specialist)
+}
+
+// RoleModel returns the session-only model name for a specialist.
+// Empty means the specialist inherits the parent model.
+func (c *EngineController) RoleModel(role string) string {
 	c.modelMu.RLock()
 	defer c.modelMu.RUnlock()
-	return c.roleModels[r]
+	return c.roleModels[role]
 }
 
-// SetRoleModel sets the session-only model name for a sub-agent role.
+// SetRoleModel sets the session-only model name for a specialist.
 // Empty name clears the override (inherit parent). Name must exist in config.
 func (c *EngineController) SetRoleModel(role, name string) error {
-	r, err := job.ParseRole(role)
+	role = strings.TrimSpace(role)
+	reg, err := c.specialists()
 	if err != nil {
+		return err
+	}
+	if _, err := reg.Resolve(role); err != nil {
 		return err
 	}
 	name = strings.TrimSpace(name)
@@ -300,18 +297,11 @@ func (c *EngineController) SetRoleModel(role, name string) error {
 	c.modelMu.Lock()
 	defer c.modelMu.Unlock()
 	if name == "" {
-		delete(c.roleModels, r)
+		delete(c.roleModels, role)
 	} else {
-		c.roleModels[r] = name
+		c.roleModels[role] = name
 	}
-	c.jobs.SetRoleModels(roleModelConfigs(c.modelCfg, c.roleModels, c.Extensions(), c.proj.Config()))
 	return nil
-}
-
-func (c *EngineController) refreshJobRoleModels() {
-	c.modelMu.RLock()
-	defer c.modelMu.RUnlock()
-	c.jobs.SetRoleModels(roleModelConfigs(c.modelCfg, c.roleModels, c.Extensions(), c.proj.Config()))
 }
 
 func (c *EngineController) engineJobs() *job.Manager {
@@ -372,7 +362,6 @@ func (c *EngineController) ReloadExtension(name string) error {
 		return errors.New("no extension runner loaded")
 	}
 	err := r.ReloadExtension(name)
-	c.refreshJobRoleModels()
 	return err
 }
 
@@ -383,7 +372,6 @@ func (c *EngineController) UnloadExtension(name string) error {
 		return errors.New("no extension runner loaded")
 	}
 	err := r.UnloadExtension(name)
-	c.refreshJobRoleModels()
 	return err
 }
 
@@ -396,16 +384,15 @@ func (c *EngineController) ListExtensionStates() map[string]core.FiberState {
 	return r.ListExtensions()
 }
 
-func loadStartupExtensions(
+func (c *EngineController) loadStartupExtensions(
 	proj *project.Project,
 	sess *agent.Session,
 	jobs *job.Manager,
 	agentsEnabled bool,
-	mcpPool *mcp.Pool,
 	bus *Bus,
 	askTimeoutSec int,
 ) *core.Runner {
-	rt := agent.Runtime{MCP: mcpPool, Jobs: agentsJobs(jobs, agentsEnabled)}
+	rt := c.runtimeFor(agentsJobs(jobs, agentsEnabled))
 	host := ext.HostOpts{
 		UI: ui.Funcs{
 			NotifyFn: func(message, kind string) { publishExtNotify(bus, message, kind) },
@@ -447,15 +434,14 @@ func loadStartupExtensions(
 	return r
 }
 
-func buildEngine(
+func (c *EngineController) buildEngine(
 	cfg coretypes.ModelConfig,
 	extRunner extension.Extensions,
 	sess *agent.Session,
 	jobs *job.Manager,
 	agentsEnabled bool,
-	mcpPool *mcp.Pool,
 ) (*agent.Engine, error) {
-	rt := agent.Runtime{MCP: mcpPool, Jobs: agentsJobs(jobs, agentsEnabled)}
+	rt := c.runtimeFor(agentsJobs(jobs, agentsEnabled))
 	return rt.NewEngine(cfg, sess, extRunner, nil)
 }
 
@@ -894,7 +880,6 @@ func (c *EngineController) installEngine(eng *agent.Engine, sess *agent.Session,
 	c.engine = eng
 	c.sess = sess
 	c.modelCfg = cfg
-	c.jobs.SetRoleModels(roleModelConfigs(cfg, c.roleModels, c.Extensions(), c.proj.Config()))
 }
 
 // discardFork drops a fork the controller never switched to, so a failed switch
@@ -960,9 +945,29 @@ func (c *EngineController) newEngine(
 }
 
 // runtime is the capability set every session of this controller shares: its
-// MCP pool and, while sub-agents are on, the job manager.
+// MCP pool and, while sub-agents are on, the job manager plus the sub-agent
+// spawn wiring (manifests, parent model, model resolution).
 func (c *EngineController) runtime() agent.Runtime {
-	return agent.Runtime{MCP: c.mcpPool, Jobs: c.engineJobs()}
+	return c.runtimeFor(c.engineJobs())
+}
+
+// runtimeFor is runtime() with an explicit job manager, for startup paths
+// that wire sub-agents before the controller fields settle.
+func (c *EngineController) runtimeFor(jobs *job.Manager) agent.Runtime {
+	return agent.Runtime{
+		MCP:         c.mcpPool,
+		Jobs:        jobs,
+		Specialists: c.specialists,
+		ParentModel: c.modelSnapshot,
+		LookupModel: c.resolveModelConfig,
+		ConfigModel: c.specialistModelName,
+	}
+}
+
+// specialists loads the sub-agent manifest registry fresh on every call so
+// newly added user or project manifests apply without a restart.
+func (c *EngineController) specialists() (*specialist.Registry, error) {
+	return specialist.Load(c.proj.Global().SpecialistsDir(), c.proj.SpecialistsDir())
 }
 
 // coreTools is the base tool list for sess. Extensions receive it as BaseTools;

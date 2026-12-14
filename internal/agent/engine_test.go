@@ -25,6 +25,7 @@ import (
 	llmclient "github.com/pulseaiclub/phi/internal/llm/client"
 	"github.com/pulseaiclub/phi/internal/mcp"
 	"github.com/pulseaiclub/phi/internal/session"
+	"github.com/pulseaiclub/phi/internal/specialist"
 	"github.com/pulseaiclub/phi/internal/tools/tooldef"
 )
 
@@ -1182,7 +1183,7 @@ func main() {
 	assert.Contains(t, eng.executor.registry, "greet")
 
 	// A child runs the role list verbatim: no extension tools, no agent_*.
-	child, err := (Runtime{}).NewEngineWithTools(testModel, sess, r, SpecForRole(job.RoleExplore).Tools)
+	child, err := (Runtime{}).NewEngineWithTools(testModel, sess, r, exploreTools(t))
 	require.NoError(t, err)
 	assert.NotContains(t, child.executor.registry, "greet")
 }
@@ -1196,22 +1197,22 @@ func TestCoreToolsDoesNotMutateBuiltins(t *testing.T) {
 
 	sess, err := NewSession(WithCwd(t.TempDir()))
 	require.NoError(t, err)
-	builtin := SpecForRole(job.RoleExplore).Tools
+	builtin := exploreTools(t)
 	rt := Runtime{Jobs: mgr}
 	got := rt.CoreTools(sess, builtin)
-	assert.Len(t, builtin, len(SpecForRole(job.RoleExplore).Tools))
+	assert.Len(t, builtin, len(exploreTools(t)))
 	assert.Greater(t, len(got), len(builtin))
 }
 
 func TestChildToolsHaveNoAgent(t *testing.T) {
-	for _, tool := range SpecForRole(job.RoleExplore).Tools {
+	for _, tool := range exploreTools(t) {
 		assert.NotContains(t, tool.Definition.Name, "agent_")
 	}
 }
 
 func TestChildToolsAreReadonly(t *testing.T) {
 	names := map[string]bool{}
-	for _, tool := range SpecForRole(job.RoleExplore).Tools {
+	for _, tool := range exploreTools(t) {
 		names[tool.Definition.Name] = true
 	}
 	assert.True(t, names["read"])
@@ -1222,6 +1223,15 @@ func TestChildToolsAreReadonly(t *testing.T) {
 }
 
 var testModel = core.ModelConfig{Name: "test", APIKey: "x", BaseURL: "http://127.0.0.1:9"}
+
+// exploreTools builds the default read-only child tool set, matching the
+// built-in explore specialist manifest.
+func exploreTools(t *testing.T) []tooldef.Tool {
+	t.Helper()
+	tools, err := specialist.SpecTools(nil)
+	require.NoError(t, err)
+	return tools
+}
 
 // MCP adds no tools: ls/read/write resolve mcp:// URLs through the executor's
 // pool, so the registry stays identical with and without a pool.
@@ -1243,7 +1253,7 @@ func TestEngineMCPAddsNoTools(t *testing.T) {
 
 	sess2, err := NewSession(WithCwd(t.TempDir()))
 	require.NoError(t, err)
-	eng2, err := (Runtime{}).NewEngineWithTools(testModel, sess2, nil, SpecForRole(job.RoleExplore).Tools)
+	eng2, err := (Runtime{}).NewEngineWithTools(testModel, sess2, nil, exploreTools(t))
 	require.NoError(t, err)
 	assert.NotContains(t, eng2.executor.registry, "mcp_list")
 }

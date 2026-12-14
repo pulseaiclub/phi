@@ -12,15 +12,17 @@ import (
 
 	"github.com/pulseaiclub/phi/internal/core"
 	"github.com/pulseaiclub/phi/internal/job"
+	"github.com/pulseaiclub/phi/internal/specialist"
 	"github.com/pulseaiclub/phi/internal/tools/tooldef"
 	"github.com/pulseaiclub/phi/internal/util"
 )
 
-const agentLaunchGuidance = `Launch a specialized sub-agent. Pick a role:
+// defaultSpecialist is the manifest name used when agent_spawn omits one.
+const defaultSpecialist = "explore"
 
-- explore (default): no write/edit; full bash except hard denies. Multi-hop recon / unknown location — keep tool noise out of this context.
-- review: same tools as explore; diffs, checks, quality/security report — do not edit.
-- worker: read/write/edit + bash; implement a scoped, self-contained change and verify. Not for open-ended exploration.
+const agentLaunchGuidance = `Launch a sub-agent running as a specialist. Specialists are markdown manifests
+(name, description, optional model, tool set, instructions); built-ins ship with
+phi and users/projects can add more under ~/.phi/specialists and .phi/specialists.
 
 When NOT to use any sub-agent:
 - Exact file path already known — use read yourself
@@ -34,12 +36,17 @@ How to use:
 4. Sub-agents cannot spawn further agents. Do not put secrets in the prompt.
 5. Verify before relying on a worker's edits in follow-up work.`
 
-// agentConfig is the resolved wiring of the agent_* tools. ParentID/WorkDir stay
-// callbacks because the session can change under us (/resume).
+// agentConfig is the resolved wiring of the agent_* tools. Parent-scoped
+// values (session id, cwd, model) stay callbacks because the session can
+// change under us (/resume, live model switch).
 type agentConfig struct {
-	manager  *job.Manager
-	parentID func() string
-	workDir  func() string
+	manager     *job.Manager
+	parentID    func() string
+	workDir     func() string
+	parentModel func() core.ModelConfig
+	lookupModel func(name string) (core.ModelConfig, bool)
+	specialists func() (*specialist.Registry, error)
+	configModel func(specialist string) string
 }
 
 // AgentOption configures [AgentTools].
@@ -61,7 +68,92 @@ func WithWorkDir(workDir func() string) AgentOption {
 	return func(cfg *agentConfig) { cfg.workDir = workDir }
 }
 
-// AgentTools returns agent_spawn and agent_wait.
+// WithParentModel sets the model children inherit when their manifest does
+// not name one. The callback is read per spawn, so a live model switch
+// reaches future children without reassembly.
+func WithParentModel(parentModel func() core.ModelConfig) AgentOption {
+	return func(cfg *agentConfig) { cfg.parentModel = parentModel }
+}
+
+// WithModelLookup resolves a manifest model name against configured models
+// (including extension-served routes). A miss fails the spawn with an
+// actionable error instead of silently falling back.
+func WithModelLookup(lookup func(name string) (core.ModelConfig, bool)) AgentOption {
+	return func(cfg *agentConfig) { cfg.lookupModel = lookup }
+}
+
+// WithConfigModel returns the configured model-name override for a
+// specialist ("" → none). It yields to the manifest's own model: key.
+func WithConfigModel(configModel func(specialist string) string) AgentOption {
+	return func(cfg *agentConfig) { cfg.configModel = configModel }
+}
+
+// WithSpecialists sets the manifest registry getter. It is re-read on every
+// spawn so newly dropped manifests apply without a restart. A nil getter or
+// a failed load falls back to the built-in specialists.
+func WithSpecialists(specialists func() (*specialist.Registry, error)) AgentOption {
+	return func(cfg *agentConfig) { cfg.specialists = specialists }
+}
+
+// registry resolves the manifest registry. A load failure is returned, not
+// swallowed: one broken manifest file must fail the spawn with the filename
+// instead of silently dropping every user or project specialist.
+func (cfg *agentConfig) registry() (*specialist.Registry, error) {
+	if cfg.specialists != nil {
+		reg, err := cfg.specialists()
+		if err != nil {
+			return nil, err
+		}
+		if reg != nil {
+			return reg, nil
+		}
+	}
+	return specialist.BuiltinsOnly(), nil
+}
+
+func (cfg *agentConfig) model() core.ModelConfig {
+	if cfg.parentModel != nil {
+		return cfg.parentModel()
+	}
+	return core.ModelConfig{}
+}
+
+// resolveChildModel picks the model a specialist runs on: the manifest's own
+// model key, else the configured per-specialist override, else the parent
+// session model. A manifest naming an unknown model fails the spawn; a
+// broken config override falls back to the parent (matching the old
+// role-model behavior of degrading instead of blocking).
+func (cfg *agentConfig) resolveChildModel(m specialist.Manifest) (core.ModelConfig, error) {
+	parent := cfg.model()
+	if m.Model != "" {
+		if cfg.lookupModel == nil {
+			return core.ModelConfig{}, fmt.Errorf(
+				"specialist %q names model %q but no model lookup is wired",
+				m.Name,
+				m.Model,
+			)
+		}
+		resolved, ok := cfg.lookupModel(m.Model)
+		if !ok {
+			return core.ModelConfig{}, fmt.Errorf(
+				"specialist %q names unknown model %q; add it to the models list or fix the manifest",
+				m.Name,
+				m.Model,
+			)
+		}
+		return resolved, nil
+	}
+	if cfg.configModel != nil {
+		if name := cfg.configModel(m.Name); name != "" && cfg.lookupModel != nil {
+			if resolved, ok := cfg.lookupModel(name); ok {
+				return resolved, nil
+			}
+		}
+	}
+	return parent, nil
+}
+
+// AgentTools returns agent_spawn, agent_wait, and agent_cancel.
 // The parent id comes from WithParentID, not model args.
 func AgentTools(opts ...AgentOption) []tooldef.Tool {
 	cfg := agentConfig{
@@ -79,6 +171,7 @@ func AgentTools(opts ...AgentOption) []tooldef.Tool {
 	return []tooldef.Tool{
 		agentSpawnTool(cfg),
 		agentWaitTool(cfg),
+		agentCancelTool(cfg),
 	}
 }
 
@@ -86,11 +179,22 @@ func agentSpawnTool(cfg agentConfig) tooldef.Tool {
 	return tooldef.NewTool(
 		tooldef.WithDefinition(core.ToolDefinition{
 			Name: "agent_spawn",
-			Description: fmt.Sprintf(agentLaunchGuidance+`
+			Description: func() string {
+				// The schema only lists names; a broken manifest degrades the
+				// listing to built-ins but still fails the spawn later.
+				reg, err := cfg.registry()
+				if err != nil {
+					reg = specialist.BuiltinsOnly()
+				}
+				return fmt.Sprintf(agentLaunchGuidance+`
+
+Available specialists: %s
 
 Starts asynchronously and returns job_id immediately. Use agent_wait with only job_id for the summary. Best for parallel jobs.
 
-Concurrency cap: at most %d sub-agents run concurrently; spawning more fails (jobs are not queued).`, cfg.manager.MaxConcurrent()),
+Concurrency cap: at most %d sub-agents run concurrently; spawning more fails (jobs are not queued).`,
+					reg.Describe(), cfg.manager.MaxConcurrent())
+			}(),
 			Params: &core.FunctionParameters{
 				Type: "object",
 				Properties: core.Object{
@@ -102,10 +206,9 @@ Concurrency cap: at most %d sub-agents run concurrently; spawning more fails (jo
 						"type":        "string",
 						"description": "Very short label for the UI / job list (e.g. \"find auth config\").",
 					},
-					"role": core.Object{
+					"specialist": core.Object{
 						"type":        "string",
-						"description": "explore (default) | review | worker. See tool description for when to pick each.",
-						"enum":        []string{"explore", "review", "worker"},
+						"description": "Specialist manifest name to run as (default: " + defaultSpecialist + "). See Available specialists above; pick by the description.",
 					},
 					"workdir": core.Object{
 						"type":        "string",
@@ -121,7 +224,19 @@ Concurrency cap: at most %d sub-agents run concurrently; spawning more fails (jo
 		}),
 		tooldef.WithDetail(spawnDetail),
 		tooldef.WithHandler(func(ctx context.Context, in spawnInput) (tooldef.Result, error) {
-			role, err := job.ParseRole(in.Role)
+			name := strings.TrimSpace(in.Specialist)
+			if name == "" {
+				name = defaultSpecialist
+			}
+			reg, err := cfg.registry()
+			if err != nil {
+				return tooldef.Result{}, err
+			}
+			m, err := reg.Resolve(name)
+			if err != nil {
+				return tooldef.Result{}, err
+			}
+			model, err := cfg.resolveChildModel(m)
 			if err != nil {
 				return tooldef.Result{}, err
 			}
@@ -134,7 +249,10 @@ Concurrency cap: at most %d sub-agents run concurrently; spawning more fails (jo
 				Description:     in.Description,
 				ParentID:        cfg.parentID(),
 				ParentToolUseID: tooldef.ToolCallID(ctx),
-				Role:            role,
+				Specialist:      m.Name,
+				Instructions:    m.Prompt,
+				Tools:           m.Tools,
+				Model:           model,
 				WorkDir:         wd,
 			}
 			if in.TimeoutSec > 0 {
@@ -148,7 +266,7 @@ Concurrency cap: at most %d sub-agents run concurrently; spawning more fails (jo
 			body := mustJSON(map[string]any{
 				"job_id":      info.ID,
 				"status":      info.Status,
-				"role":        info.Role,
+				"specialist":  info.Specialist,
 				"label":       label,
 				"dir":         info.Dir,
 				"result_path": info.ResultPath,
@@ -161,7 +279,7 @@ Concurrency cap: at most %d sub-agents run concurrently; spawning more fails (jo
 type spawnInput struct {
 	Prompt      string `json:"prompt"`
 	Description string `json:"description"`
-	Role        string `json:"role"`
+	Specialist  string `json:"specialist"`
 	WorkDir     string `json:"workdir"`
 	TimeoutSec  int    `json:"timeout_sec"`
 }
@@ -169,7 +287,7 @@ type spawnInput struct {
 // spawnDetail is the one-line TUI label of a spawn row. The finished row keeps
 // this same label, so the title never flips to a raw job id mid-run.
 func spawnDetail(in spawnInput) string {
-	return roleDetail(in.Role, jobLabel(in.Description, in.Prompt))
+	return specialistDetail(in.Specialist, jobLabel(in.Description, in.Prompt))
 }
 
 // jobLabel names a job for humans: the caller's description, else the head of
@@ -185,7 +303,7 @@ func oneLine(s string) string {
 	return strings.Join(strings.Fields(s), " ")
 }
 
-// waitInput is the JSON payload of agent_wait.
+// waitInput is the JSON payload of agent_wait / agent_cancel.
 type waitInput struct {
 	JobID      string `json:"job_id"`
 	TimeoutSec int    `json:"timeout_sec,omitempty"`
@@ -195,15 +313,18 @@ func jobIDDetail(in waitInput) string {
 	return in.JobID
 }
 
-// roleDetail is the one-line TUI label: "explore: find auth". The role reads as
-// a prefix, so the row needs no separate tool name.
-func roleDetail(role, rest string) string {
-	r := string(job.NormalizeRole(role))
+// specialistDetail is the one-line TUI label: "explore: find auth". The
+// specialist reads as a prefix, so the row needs no separate tool name.
+func specialistDetail(specialistName, rest string) string {
+	specialistName = strings.TrimSpace(specialistName)
+	if specialistName == "" {
+		specialistName = defaultSpecialist
+	}
 	rest = strings.TrimSpace(rest)
 	if rest == "" {
-		return r
+		return specialistName
 	}
-	return r + ": " + rest
+	return specialistName + ": " + rest
 }
 
 func agentWaitTool(cfg agentConfig) tooldef.Tool {
@@ -238,11 +359,11 @@ A wait timeout or interrupted wait does NOT cancel the job; it keeps running unt
 			if err != nil {
 				return tooldef.Result{}, err
 			}
-			label := roleDetail(string(res.Info.Role), jobLabel(res.Info.Description, res.Info.Prompt))
+			label := specialistDetail(res.Info.Specialist, jobLabel(res.Info.Description, res.Info.Prompt))
 			body := mustJSON(map[string]any{
 				"job_id":      res.Info.ID,
 				"status":      res.Info.Status,
-				"role":        res.Info.Role,
+				"specialist":  res.Info.Specialist,
 				"label":       label,
 				"error":       res.Info.Error,
 				"result_path": res.Info.ResultPath,
@@ -253,6 +374,48 @@ A wait timeout or interrupted wait does NOT cancel the job; it keeps running unt
 				Detail:  label,
 				Output:  body,
 			}, nil
+		}),
+	)
+}
+
+func agentCancelTool(cfg agentConfig) tooldef.Tool {
+	return tooldef.NewTool(
+		tooldef.WithDefinition(core.ToolDefinition{
+			Name: "agent_cancel",
+			Description: `Cancel a running sub-agent job. The job stops and is marked cancelled; its transcript and any partial result stay on disk under the job dir.
+
+Canceling an already-finished job is a no-op and returns its terminal status. Prefer letting jobs finish; cancel only when the result is no longer needed.`,
+			Params: &core.FunctionParameters{
+				Type: "object",
+				Properties: core.Object{
+					"job_id": core.Object{
+						"type":        "string",
+						"description": "Job id from agent_spawn.",
+					},
+				},
+				Required: []string{"job_id"},
+			},
+		}),
+		tooldef.WithDetail(jobIDDetail),
+		tooldef.WithHandler(func(ctx context.Context, in waitInput) (tooldef.Result, error) {
+			if in.JobID == "" {
+				return tooldef.Result{}, fmt.Errorf("%w: job_id is required", job.ErrInvalid)
+			}
+			if err := cfg.manager.Cancel(ctx, in.JobID); err != nil && !errors.Is(err, job.ErrNotRunning) {
+				return tooldef.Result{}, err
+			}
+			info, err := cfg.manager.Get(ctx, in.JobID)
+			if err != nil {
+				return tooldef.Result{}, err
+			}
+			label := specialistDetail(info.Specialist, jobLabel(info.Description, info.Prompt))
+			body := mustJSON(map[string]any{
+				"job_id":     info.ID,
+				"status":     info.Status,
+				"specialist": info.Specialist,
+				"label":      label,
+			})
+			return tooldef.Result{Content: body, Detail: label, Output: body}, nil
 		}),
 	)
 }

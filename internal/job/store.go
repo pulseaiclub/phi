@@ -88,6 +88,11 @@ func (s *fileStore) Load(id string) (Meta, error) {
 	if err := json.Unmarshal(data, &meta); err != nil {
 		return Meta{}, err
 	}
+	// Migrate pre-specialist metas: the old role field carried the same id.
+	if meta.Specialist == "" && meta.Role != "" {
+		meta.Specialist = meta.Role
+		meta.Role = ""
+	}
 	return meta, nil
 }
 

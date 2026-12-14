@@ -4,12 +4,9 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"maps"
 	"slices"
 	"sync"
 	"time"
-
-	"github.com/pulseaiclub/phi/internal/core"
 )
 
 // Option configures a [Manager] at construction.
@@ -18,7 +15,6 @@ type Option func(*managerConfig)
 type managerConfig struct {
 	maxConcurrent      int
 	progressBufferSize int
-	roleModels         map[Role]core.ModelConfig
 	recovery           RecoveryMode
 	onStoreError       func(op, jobID string, err error)
 	onTerminal         func(Progress)
@@ -33,11 +29,6 @@ func WithMaxConcurrent(limit int) Option {
 // WithSubscribeBufferSize sets the buffer size for progress subscriptions. Non-positive sizes use the default of 64.
 func WithSubscribeBufferSize(size int) Option {
 	return func(c *managerConfig) { c.progressBufferSize = size }
-}
-
-// WithRoleModels sets the initial models for child jobs.
-func WithRoleModels(models map[Role]core.ModelConfig) Option {
-	return func(c *managerConfig) { c.roleModels = models }
 }
 
 // WithRecovery selects how New handles non-terminal jobs left on disk.
@@ -70,18 +61,16 @@ type Manager struct {
 	onStoreError       func(op, jobID string, err error)
 	onTerminal         func(Progress)
 
-	mu         sync.Mutex
-	roleModels map[Role]core.ModelConfig
-	closed     bool
-	slots      chan struct{}
-	jobs       map[string]*liveJob
-	subs       []*subscriber
+	mu     sync.Mutex
+	closed bool
+	slots  chan struct{}
+	jobs   map[string]*liveJob
+	subs   []*subscriber
 }
 
 type liveJob struct {
 	meta            Meta
 	parentToolUseID string
-	model           core.ModelConfig
 	cancel          context.CancelFunc
 	done            chan struct{}
 }
@@ -126,7 +115,6 @@ func New(root string, runner Runner, opts ...Option) (*Manager, error) {
 		progressBufferSize: cfg.progressBufferSize,
 		onStoreError:       cfg.onStoreError,
 		onTerminal:         cfg.onTerminal,
-		roleModels:         maps.Clone(cfg.roleModels),
 		slots:              make(chan struct{}, cfg.maxConcurrent),
 		jobs:               make(map[string]*liveJob),
 	}
@@ -185,14 +173,6 @@ func (m *Manager) persistEvent(meta Meta, msg string) {
 	}
 }
 
-// SetRoleModels replaces the models used by future jobs.
-// Configs and their nested values must be treated as immutable after this call.
-func (m *Manager) SetRoleModels(models map[Role]core.ModelConfig) {
-	m.mu.Lock()
-	defer m.mu.Unlock()
-	m.roleModels = maps.Clone(models)
-}
-
 // Spawn starts a job asynchronously. The returned Info reflects starting state.
 //
 // Concurrency: if MaxConcurrent slots are full, Spawn returns [ErrBusy]
@@ -213,7 +193,6 @@ func (m *Manager) Spawn(ctx context.Context, req SpawnRequest) (Info, error) {
 		m.mu.Unlock()
 		return Info{}, ErrBusy
 	}
-	model := m.roleModels[NormalizeRole(string(req.Role))]
 	m.mu.Unlock()
 
 	id, err := newJobID()
@@ -223,14 +202,17 @@ func (m *Manager) Spawn(ctx context.Context, req SpawnRequest) (Info, error) {
 	}
 	now := time.Now().UTC()
 	meta := Meta{
-		ID:          id,
-		ParentID:    req.ParentID,
-		Role:        NormalizeRole(string(req.Role)),
-		Prompt:      req.Prompt,
-		Description: req.Description,
-		WorkDir:     req.WorkDir,
-		Status:      StatusStarting,
-		CreatedAt:   now,
+		ID:           id,
+		ParentID:     req.ParentID,
+		Specialist:   req.Specialist,
+		Instructions: req.Instructions,
+		Tools:        req.Tools,
+		Model:        req.Model,
+		Prompt:       req.Prompt,
+		Description:  req.Description,
+		WorkDir:      req.WorkDir,
+		Status:       StatusStarting,
+		CreatedAt:    now,
 	}
 	meta, err = m.store.Create(meta)
 	if err != nil {
@@ -257,7 +239,6 @@ func (m *Manager) Spawn(ctx context.Context, req SpawnRequest) (Info, error) {
 	lj := &liveJob{
 		meta:            meta,
 		parentToolUseID: req.ParentToolUseID,
-		model:           model,
 		cancel:          cancel,
 		done:            make(chan struct{}),
 	}
@@ -282,7 +263,7 @@ func (m *Manager) run(ctx context.Context, lj *liveJob) {
 
 	env := RunEnv{
 		Job:   meta,
-		Model: lj.model,
+		Model: meta.Model,
 		Log: func(message string) {
 			m.persistEvent(meta, message)
 		},

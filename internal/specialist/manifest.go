@@ -98,12 +98,12 @@ func splitFrontmatter(filename string, data []byte) (stem string, front, body []
 	stem = strings.TrimSuffix(filename, ".md")
 	if len(lines) > 0 && strings.TrimSpace(lines[0]) == "---" {
 		rest := strings.Join(lines[1:], "\n")
-		closing := strings.Index(rest, "\n---")
-		if closing < 0 {
+		frontText, bodyText, found := strings.Cut(rest, "\n---")
+		if !found {
 			return stem, nil, nil, fmt.Errorf("%s: frontmatter is never closed (want a second --- line)", filename)
 		}
-		front = []byte(rest[:closing])
-		body = []byte(rest[closing+4:])
+		front = []byte(frontText)
+		body = []byte(strings.TrimPrefix(bodyText, "\n"))
 		return stem, front, body, nil
 	}
 	return stem, nil, data, nil

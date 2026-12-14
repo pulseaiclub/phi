@@ -47,6 +47,7 @@
 | `internal/session/compaction/` | Session compaction for managing conversation history |
 | `internal/session/shellhist/` | Opt-in composer prompt history (`PHI_PROMPT_HISTORY=on`) and history lock |
 | `internal/job/`          | Sub-agent job manager (spawn/wait/cancel)      |
+| `internal/specialist/`   | Sub-agent manifests: frontmatter parsing, scoped registry, tool mapping |
 | `internal/tools/`        | Agent tools (`*tool` packages + `tooldef`)     |
 | `internal/tools/agenttool/` | `agent_*` tools that spawn and manage sub-agents |
 | `internal/tools/bashtool/` | `bash` tool and shell execution helpers |

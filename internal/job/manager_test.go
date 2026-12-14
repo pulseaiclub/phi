@@ -17,6 +17,10 @@ import (
 	"github.com/pulseaiclub/phi/internal/job"
 )
 
+// testModel is the fake model snapshot every test spawn carries; the
+// manager requires a named model since the spawn-time resolution rewrite.
+var testModel = core.ModelConfig{Name: "fake"}
+
 func newMgr(t *testing.T, runner job.Runner, root string, opts ...job.Option) *job.Manager {
 	t.Helper()
 	m, err := job.New(root, runner, opts...)
@@ -98,7 +102,10 @@ func TestManagerTerminalCallbackSurvivesFullBuffer(t *testing.T) {
 	_, cancel := m.Subscribe()
 	defer cancel()
 
-	info, err := m.Spawn(t.Context(), job.SpawnRequest{Prompt: "fail", ParentToolUseID: "call-1"})
+	info, err := m.Spawn(
+		t.Context(),
+		job.SpawnRequest{Prompt: "fail", ParentToolUseID: "call-1", Specialist: "explore", Model: testModel},
+	)
 	require.NoError(t, err)
 	res, err := m.Wait(t.Context(), info.ID)
 	require.NoError(t, err)
@@ -119,7 +126,7 @@ func TestManagerUsesInjectedStore(t *testing.T) {
 		return "from memory", nil
 	}), "", job.WithStore(store))
 
-	info, err := m.Spawn(t.Context(), job.SpawnRequest{Prompt: "p"})
+	info, err := m.Spawn(t.Context(), job.SpawnRequest{Prompt: "p", Specialist: "explore", Model: testModel})
 	require.NoError(t, err)
 	result, err := m.Wait(t.Context(), info.ID)
 	require.NoError(t, err)
@@ -133,9 +140,15 @@ func TestSpawnWaitResultOnDisk(t *testing.T) {
 	}), t.TempDir())
 
 	ctx := t.Context()
-	a, err := m.Spawn(ctx, job.SpawnRequest{Prompt: "explore A", Description: "A"})
+	a, err := m.Spawn(
+		ctx,
+		job.SpawnRequest{Prompt: "explore A", Description: "A", Specialist: "explore", Model: testModel},
+	)
 	require.NoError(t, err)
-	b, err := m.Spawn(ctx, job.SpawnRequest{Prompt: "explore B", Description: "B"})
+	b, err := m.Spawn(
+		ctx,
+		job.SpawnRequest{Prompt: "explore B", Description: "B", Specialist: "explore", Model: testModel},
+	)
 	require.NoError(t, err)
 
 	ra, err := m.Wait(ctx, a.ID)
@@ -158,7 +171,7 @@ func TestSpawnWaitResultOnDisk(t *testing.T) {
 	assert.Equal(t, "step-1", events[1].Message)
 }
 
-func TestRoleModelsAreSpawnSnapshots(t *testing.T) {
+func TestModelIsSpawnSnapshot(t *testing.T) {
 	started := make(chan struct{})
 	release := make(chan struct{})
 	models := make(chan string, 2)
@@ -169,15 +182,29 @@ func TestRoleModelsAreSpawnSnapshots(t *testing.T) {
 			<-release
 		}
 		return "ok", nil
-	}), t.TempDir(), job.WithRoleModels(map[job.Role]core.ModelConfig{
-		job.RoleExplore: {Name: "old"},
-	}))
+	}), t.TempDir())
 
-	first, err := m.Spawn(t.Context(), job.SpawnRequest{Prompt: "one", Description: "first"})
+	first, err := m.Spawn(
+		t.Context(),
+		job.SpawnRequest{
+			Prompt:      "one",
+			Description: "first",
+			Specialist:  "explore",
+			Model:       core.ModelConfig{Name: "old"},
+		},
+	)
 	require.NoError(t, err)
 	<-started
-	m.SetRoleModels(map[job.Role]core.ModelConfig{job.RoleExplore: {Name: "new"}})
-	second, err := m.Spawn(t.Context(), job.SpawnRequest{Prompt: "two", Description: "second"})
+	// A later spawn resolves its own model; the running job keeps its snapshot.
+	second, err := m.Spawn(
+		t.Context(),
+		job.SpawnRequest{
+			Prompt:      "two",
+			Description: "second",
+			Specialist:  "explore",
+			Model:       core.ModelConfig{Name: "new"},
+		},
+	)
 	require.NoError(t, err)
 	close(release)
 
@@ -198,7 +225,7 @@ func TestCancelStopsRunner(t *testing.T) {
 	}), t.TempDir())
 
 	ctx := t.Context()
-	info, err := m.Spawn(ctx, job.SpawnRequest{Prompt: "long"})
+	info, err := m.Spawn(ctx, job.SpawnRequest{Prompt: "long", Specialist: "explore", Model: testModel})
 	require.NoError(t, err)
 
 	select {
@@ -220,8 +247,10 @@ func TestSpawnTimeoutIsTimedOut(t *testing.T) {
 	}), t.TempDir())
 
 	info, err := m.Spawn(t.Context(), job.SpawnRequest{
-		Prompt:  "slow",
-		Timeout: 50 * time.Millisecond,
+		Prompt:     "slow",
+		Specialist: "explore",
+		Model:      testModel,
+		Timeout:    50 * time.Millisecond,
 	})
 	require.NoError(t, err)
 
@@ -254,10 +283,13 @@ func TestDefaultConcurrencyLimitForNonpositiveOptions(t *testing.T) {
 			infos := make([]job.Info, 4)
 			for i := range infos {
 				var err error
-				infos[i], err = m.Spawn(ctx, job.SpawnRequest{Prompt: "blocked"})
+				infos[i], err = m.Spawn(
+					ctx,
+					job.SpawnRequest{Prompt: "blocked", Specialist: "explore", Model: testModel},
+				)
 				require.NoError(t, err)
 			}
-			_, err := m.Spawn(ctx, job.SpawnRequest{Prompt: "blocked"})
+			_, err := m.Spawn(ctx, job.SpawnRequest{Prompt: "blocked", Specialist: "explore", Model: testModel})
 			require.ErrorIs(t, err, job.ErrBusy)
 			close(block)
 			for _, info := range infos {
@@ -306,9 +338,9 @@ func TestConcurrencyBusy(t *testing.T) {
 	}), t.TempDir(), job.WithMaxConcurrent(1))
 
 	ctx := t.Context()
-	info, err := m.Spawn(ctx, job.SpawnRequest{Prompt: "1"})
+	info, err := m.Spawn(ctx, job.SpawnRequest{Prompt: "1", Specialist: "explore", Model: testModel})
 	require.NoError(t, err)
-	_, err = m.Spawn(ctx, job.SpawnRequest{Prompt: "2"})
+	_, err = m.Spawn(ctx, job.SpawnRequest{Prompt: "2", Specialist: "explore", Model: testModel})
 	require.ErrorIs(t, err, job.ErrBusy)
 	close(block)
 	_, err = m.Wait(ctx, info.ID)
@@ -322,9 +354,11 @@ func TestMetaPersisted(t *testing.T) {
 	}), root)
 
 	info, err := m.Spawn(t.Context(), job.SpawnRequest{
-		Prompt:   "p",
-		ParentID: "sess-1",
-		WorkDir:  "/tmp/ws",
+		Prompt:     "p",
+		Specialist: "explore",
+		Model:      testModel,
+		ParentID:   "sess-1",
+		WorkDir:    "/tmp/ws",
 	})
 	require.NoError(t, err)
 	_, err = m.Wait(t.Context(), info.ID)
@@ -335,6 +369,24 @@ func TestMetaPersisted(t *testing.T) {
 	require.NoError(t, err)
 	assert.Contains(t, string(data), `"parent_id": "sess-1"`)
 	assert.Contains(t, string(data), `"status": "completed"`)
+}
+
+func TestLegacyRoleMetaMigratesToSpecialist(t *testing.T) {
+	// Pre-specialist jobs persisted the id under "role"; reads must surface
+	// it as Specialist so old Wait/Cancel state keeps working.
+	root := t.TempDir()
+	id := "job_legacy"
+	dir := filepath.Join(root, id)
+	require.NoError(t, os.MkdirAll(dir, 0o755))
+	legacy := `{"id": "job_legacy", "role": "worker", "prompt": "p", "status": "completed"}`
+	require.NoError(t, os.WriteFile(filepath.Join(dir, "meta.json"), []byte(legacy), 0o600))
+
+	m := newMgr(t, job.RunnerFunc(func(_ context.Context, _ job.RunEnv) (string, error) {
+		return "ok", nil
+	}), root)
+	info, err := m.Get(t.Context(), id)
+	require.NoError(t, err)
+	assert.Equal(t, "worker", info.Specialist)
 }
 
 func TestRecoverStaleJobsOnNew(t *testing.T) {
@@ -414,7 +466,7 @@ func TestOnStoreErrorCallback(t *testing.T) {
 		mu.Unlock()
 	}))
 
-	info, err := m.Spawn(t.Context(), job.SpawnRequest{Prompt: "x"})
+	info, err := m.Spawn(t.Context(), job.SpawnRequest{Prompt: "x", Specialist: "explore", Model: testModel})
 	require.NoError(t, err)
 	_, err = m.Wait(t.Context(), info.ID)
 	require.NoError(t, err)
@@ -445,6 +497,8 @@ func TestSubscribeProgress(t *testing.T) {
 
 	info, err := m.Spawn(t.Context(), job.SpawnRequest{
 		Prompt:          "p",
+		Specialist:      "explore",
+		Model:           testModel,
 		ParentToolUseID: "parent-tool-1",
 	})
 	require.NoError(t, err)
@@ -501,7 +555,7 @@ func TestEmitProgressCancelRace(t *testing.T) {
 				_ = ch
 			}
 		}()
-		_, err := m.Spawn(t.Context(), job.SpawnRequest{Prompt: "p"})
+		_, err := m.Spawn(t.Context(), job.SpawnRequest{Prompt: "p", Specialist: "explore", Model: testModel})
 		require.NoError(t, err)
 		time.Sleep(500 * time.Microsecond) // let the runner start emitting
 		cancel()                           // removes + closes the channel

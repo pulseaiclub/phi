@@ -10,6 +10,18 @@ This project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.htm
 
 ### Added
 
+- Sub-agents are now specialist manifests: markdown files (YAML frontmatter
+  plus instructions) loaded from built-in, `~/.phi/specialists/*.md`, and
+  `<root>/.phi/specialists/*.md`, with later scopes overriding earlier ones
+  and `extends` inheritance. `agent_spawn` takes a `specialist` name instead
+  of a fixed role; a manifest can pin a model (`model:` key, resolved against
+  configured models, falling back to the session model) and pick its tool set
+  (`read-only` / `edit` categories or individual tool ids). A new
+  `agent_cancel` tool stops a running job. Manifests cannot enable the
+  `agent_*` tools, so sub-agents still cannot spawn further sub-agents. The
+  per-role `agents.models` config keys keep working as overrides for the
+  three built-in names and lose to a manifest's `model:` key. Child engines
+  keep running in-process; no subprocess is spawned.
 - The `/code` viewer speaks Vim's `g` prefix: pressing `g` swaps the shortcut
   ribbon to Zellij-style completions (`gg TOP | G BOTTOM`) until the prefix is
   spent, and `Esc` cancels the pending prefix instead of closing the pane.
