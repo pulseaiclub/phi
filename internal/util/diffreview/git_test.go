@@ -189,11 +189,14 @@ func TestLoadRequestManyUntrackedFiles(t *testing.T) {
 
 func TestLoadRequestPathsStayLiteral(t *testing.T) {
 	dir := newGitRepo(t)
-	for _, name := range []string{"a.txt", "b.txt", "c.txt", "foo*.txt", "foo1.txt"} {
+	// [a].txt is a valid filename on every platform, but git reads it as a
+	// glob matching a.txt unless literal pathspecs are enabled.
+	names := []string{"a.txt", "b.txt", "c.txt", "[a].txt"}
+	for _, name := range names {
 		require.NoError(t, os.WriteFile(filepath.Join(dir, name), []byte("old\n"), 0o644))
 	}
 	commitAll(t, dir, "init")
-	for _, name := range []string{"a.txt", "b.txt", "c.txt", "foo*.txt", "foo1.txt"} {
+	for _, name := range names {
 		require.NoError(t, os.WriteFile(filepath.Join(dir, name), []byte("new\n"), 0o644))
 	}
 
@@ -203,10 +206,10 @@ func TestLoadRequestPathsStayLiteral(t *testing.T) {
 	assert.NotContains(t, text, "b/b.txt")
 	assert.NotContains(t, text, "c/c.txt")
 
-	text, err = LoadRequest(t.Context(), dir, DiffRequest{Mode: DiffLocal, Paths: []string{"foo*.txt"}})
+	text, err = LoadRequest(t.Context(), dir, DiffRequest{Mode: DiffLocal, Paths: []string{"[a].txt"}})
 	require.NoError(t, err)
-	assert.Contains(t, text, "foo*.txt")
-	assert.NotContains(t, text, "foo1.txt")
+	assert.Contains(t, text, "a/[a].txt")
+	assert.NotContains(t, text, "diff --git a/a.txt")
 
 	text, err = LoadRequest(t.Context(), dir, DiffRequest{Mode: DiffLocal, Paths: []string{"a.txt", "b.txt"}})
 	require.NoError(t, err)
