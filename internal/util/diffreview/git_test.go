@@ -150,6 +150,12 @@ func TestLoadRequestLocalBeforeFirstCommit(t *testing.T) {
 	require.NoError(t, err)
 	assert.Contains(t, text, "+worktree")
 	assert.NotContains(t, text, "+staged")
+
+	for _, path := range []string{".", "./a.txt"} {
+		text, err = LoadRequest(t.Context(), dir, DiffRequest{Mode: DiffLocal, Paths: []string{path}})
+		require.NoError(t, err, path)
+		assert.Contains(t, text, "+worktree", path)
+	}
 }
 
 // A repository without a parent commit still has a "last commit": show works
@@ -162,6 +168,53 @@ func TestLoadRequestLastOnRootCommit(t *testing.T) {
 	text, err := LoadRequest(t.Context(), dir, DiffRequest{Mode: DiffLast})
 	require.NoError(t, err)
 	assert.Contains(t, text, "+only")
+}
+
+func TestLoadRequestLocalFromSubdirectory(t *testing.T) {
+	dir := newGitRepo(t)
+	require.NoError(t, os.MkdirAll(filepath.Join(dir, "sub"), 0o755))
+	require.NoError(t, os.WriteFile(filepath.Join(dir, "root.txt"), []byte("root-old\n"), 0o644))
+	require.NoError(t, os.WriteFile(filepath.Join(dir, "sub", "a.txt"), []byte("a-old\n"), 0o644))
+	commitAll(t, dir, "init")
+	require.NoError(t, os.WriteFile(filepath.Join(dir, "root.txt"), []byte("root-new\n"), 0o644))
+	require.NoError(t, os.WriteFile(filepath.Join(dir, "sub", "a.txt"), []byte("a-new\n"), 0o644))
+	require.NoError(t, os.WriteFile(filepath.Join(dir, "sub", "new.txt"), []byte("fresh\n"), 0o644))
+	sub := filepath.Join(dir, "sub")
+
+	text, err := LoadRequest(t.Context(), sub, DiffRequest{Mode: DiffLocal, Paths: []string{"a.txt"}})
+	require.NoError(t, err)
+	assert.Contains(t, text, "+a-new")
+	assert.NotContains(t, text, "root.txt")
+	assert.NotContains(t, text, "fresh")
+
+	text, err = LoadRequest(t.Context(), sub, DiffRequest{Mode: DiffLocal, Paths: []string{"."}})
+	require.NoError(t, err)
+	assert.Contains(t, text, "+a-new")
+	assert.Contains(t, text, "fresh")
+	assert.NotContains(t, text, "root.txt")
+
+	text, err = LoadRequest(t.Context(), sub, DiffRequest{Mode: DiffLocal, Paths: []string{"./new.txt"}})
+	require.NoError(t, err)
+	assert.Contains(t, text, "fresh")
+	assert.NotContains(t, text, "a-new")
+}
+
+func TestLoadRequestNormalizesDotPaths(t *testing.T) {
+	dir := newGitRepo(t)
+	require.NoError(t, os.WriteFile(filepath.Join(dir, "tracked.txt"), []byte("old\n"), 0o644))
+	commitAll(t, dir, "init")
+	require.NoError(t, os.WriteFile(filepath.Join(dir, "tracked.txt"), []byte("new\n"), 0o644))
+	require.NoError(t, os.WriteFile(filepath.Join(dir, "new.txt"), []byte("fresh\n"), 0o644))
+
+	text, err := LoadRequest(t.Context(), dir, DiffRequest{Mode: DiffLocal, Paths: []string{"./new.txt"}})
+	require.NoError(t, err)
+	assert.Contains(t, text, "fresh")
+	assert.NotContains(t, text, "tracked.txt")
+
+	text, err = LoadRequest(t.Context(), dir, DiffRequest{Mode: DiffLocal, Paths: []string{"."}})
+	require.NoError(t, err)
+	assert.Contains(t, text, "+new")
+	assert.Contains(t, text, "fresh")
 }
 
 func TestLoadRequestDirectoryAndGlobPaths(t *testing.T) {

@@ -313,6 +313,8 @@ func TestDiffRejectsLegacyArguments(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			e := diffEditor(t, dir)
+			e.OpenDiff([]string{"local"})
+			require.True(t, e.diff.Active())
 			e.OpenDiff(tc.args)
 			assert.False(t, e.diff.Active())
 			_, open := e.composer.ListOverlay(components.DrawContext{})

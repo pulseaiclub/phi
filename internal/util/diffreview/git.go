@@ -66,14 +66,20 @@ func loadLocal(ctx context.Context, cwd string, paths []string) (string, error) 
 	if err != nil {
 		return "", err
 	}
+	paths, err = rebasePaths(cwd, root, paths)
+	if err != nil {
+		return "", err
+	}
 
+	hasHead := hasHead(ctx, root)
 	var b strings.Builder
-	if hasHead(ctx, root) {
+	if hasHead {
 		text, err := loadTracked(ctx, root, paths)
 		if err != nil {
 			return "", err
 		}
 		b.WriteString(text)
+		changes = untrackedChanges(changes, paths)
 	} else {
 		// With no HEAD, `git diff --cached` only describes the index. Loading
 		// status entries from disk also captures an AM file's final worktree
@@ -81,9 +87,6 @@ func loadLocal(ctx context.Context, cwd string, paths []string) (string, error) 
 		changes = filteredChanges(changes, paths)
 	}
 
-	if hasHead(ctx, root) {
-		changes = untrackedChanges(changes, paths)
-	}
 	text, err := loadChanges(ctx, root, changes)
 	if err != nil {
 		return "", err
@@ -133,15 +136,10 @@ func loadChanges(ctx context.Context, root string, changes []gitx.Change) (strin
 	return b.String(), nil
 }
 
-// loadTracked diffs every tracked path against HEAD plus the index in one call.
-// Before the first commit there is no HEAD to compare against, so the index is
-// compared with the empty tree instead; without that, the whole pane failed.
+// loadTracked diffs every tracked path against HEAD in one call. The caller
+// handles a repository with no commit by loading status entries from disk.
 func loadTracked(ctx context.Context, root string, paths []string) (string, error) {
-	base := "HEAD"
-	if !hasHead(ctx, root) {
-		base = "--cached"
-	}
-	argv := appendPaths([]string{"git", "--literal-pathspecs", "-c", "color.ui=never", "diff", base}, paths)
+	argv := appendPaths([]string{"git", "--literal-pathspecs", "-c", "color.ui=never", "diff", "HEAD"}, paths)
 	cmd := exec.CommandContext(ctx, argv[0], argv[1:]...) //nolint:gosec // fixed argv, literal pathspecs
 	cmd.Dir = root
 	out, err := cmd.CombinedOutput()
@@ -188,12 +186,68 @@ func matchesPath(path string, paths []string) bool {
 		return true
 	}
 	for _, wanted := range paths {
-		wanted = strings.TrimSuffix(wanted, "/")
+		wanted = strings.TrimSuffix(filepath.ToSlash(wanted), "/")
+		if wanted == "" || wanted == "." {
+			return true
+		}
 		if path == wanted || strings.HasPrefix(path, wanted+"/") {
 			return true
 		}
 	}
 	return false
+}
+
+// rebasePaths rewrites paths typed relative to cwd into repository-root
+// pathspecs, because status entries and the tracked diff run at the root.
+func rebasePaths(cwd, root string, paths []string) ([]string, error) {
+	if len(paths) == 0 {
+		return nil, nil
+	}
+	base := cwd
+	if base == "" {
+		base = root
+	}
+	baseAbs, err := canonicalPath(base)
+	if err != nil {
+		return nil, fmt.Errorf("resolve diff base %q: %w", base, err)
+	}
+	rootAbs, err := canonicalPath(root)
+	if err != nil {
+		return nil, fmt.Errorf("resolve repository root %q: %w", root, err)
+	}
+	out := make([]string, 0, len(paths))
+	for _, p := range paths {
+		abs := p
+		if !filepath.IsAbs(abs) {
+			abs = filepath.Join(baseAbs, p)
+		}
+		rel, err := filepath.Rel(rootAbs, abs)
+		if err != nil {
+			return nil, fmt.Errorf("rebase diff path %q: %w", p, err)
+		}
+		if rel == ".." || strings.HasPrefix(rel, ".."+string(filepath.Separator)) {
+			return nil, fmt.Errorf("diff path %q is outside repository %s", p, root)
+		}
+		if rel == "." {
+			out = append(out, ".")
+			continue
+		}
+		out = append(out, filepath.ToSlash(rel))
+	}
+	return out, nil
+}
+
+// canonicalPath makes absolute path comparisons stable when one side came from
+// git and the other from the caller's cwd across symlinks such as /var.
+func canonicalPath(path string) (string, error) {
+	abs, err := filepath.Abs(path)
+	if err != nil {
+		return "", err
+	}
+	if real, err := filepath.EvalSymlinks(abs); err == nil {
+		return real, nil
+	}
+	return abs, nil
 }
 
 // EmptyNoteForRequest explains an empty diff. Untracked files never appear in
