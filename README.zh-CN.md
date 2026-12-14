@@ -257,17 +257,23 @@ agents:
 `/diff` 是 TUI 里的全屏 git 审阅——看改动、写行级批注，再把批注交给代理，
 全程不用离开终端。
 
+参数只有一个可选的模式，加上零个或多个 `@path` 过滤：
+
+```
+/diff [local|staged|last] [@path ...]
+```
+
 | 命令 | 打开内容 |
 | --- | --- |
-| `/diff` | 工作区（`git diff`） |
+| `/diff` | 变更文件的可搜索选择器 |
+| `/diff local` | 全部未提交改动——暂存、未暂存和未跟踪 |
 | `/diff staged` | 暂存区 |
-| `/diff HEAD` | 最近一次提交（`git show`） |
-| `/diff @path` | 仅该文件——`@` 来自文件补全，`--` 分隔符会自动补上 |
+| `/diff last` | 最近一次提交 |
+| `/diff local @path` | 仅该文件；`@` 来自文件补全 |
 | `/diff staged @a.go @b.go` | 两个文件的暂存区改动 |
-| `/diff HEAD @path` | 该文件相对 `HEAD` 的改动 |
-| `/diff main..feat @path` | 该文件跨区间的改动 |
+| `/diff last @path` | 该文件在最近一次提交中的改动 |
 
-`/diff -- <argv>` 执行给定的 git 命令，而不是展示 diff——例如 `/diff -- git show HEAD~1`。
+其他参数会被拒绝，并给出简短提示说明可用的模式。自定义 revision 和原始 git 命令不属于 `/diff`；请改用 `!git ...`。
 
 斜杠选择器里回车会把 `/diff` 连同一个空格填进输入框；再提交才打开。
 审阅层内：`j`/`k` 移动，`s` 左右对照，`i` 添加/编辑批注，`x` 删除，`a` 发给代理，

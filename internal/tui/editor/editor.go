@@ -30,6 +30,7 @@ import (
 	"github.com/pulseaiclub/phi/internal/tui/pathutil"
 	"github.com/pulseaiclub/phi/internal/tui/submit"
 	"github.com/pulseaiclub/phi/internal/tui/transcript"
+	"github.com/pulseaiclub/phi/internal/util/diffreview"
 	"github.com/pulseaiclub/phi/internal/util/filesearch"
 	"github.com/pulseaiclub/phi/internal/util/gitx"
 	"github.com/pulseaiclub/phi/internal/util/update"
@@ -136,10 +137,22 @@ func NewEditor(
 	})
 	e.syncStatusSlot()
 	e.overlays = overlays.NewOverlays(theme, e.activity, e.composer, e, modelNames)
+	var diffLoaded []func(pane.DiffLoad)
+	if vx != nil {
+		diffLoaded = append(diffLoaded, func(load pane.DiffLoad) {
+			e.bus.Publish(controller.DiffLoadedMsg{
+				Generation: load.Generation,
+				Request:    load.Request,
+				Text:       load.Text,
+				ErrorText:  load.ErrorText,
+			})
+		})
+	}
 	e.diff = pane.NewDiff(e.theme, cwd,
 		e.publishSubmit,
 		e.copyToClipboard,
 		e.publishToast,
+		diffLoaded...,
 	)
 
 	e.code = pane.NewCode(e.theme, cwd,
@@ -207,6 +220,13 @@ func (e *Editor) Update(m controller.Msg) {
 		e.composer.ApplyMentionResults(msg)
 	case controller.BashSuggestionsMsg:
 		e.composer.ApplyBashSuggestions(msg)
+	case controller.DiffLoadedMsg:
+		e.diff.ApplyLoaded(pane.DiffLoad{
+			Generation: msg.Generation,
+			Request:    msg.Request,
+			Text:       msg.Text,
+			ErrorText:  msg.ErrorText,
+		})
 	case controller.OverlayMsg:
 		e.overlays.Apply(msg)
 	case controller.LoopStartedMsg:
@@ -419,7 +439,17 @@ func (e *Editor) OpenDiff(args []string) {
 		e.showChanges(false)
 		return
 	}
-	e.diff.OpenGit(e.cwd, args)
+	request, err := diffreview.ParseDiffArgs(args)
+	if err != nil {
+		e.diff.Close()
+		e.toast.Show(err.Error(), toast.ToastWarning, 4*time.Second)
+		e.composer.FocusChat()
+		return
+	}
+	if request == nil {
+		request = &diffreview.DiffRequest{Mode: diffreview.DiffLocal}
+	}
+	e.diff.OpenGit(e.cwd, *request)
 	e.captureOverlayFocus()
 }
 

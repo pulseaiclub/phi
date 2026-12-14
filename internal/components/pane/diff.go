@@ -28,11 +28,11 @@ type Diff struct {
 	styles diffview.Styles
 	cwd    string
 
-	active bool
-	spec   []string
-	label  string
-	err    string
-	empty  string
+	active  bool
+	request *diffreview.DiffRequest
+	label   string
+	err     string
+	empty   string
 
 	change       *gitx.Change
 	changeNotes  map[fileKey][]diffreview.CommentDraft
@@ -73,6 +73,17 @@ type Diff struct {
 	onSubmit func(text string)
 	onCopy   func(text string) bool
 	onToast  func(msg string)
+	onLoaded func(DiffLoad)
+
+	loadGeneration uint64
+}
+
+// DiffLoad is the result of a background Git load.
+type DiffLoad struct {
+	Generation uint64
+	Request    diffreview.DiffRequest
+	Text       string
+	ErrorText  string
 }
 
 // NewDiff builds an inactive review pane.
@@ -82,6 +93,7 @@ func NewDiff(
 	onSubmit func(string),
 	onCopy func(string) bool,
 	onToast func(string),
+	onLoaded ...func(DiffLoad),
 ) *Diff {
 	p := &Diff{
 		theme:    theme,
@@ -92,6 +104,9 @@ func NewDiff(
 		onToast:  onToast,
 		picker:   listpicker.Picker{Theme: theme},
 		search:   codesearch.New(nil),
+	}
+	if len(onLoaded) > 0 {
+		p.onLoaded = onLoaded[0]
 	}
 	p.picker.OnAccept = p.acceptPicker
 	return p
@@ -112,7 +127,7 @@ func (p *Diff) SetTheme(th components.Theme) {
 }
 
 // OpenGit loads a git diff in cwd and shows the overlay.
-func (p *Diff) OpenGit(cwd string, spec []string) {
+func (p *Diff) OpenGit(cwd string, request diffreview.DiffRequest) {
 	wasChange := p.change != nil
 	p.saveChangeNotes()
 	p.change = nil
@@ -120,36 +135,85 @@ func (p *Diff) OpenGit(cwd string, spec []string) {
 	if cwd != "" {
 		p.cwd = cwd
 	}
-	keepNotes := !wasChange && slices.Equal(p.spec, spec)
-	p.spec = append([]string(nil), spec...)
-	p.label = diffreview.LabelForSpec(spec)
-	text, err := diffreview.LoadGit(context.Background(), p.cwd, spec)
-	if err != nil {
-		p.openParsed("", err.Error(), keepNotes)
+	keepNotes := !wasChange && sameRequest(p.request, &request)
+	p.request = &request
+	p.label = diffreview.LabelForRequest(request)
+	p.loadGeneration++
+	generation := p.loadGeneration
+	if !keepNotes {
+		p.drafts = nil
+	}
+	p.active = true
+	p.err = ""
+	p.empty = ""
+	p.rows = nil
+	p.highlighted = nil
+	p.status = "Loading diff..."
+	p.search = codesearch.New(nil)
+	root := p.cwd
+	if p.onLoaded == nil {
+		text, err := diffreview.LoadRequest(context.Background(), root, request)
+		if err != nil {
+			p.openParsed("", err.Error(), keepNotes)
+			return
+		}
+		p.openParsed(text, "", keepNotes)
 		return
 	}
-	p.openParsed(text, "", keepNotes)
+	go func() {
+		text, err := diffreview.LoadRequest(context.Background(), root, request)
+		errText := ""
+		if err != nil {
+			errText = err.Error()
+		}
+		p.onLoaded(DiffLoad{Generation: generation, Request: request, Text: text, ErrorText: errText})
+	}()
+}
+
+// ApplyLoaded applies a background load on the UI goroutine. A stale result
+// cannot replace a newer request.
+func (p *Diff) ApplyLoaded(load DiffLoad) {
+	if load.Generation != p.loadGeneration || p.change != nil || p.request == nil ||
+		!sameRequest(p.request, &load.Request) {
+		return
+	}
+	p.openParsed(load.Text, load.ErrorText, true)
 }
 
 // OpenText shows a preloaded unified diff (tests / paste).
-func (p *Diff) OpenText(input string, spec []string) {
+func (p *Diff) OpenText(input string, request *diffreview.DiffRequest) {
+	p.loadGeneration++
 	wasChange := p.change != nil
 	p.saveChangeNotes()
 	p.change = nil
 	p.returnToList = false
-	keepNotes := !wasChange && slices.Equal(p.spec, spec)
-	p.spec = append([]string(nil), spec...)
-	p.label = diffreview.LabelForSpec(spec)
+	keepNotes := !wasChange && sameRequest(p.request, request)
+	p.request = request
+	if request != nil {
+		p.label = diffreview.LabelForRequest(*request)
+	} else {
+		p.label = "working tree"
+	}
 	p.openParsed(input, "", keepNotes)
+}
+
+// sameRequest reports whether two opens ask for the same diff. Notes survive
+// only that: a different mode or path set is a different review.
+func sameRequest(a, b *diffreview.DiffRequest) bool {
+	if a == nil || b == nil {
+		return a == b
+	}
+	return a.Mode == b.Mode && slices.Equal(a.Paths, b.Paths)
 }
 
 // OpenChange reviews a changed file without treating its path as a revision.
 func (p *Diff) OpenChange(root string, change gitx.Change) {
+	p.loadGeneration++
 	p.saveChangeNotes()
 	p.cwd = root
 	p.change = &change
 	p.returnToList = false
-	p.spec = nil
+	p.request = nil
 	p.drafts = slices.Clone(p.changeNotes[p.changeKey()])
 	path := change.Path
 	if strings.ContainsFunc(path, unicode.IsControl) {
@@ -255,8 +319,10 @@ func (p *Diff) openParsed(input, loadErr string, keepNotes bool) {
 		// every frame.
 		if p.change != nil {
 			p.empty = "No net changes to display. Press Esc to return to the file list."
+		} else if p.request != nil {
+			p.empty = diffreview.EmptyNoteForRequest(p.cwd, *p.request)
 		} else {
-			p.empty = diffreview.EmptyNote(p.cwd, p.spec)
+			p.empty = "No changes to display."
 		}
 	} else {
 		p.status = fmt.Sprintf("%d files", countFiles(p.rows))
@@ -267,6 +333,7 @@ func (p *Diff) openParsed(input, loadErr string, keepNotes bool) {
 // modal dialog can close the pane without a keypress, and the user never
 // cancelled that text.
 func (p *Diff) Close() {
+	p.loadGeneration++
 	if p.commentEdit {
 		p.submitComment()
 	}
@@ -455,8 +522,8 @@ func (p *Diff) handleRune(ctx *components.EventContext, r rune) {
 	case 'r':
 		if p.change != nil {
 			p.OpenChange(p.cwd, *p.change)
-		} else {
-			p.OpenGit(p.cwd, p.spec)
+		} else if p.request != nil {
+			p.OpenGit(p.cwd, *p.request)
 		}
 	case '?':
 		p.help = true

@@ -10,7 +10,7 @@ type DiffCommands struct {
 func (d *DiffCommands) Register(r *CommandRegistry) {
 	r.Register(Command{
 		Name:        "diff",
-		Description: "Browse changed files — /diff, /diff staged, /diff HEAD, /diff @file",
+		Description: "Browse changed files — /diff, /diff local, /diff staged, /diff last, /diff local @file",
 		Slash:       true,
 		Insert:      "/diff ",
 		Run: func(_ Context, args []string) {

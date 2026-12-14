@@ -8,6 +8,7 @@ import (
 	"github.com/pulseaiclub/phi/internal/extension/core"
 	"github.com/pulseaiclub/phi/internal/job"
 	"github.com/pulseaiclub/phi/internal/session"
+	"github.com/pulseaiclub/phi/internal/util/diffreview"
 )
 
 // Msg is a UI-thread message. Producers send; Editor.Update applies.
@@ -220,6 +221,20 @@ type JobProgressMsg struct {
 }
 
 func (JobProgressMsg) isMsg() {}
+
+// DiffLoadedMsg returns an asynchronous /diff load to the UI goroutine. Local
+// diffs may start one Git process per untracked file, so loading runs outside
+// the UI loop; the result must come through the bus before the pane is updated.
+// Generation lets the pane discard a result from a request the user already
+// closed or replaced.
+type DiffLoadedMsg struct {
+	Generation uint64                 // identifies the latest open request
+	Request    diffreview.DiffRequest // request that produced the result
+	Text       string                 // unified diff output
+	ErrorText  string                 // formatted load error, if any
+}
+
+func (DiffLoadedMsg) isMsg() {}
 
 // BranchLabelMsg refreshes the path label's git branch after an external
 // checkout (e.g. from another terminal or editor).

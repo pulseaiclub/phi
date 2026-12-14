@@ -295,6 +295,49 @@ func TestDiffPickerRefreshAndExplicitCommand(t *testing.T) {
 	assert.False(t, open, "explicit commands still close to chat")
 }
 
+// The old grammar must not quietly open something else: a rejected argument
+// shows the reason and leaves every overlay closed.
+func TestDiffRejectsLegacyArguments(t *testing.T) {
+	dir := gitFixtureRepo(t)
+	writeDiffFile(t, dir, "a.txt", "content\n")
+	for _, tc := range []struct {
+		name string
+		args []string
+		want string
+	}{
+		{name: "head", args: []string{"HEAD"}, want: `unknown diff mode "HEAD"`},
+		{name: "cached", args: []string{"--cached"}, want: `unknown diff mode "--cached"`},
+		{name: "staged flag", args: []string{"--staged"}, want: `unknown diff mode "--staged"`},
+		{name: "passthrough", args: []string{"--", "git", "show", "HEAD~1"}, want: `unknown diff mode "--"`},
+		{name: "revision", args: []string{"HEAD~1"}, want: `unknown diff mode "HEAD~1"`},
+		{name: "bare path", args: []string{"local", "a.txt"}, want: "diff paths must use @path"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			e := diffEditor(t, dir)
+			e.OpenDiff([]string{"local"})
+			require.True(t, e.diff.Active())
+			e.OpenDiff(tc.args)
+			assert.False(t, e.diff.Active())
+			_, open := e.composer.ListOverlay(components.DrawContext{})
+			assert.False(t, open)
+			assert.Contains(t, e.toast.Message, tc.want)
+			assert.Equal(t, toast.ToastWarning, e.toast.Kind)
+		})
+	}
+}
+
+// local is the typed mode behind a bare /diff path list, and it shows untracked
+// files that `git diff` alone would drop.
+func TestDiffLocalShowsUntrackedFiles(t *testing.T) {
+	dir := gitFixtureRepo(t)
+	writeDiffFile(t, dir, "fresh.txt", "untracked body\n")
+	e := diffEditor(t, dir)
+	e.OpenDiff([]string{"local"})
+	require.True(t, e.diff.Active())
+	assert.Contains(t, components.SurfaceText(frame(t, e)), "untracked body")
+	assert.Contains(t, components.SurfaceText(frame(t, e)), "Local changes")
+}
+
 func TestDiffPickerClearsBranchDeleteHandler(t *testing.T) {
 	dir := gitFixtureRepo(t)
 	writeDiffFile(t, dir, "new.txt", "content\n")

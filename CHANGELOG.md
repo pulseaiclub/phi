@@ -27,7 +27,19 @@ This project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.htm
 
 ### Removed
 
+- `/diff` no longer accepts raw git: `HEAD`, `--staged`, `--cached`, arbitrary
+  revisions and ranges, bare file paths, and the `/diff -- <argv>` passthrough
+  are gone. Run those through `!git ...`.
+
 ### Changed
+
+- `/diff` takes one unified grammar, `/diff [local|staged|last] [@path ...]`.
+  `local` shows every uncommitted change (staged, unstaged, and untracked),
+  `staged` the index, and `last` the most recent commit. Paths always use
+  `@path` and are literal pathspecs, so a file named like a branch stays a
+  file. The overlay title uses the mode names (`Local changes`, `Staged
+  changes`, `Last commit`); old spellings such as `HEAD` and `--cached` are
+  rejected as unknown modes instead of prompting for a replacement.
 
 ### Fixed
 

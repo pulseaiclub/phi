@@ -2,8 +2,10 @@ package pane
 
 import (
 	"os"
+	"os/exec"
 	"path/filepath"
 	"strconv"
+	"strings"
 	"testing"
 
 	"github.com/pulseaiclub/xui"
@@ -206,7 +208,7 @@ func TestPaneDropsNotesWhenDiffChanges(t *testing.T) {
 
 	// ...but switching specs must not carry them over, or `a` would resend
 	// comments the agent already answered.
-	p.OpenText(sampleDiff, []string{"staged"})
+	p.OpenText(sampleDiff, &diffreview.DiffRequest{Mode: diffreview.DiffStaged})
 	assert.Empty(t, p.drafts)
 }
 
@@ -251,12 +253,37 @@ func TestPaneDraw(t *testing.T) {
 }
 
 func TestPaneEmptyNoteNamesUntrackedPath(t *testing.T) {
+	if _, err := exec.LookPath("git"); err != nil {
+		t.Skip("git not installed")
+	}
 	dir := t.TempDir()
+	run := func(args ...string) {
+		t.Helper()
+		cmd := exec.CommandContext(t.Context(), "git", args...)
+		cmd.Dir = dir
+		out, err := cmd.CombinedOutput()
+		if err != nil && strings.Contains(string(out), "Operation not permitted") {
+			t.Skipf("sandbox blocked git: %s", out)
+		}
+		require.NoError(t, err, string(out))
+	}
+	run("init", "--template=")
+	require.NoError(t, os.WriteFile(filepath.Join(dir, "tracked.go"), []byte("package main\n"), 0o644))
+	run("add", "tracked.go")
 	require.NoError(t, os.WriteFile(filepath.Join(dir, "new.go"), []byte("package main\n"), 0o644))
+
 	p := NewDiff(components.DefaultTheme(), dir, nil, nil, nil)
-	p.OpenText("", []string{"@new.go"})
-	surf := p.Draw(components.DrawContext{Max: components.Size{Width: 80, Height: 24}, Method: xui.WidthUnicode})
-	assert.Contains(t, components.SurfaceText(surf), "new.go is untracked")
+	draw := func() string {
+		return components.SurfaceText(p.Draw(components.DrawContext{
+			Max: components.Size{Width: 80, Height: 24}, Method: xui.WidthUnicode,
+		}))
+	}
+	p.OpenText("", &diffreview.DiffRequest{Mode: diffreview.DiffStaged, Paths: []string{"new.go"}})
+	assert.Contains(t, draw(), "new.go is untracked")
+	p.OpenText("", &diffreview.DiffRequest{Mode: diffreview.DiffStaged, Paths: []string{"tracked.go"}})
+	text := draw()
+	assert.Contains(t, text, "No changes in tracked.go")
+	assert.NotContains(t, text, "is untracked")
 }
 
 func TestChangeMetadataAndExactCommentPaths(t *testing.T) {
