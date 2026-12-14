@@ -254,17 +254,23 @@ Temalar: `Dark` (varsayılan), `Darcula`, `Pink` ve `Terminal`; paletten setting
 
 `/diff`, TUI içinde tam ekran bir git incelemesidir — değişikliği okuyun, satır notları bırakın, ardından terminalden çıkmadan bunları ajana teslim edin.
 
+Argümanlar tek bir isteğe bağlı mod ve sıfır veya daha fazla `@path` filtresidir:
+
+```
+/diff [local|staged|last] [@path ...]
+```
+
 | Komut | Ne açar |
 | --- | --- |
-| `/diff` | Çalışma ağacı (`git diff`) |
+| `/diff` | Değişen dosyaların aranabilir seçicisi |
+| `/diff local` | Commit edilmemiş tüm değişiklikler — hazırlanmış, hazırlanmamış ve izlenmeyen |
 | `/diff staged` | Hazırlanmış (staged) değişiklikler |
-| `/diff HEAD` | Son commit (`git show`) |
-| `/diff @path` | Yalnızca o dosya — `@` dosya tamamlamadan gelir, `--` ayırıcısı sizin için eklenir |
+| `/diff last` | En son commit |
+| `/diff local @path` | Yalnızca o dosya; `@` dosya tamamlamadan gelir |
 | `/diff staged @a.go @b.go` | İki dosyadaki hazırlanmış değişiklikler |
-| `/diff HEAD @path` | `HEAD`'e göre o dosya |
-| `/diff main..feat @path` | Bir aralık boyunca o dosya |
+| `/diff last @path` | Son commit'te o dosya |
 
-`/diff -- <argv>` bir diff yerine verilen git komutunu çalıştırır — örneğin `/diff -- git show HEAD~1`.
+Diğer argümanlar reddedilir ve kabul edilen modları belirten kısa bir mesaj gösterilir. Özel revision'lar ve ham git komutları `/diff` kapsamında değildir — bunun için `!git ...` kullanın.
 
 Eğik çizgi seçicide Enter, isteme `/diff` ve ardından bir boşluk ekler; açmak için gönderin. Katman içinde: `s` yan yana, `i` not ekle/düzenle, `x` sil, `a` notları ajana gönder, `?` yardım, `q` / `Esc` kapat. Notlar yalnızca katmanın belleğinde yaşar — diff değiştirmek onları düşürür ve diske hiçbir şey yazılmaz.
 

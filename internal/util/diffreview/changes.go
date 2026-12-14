@@ -13,8 +13,9 @@ import (
 	"github.com/pulseaiclub/phi/internal/util/gitx"
 )
 
-// LoadChange bypasses command-line spec normalization: status paths may name
-// deleted files, revisions, or glob characters and must stay literal paths.
+// LoadChange diffs one changed file from its git status entry. Status paths may
+// name deleted files, revisions, or glob characters, so they stay literal
+// pathspecs and never reach a parser that could read them as revisions.
 func LoadChange(ctx context.Context, root string, change gitx.Change) (string, error) {
 	ctx, cancel := context.WithTimeout(ctx, diffChangeTimeout)
 	defer cancel()

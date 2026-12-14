@@ -276,18 +276,25 @@ highlighted theme as the startup theme.
 `/diff` is a full-screen git review inside the TUI — read the change, leave
 line notes, then hand them to the agent without leaving the terminal.
 
+The grammar is one optional mode plus zero or more `@path` filters:
+
+```
+/diff [local|staged|last] [@path ...]
+```
+
 | Command | What opens |
 | --- | --- |
-| `/diff` | Working tree (`git diff`) |
+| `/diff` | A searchable picker of changed files |
+| `/diff local` | Every uncommitted change — staged, unstaged, and untracked |
 | `/diff staged` | Staged changes |
-| `/diff HEAD` | Last commit (`git show`) |
-| `/diff @path` | Only that file — `@` comes from file completion, the `--` separator is added for you |
+| `/diff last` | The most recent commit |
+| `/diff local @path` | Only that file; `@` comes from file completion |
 | `/diff staged @a.go @b.go` | Staged changes in two files |
-| `/diff HEAD @path` | That file against `HEAD` |
-| `/diff main..feat @path` | That file across a range |
+| `/diff last @path` | That file in the most recent commit |
 
-`/diff -- <argv>` runs the given git command instead of a diff —
-`/diff -- git show HEAD~1` for one.
+Any other argument is rejected with a short message that names the accepted
+modes. Custom revisions and raw git commands are not part of `/diff`; run them
+through `!git ...` instead.
 
 Slash-picker Enter inserts `/diff` plus a trailing space into the composer; submit to open. Inside the overlay:
 `s` side-by-side, `i` add/edit a note, `x` delete, `a` send notes to the agent,

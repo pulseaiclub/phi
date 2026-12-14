@@ -206,7 +206,7 @@ func TestPaneDropsNotesWhenDiffChanges(t *testing.T) {
 
 	// ...but switching specs must not carry them over, or `a` would resend
 	// comments the agent already answered.
-	p.OpenText(sampleDiff, []string{"staged"})
+	p.OpenText(sampleDiff, &diffreview.DiffRequest{Mode: diffreview.DiffStaged})
 	assert.Empty(t, p.drafts)
 }
 
@@ -254,7 +254,7 @@ func TestPaneEmptyNoteNamesUntrackedPath(t *testing.T) {
 	dir := t.TempDir()
 	require.NoError(t, os.WriteFile(filepath.Join(dir, "new.go"), []byte("package main\n"), 0o644))
 	p := NewDiff(components.DefaultTheme(), dir, nil, nil, nil)
-	p.OpenText("", []string{"@new.go"})
+	p.OpenText("", &diffreview.DiffRequest{Mode: diffreview.DiffLocal, Paths: []string{"new.go"}})
 	surf := p.Draw(components.DrawContext{Max: components.Size{Width: 80, Height: 24}, Method: xui.WidthUnicode})
 	assert.Contains(t, components.SurfaceText(surf), "new.go is untracked")
 }
