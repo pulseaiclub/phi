@@ -27,6 +27,8 @@ This project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.htm
 
 ### Removed
 
+- Removed the `workdir` parameter from `agent_spawn`. Sub-agents now start in
+  the parent session's working directory.
 - `/diff` no longer accepts raw git: `HEAD`, `--staged`, `--cached`, arbitrary
   revisions and ranges, bare file paths, and the `/diff -- <argv>` passthrough
   are gone. Run those through `!git ...`.
