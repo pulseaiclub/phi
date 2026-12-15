@@ -60,7 +60,9 @@ func (r EngineRunner) Run(ctx context.Context, env job.RunEnv) (string, error) {
 		lastText string
 		lastErr  error
 	)
-	for ev, loopErr := range engine.Loop(ctx, prompt, LoopOpts{}) {
+	// Child jobs only read the final message and tool activity; the per-delta
+	// streaming events are pure overhead here.
+	for ev, loopErr := range engine.Loop(ctx, prompt, LoopOpts{NoDeltaEvents: true}) {
 		if loopErr != nil {
 			lastErr = loopErr
 			env.Log("error: " + loopErr.Error())

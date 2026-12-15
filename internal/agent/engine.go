@@ -50,6 +50,11 @@ type LoopOpts struct {
 	// Resume continues inference from the current session without appending a
 	// new user message or running user-input preparation hooks.
 	Resume bool
+	// NoDeltaEvents skips per-delta AssistantMessageUpdate streaming events.
+	// Consumers that only read the final message and tool activity (sub-agent
+	// jobs) set it: rebuilding the full accumulated message per delta costs
+	// O(output²) copying for events nobody consumes.
+	NoDeltaEvents bool
 	// OnPromptAppended is called synchronously after the initial user message
 	// is appended successfully. It is not called for resumed loops.
 	OnPromptAppended func()
@@ -157,7 +162,7 @@ func (engine *Engine) Loop(ctx context.Context, prompt string, opts LoopOpts) it
 
 			msgs := engine.session.BuildContext()
 
-			msg, completeEvent, err := engine.streamTurn(ctx, yield, msgs)
+			msg, completeEvent, err := engine.streamTurn(ctx, yield, msgs, opts.NoDeltaEvents)
 			if err != nil {
 				if !overflowRecovered && llm.IsContextOverflow(err) {
 					did, cerr := engine.compactNow(ctx, yield, CompactAuto)
@@ -349,16 +354,19 @@ func (engine *Engine) streamTurn(
 	ctx context.Context,
 	yield func(session.Event, error) bool,
 	messages []core.Message,
+	noDeltaEvents bool,
 ) (core.Message, session.Event, error) {
 	id := fmt.Sprintf("assistant-%d", time.Now().UnixNano())
-	var thinking, text string
+	// Accumulation goes through builders: += on strings would copy the whole
+	// prefix on every delta.
+	var thinking, text strings.Builder
 	var final core.Message
 	gotDone := false
 
 	for event, err := range engine.client.Stream(ctx, messages) {
 		if err != nil {
-			if thinking != "" || text != "" {
-				_ = yield(emitMessage(id, session.StateError, session.StopNone, thinking, text, nil, core.Usage{}), nil)
+			if thinking.Len() != 0 || text.Len() != 0 {
+				_ = yield(emitMessage(id, session.StateError, session.StopNone, thinking.String(), text.String(), nil, core.Usage{}), nil)
 			}
 			return core.Message{}, nil, err
 		}
@@ -373,13 +381,16 @@ func (engine *Engine) streamTurn(
 
 		case core.StreamEventTypeDelta:
 			if event.Delta.ReasoningContent != "" {
-				thinking += event.Delta.ReasoningContent
+				thinking.WriteString(event.Delta.ReasoningContent)
 			}
 			if event.Delta.Content != "" {
-				text += event.Delta.Content
+				text.WriteString(event.Delta.Content)
+			}
+			if noDeltaEvents {
+				continue
 			}
 			if !yield(
-				emitMessage(id, session.StateStreaming, session.StopNone, thinking, text, nil, core.Usage{}),
+				emitMessage(id, session.StateStreaming, session.StopNone, thinking.String(), text.String(), nil, core.Usage{}),
 				nil,
 			) {
 				return core.Message{}, nil, nil
@@ -391,19 +402,22 @@ func (engine *Engine) streamTurn(
 			}
 			final = *event.Final
 			gotDone = true
-			// Prefer fully accumulated message for the complete event.
-			if final.ReasoningContent != "" {
-				thinking = final.ReasoningContent
-			}
-			if final.Content != "" {
-				text = final.Content
-			}
 		}
+	}
+
+	// Prefer the provider's fully accumulated message for the complete event;
+	// the streamed builders only matter when it never arrives.
+	thinkingText, textText := thinking.String(), text.String()
+	if final.ReasoningContent != "" {
+		thinkingText = final.ReasoningContent
+	}
+	if final.Content != "" {
+		textText = final.Content
 	}
 
 	if !gotDone {
 		if ctx.Err() != nil {
-			_ = yield(emitMessage(id, session.StateCancelled, session.StopNone, thinking, text, nil, core.Usage{}), nil)
+			_ = yield(emitMessage(id, session.StateCancelled, session.StopNone, thinkingText, textText, nil, core.Usage{}), nil)
 			return core.Message{}, nil, nil
 		}
 		return core.Message{}, nil, errors.New("agent: stream closed without assistant output")

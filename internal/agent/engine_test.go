@@ -454,6 +454,23 @@ func stubErrorStream(err error) func(context.Context, []core.Message) iter.Seq2[
 	}
 }
 
+// stubDeltaTextStream streams n text deltas and finishes with a final message.
+func stubDeltaTextStream(n int, final core.Message) func(context.Context, []core.Message) iter.Seq2[core.StreamEvent, error] {
+	return func(_ context.Context, _ []core.Message) iter.Seq2[core.StreamEvent, error] {
+		return func(yield func(core.StreamEvent, error) bool) {
+			for range n {
+				if !yield(core.StreamEvent{
+					Type:  core.StreamEventTypeDelta,
+					Delta: core.StreamDelta{Content: "chunk"},
+				}, nil) {
+					return
+				}
+			}
+			yield(core.StreamEvent{Type: core.StreamEventTypeDone, Final: &final}, nil)
+		}
+	}
+}
+
 func runLoop(t *testing.T, engine *Engine, ctx context.Context, prompt string, opts LoopOpts) error {
 	t.Helper()
 	for _, err := range engine.Loop(ctx, prompt, opts) {
@@ -526,6 +543,51 @@ func TestLoopResumeReusesCompletedToolResult(t *testing.T) {
 	require.Equal(t, core.RoleAssistant, messages[3].Role)
 	require.Len(t, client.calls, 3)
 	require.Equal(t, messages[:3], client.calls[2])
+}
+
+// NoDeltaEvents is the sub-agent fast path: tool activity and the final
+// message still arrive, but nobody pays for per-delta message rebuilds.
+func TestLoopNoDeltaEventsSkipsStreamingUpdates(t *testing.T) {
+	for _, tc := range []struct {
+		name          string
+		noDeltaEvents bool
+		wantStreaming int
+	}{
+		{name: "default streams updates", noDeltaEvents: false, wantStreaming: 3},
+		{name: "quiet emits none", noDeltaEvents: true, wantStreaming: 0},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			sess, err := NewSession(WithCwd(t.TempDir()))
+			require.NoError(t, err)
+			client := &stubChatClient{streams: []func(context.Context, []core.Message) iter.Seq2[core.StreamEvent, error]{
+				stubDeltaTextStream(3, core.Message{Role: core.RoleAssistant, Content: "chunkchunkchunk"}),
+			}}
+			engine := newLoopEngine(t, core.ModelConfig{Name: "stub"}, sess, client)
+
+			streaming := 0
+			var complete *session.AssistantMessageUpdate
+			for ev, loopErr := range engine.Loop(t.Context(), "go", LoopOpts{NoDeltaEvents: tc.noDeltaEvents}) {
+				require.NoError(t, loopErr)
+				switch e := ev.(type) {
+				case session.AssistantMessageUpdate:
+					switch e.Message.State {
+					case session.StateStreaming:
+						streaming++
+					case session.StateComplete:
+						complete = &e
+					}
+				}
+			}
+
+			require.Equal(t, tc.wantStreaming, streaming)
+			// The fast path changes event volume, never the outcome: the final
+			// message still lands and the session still records it.
+			require.NotNil(t, complete)
+			assert.Equal(t, session.StopEndTurn, complete.Message.StopReason)
+			assert.Equal(t, "chunkchunkchunk", complete.Message.FlatText())
+			assert.Equal(t, "chunkchunkchunk", strings.TrimSpace(sess.BuildContext()[1].Content))
+		})
+	}
 }
 
 func TestLoopCanceledBeforeStartDoesNotAppendOrCallback(t *testing.T) {
