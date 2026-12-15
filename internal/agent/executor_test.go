@@ -318,11 +318,11 @@ func main() {
 	childSession, err := NewSession(WithCwd(t.TempDir()))
 	require.NoError(t, err)
 	require.NoError(t, os.WriteFile(filepath.Join(childSession.Cwd(), "child.txt"), []byte("child content"), 0o600))
-	child, err := (Runtime{}).NewEngineWithTools(
+	child, err := newChildEngine(
 		domain.ModelConfig{Name: "test"},
 		childSession,
 		r,
-		SpecForRole(job.RoleExplore).Tools,
+		SpecForRole(job.RoleExplore),
 	)
 	require.NoError(t, err)
 	assert.Equal(t, parentTools, api.GetAllTools())

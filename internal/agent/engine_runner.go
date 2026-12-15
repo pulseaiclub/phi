@@ -50,17 +50,11 @@ func (r EngineRunner) Run(ctx context.Context, env job.RunEnv) (string, error) {
 
 	env.Log(fmt.Sprintf("sub-agent role=%s session=%s parent=%s", spec.Role, engine.session.ID(), env.Job.ParentID))
 
-	prompt := env.Job.Prompt
-	if env.Job.Description != "" {
-		prompt = env.Job.Description + "\n\n" + prompt
-	}
-	prompt = prompt + "\n\n" + spec.Hint
-
 	var (
 		lastText string
 		lastErr  error
 	)
-	for ev, loopErr := range engine.Loop(ctx, prompt, LoopOpts{}) {
+	for ev, loopErr := range engine.Loop(ctx, env.Job.Prompt, LoopOpts{}) {
 		if loopErr != nil {
 			lastErr = loopErr
 			env.Log("error: " + loopErr.Error())
@@ -115,9 +109,8 @@ func (r EngineRunner) newEngine(meta job.Meta, cfg core.ModelConfig, spec ChildS
 		cwd = "."
 	}
 
-	toolList := r.tools
-	if toolList == nil {
-		toolList = spec.Tools
+	if r.tools != nil {
+		spec.Tools = r.tools
 	}
 
 	var extRunner extension.Extensions
@@ -137,5 +130,5 @@ func (r EngineRunner) newEngine(meta job.Meta, cfg core.ModelConfig, spec ChildS
 	// A child inherits the runner (tool_call handlers) but no capability:
 	// no MCP pool, no jobs, and the role tool list verbatim — extension tools
 	// are never inherited.
-	return Runtime{}.NewEngineWithTools(cfg, sess, extRunner, toolList)
+	return newChildEngine(cfg, sess, extRunner, spec)
 }

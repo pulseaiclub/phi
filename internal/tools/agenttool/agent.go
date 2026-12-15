@@ -16,7 +16,7 @@ import (
 
 const agentLaunchGuidance = `Launch a specialized sub-agent. Pick a role:
 
-- explore (default): no write/edit; full bash except hard denies. Multi-hop recon / unknown location — keep tool noise out of this context.
+- explore (default): trace unknown code paths with read, grep, find, and ls; no edits.
 - review: same tools as explore; diffs, checks, quality/security report — do not edit.
 - worker: read/write/edit + bash; implement a scoped, self-contained change and verify. Not for open-ended exploration.
 
@@ -27,7 +27,7 @@ When NOT to use any sub-agent:
 
 How to use:
 1. Spawn jobs first, do any independent work, then use agent_wait with only job_id when you need a result. It wakes on completion; do not guess a timeout or poll. For parallel jobs, spawn all first, then wait each.
-2. Stateless: put a highly detailed, self-contained prompt and say what the final summary must include.
+2. The child starts in your current directory with its project instructions, but cannot see your conversation or tool results. In the prompt, give the goal, relevant findings and paths, constraints, and what evidence to return. Pass only what this job needs.
 3. You only receive the final summary. Summarize for the user if needed.
 4. Sub-agents cannot spawn further agents. Do not put secrets in the prompt.
 5. Verify before relying on a worker's edits in follow-up work.`

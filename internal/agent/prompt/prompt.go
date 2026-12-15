@@ -28,7 +28,7 @@ var (
 type systemData struct {
 	Cwd           string
 	Workspace     string
-	AgentsEnabled bool
+	Tools         map[string]bool
 	MaxConcurrent int // sub-agent concurrency cap (0 when agents disabled)
 }
 
@@ -45,15 +45,15 @@ type mcpData struct {
 // Passing the session cwd (not the process cwd) keeps sub-agents with their own
 // workdir from reading the parent's project instructions.
 // Empty cwd falls back to the process working directory.
-// agentsEnabled must match whether agent_* tools are registered.
+// tools names the tools registered on this engine.
 // mcpServers are configured server names only (no tool schemas).
-func Build(cwd string, skillPaths []string, agentsEnabled bool, maxConcurrent int, mcpServers []string) string {
+func Build(cwd string, skillPaths []string, tools map[string]bool, maxConcurrent int, mcpServers []string) string {
 	cwd = resolveDir(cwd)
 	var buf strings.Builder
 	data := systemData{
 		Cwd:           cwd,
 		Workspace:     workspaceDir(cwd),
-		AgentsEnabled: agentsEnabled,
+		Tools:         tools,
 		MaxConcurrent: maxConcurrent,
 	}
 	if err := systemPrompt.Execute(&buf, data); err != nil {

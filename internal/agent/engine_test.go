@@ -1182,7 +1182,7 @@ func main() {
 	assert.Contains(t, eng.executor.registry, "greet")
 
 	// A child runs the role list verbatim: no extension tools, no agent_*.
-	child, err := (Runtime{}).NewEngineWithTools(testModel, sess, r, SpecForRole(job.RoleExplore).Tools)
+	child, err := newChildEngine(testModel, sess, r, SpecForRole(job.RoleExplore))
 	require.NoError(t, err)
 	assert.NotContains(t, child.executor.registry, "greet")
 }
@@ -1243,7 +1243,7 @@ func TestEngineMCPAddsNoTools(t *testing.T) {
 
 	sess2, err := NewSession(WithCwd(t.TempDir()))
 	require.NoError(t, err)
-	eng2, err := (Runtime{}).NewEngineWithTools(testModel, sess2, nil, SpecForRole(job.RoleExplore).Tools)
+	eng2, err := newChildEngine(testModel, sess2, nil, SpecForRole(job.RoleExplore))
 	require.NoError(t, err)
 	assert.NotContains(t, eng2.executor.registry, "mcp_list")
 }

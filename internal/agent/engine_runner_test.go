@@ -183,11 +183,16 @@ func TestNewEngineRunnerWiresToolsAndExtensions(t *testing.T) {
 	assert.EqualValues(t, 1, gotExt.Load(), "getter must be consulted once per run")
 
 	mu.Lock()
-	raw := strings.Join(bodies, "\n")
+	raw := append([]string(nil), bodies...)
 	mu.Unlock()
 	require.NotEmpty(t, raw)
-	assert.Contains(t, raw, `"probe"`, "custom tool must be offered to the child model")
-	assert.NotContains(t, raw, `"write"`, "role spec tools must be replaced, not extended")
+	var req struct {
+		Tools []struct{ Function struct{ Name string } }
+	}
+	require.NoError(t, json.Unmarshal([]byte(raw[0]), &req))
+	require.Len(t, req.Tools, 1)
+	assert.Equal(t, "probe", req.Tools[0].Function.Name)
+	assert.NotContains(t, childSystemPrompt(t, raw), "Search file contents with `grep`")
 }
 
 func TestEngineRunnerExplicitPreset(t *testing.T) {
@@ -306,7 +311,8 @@ func TestEngineRunnerChildUsesItsOwnWorkdir(t *testing.T) {
 	require.NoError(t, err)
 	t.Cleanup(func() { _ = mgr.Close(t.Context()) })
 
-	info, err := mgr.Spawn(t.Context(), job.SpawnRequest{Prompt: "recon", WorkDir: workdir})
+	const task = "Trace the auth handler and cite its callers."
+	info, err := mgr.Spawn(t.Context(), job.SpawnRequest{Prompt: task, Description: "ui-label-only", WorkDir: workdir})
 	require.NoError(t, err)
 	_, err = mgr.Wait(t.Context(), info.ID)
 	require.NoError(t, err)
@@ -325,6 +331,16 @@ func TestEngineRunnerChildUsesItsOwnWorkdir(t *testing.T) {
 	assert.Contains(t, system, "child-workdir-rule", "child must load the AGENTS.md of its workdir")
 	assert.Contains(t, system, "- Current directory: "+workdir)
 	assert.Contains(t, system, "- Workspace: "+root)
+	assert.Contains(t, system, "explore sub-agent")
+	assert.Contains(t, system, "Search file contents with `grep`")
+	assert.NotContains(t, system, "*** SM:EDIT path")
+	assert.NotContains(t, system, task)
+	var req childRequest
+	require.NoError(t, json.Unmarshal([]byte(raw[0]), &req))
+	require.NotEmpty(t, req.Messages)
+	assignment := req.Messages[len(req.Messages)-1]
+	assert.Equal(t, "user", assignment.Role)
+	assert.Equal(t, task, assignment.Content)
 
 	processCwd, err := os.Getwd()
 	require.NoError(t, err)

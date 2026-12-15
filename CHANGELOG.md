@@ -35,6 +35,9 @@ This project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.htm
 
 ### Changed
 
+- Sub-agent prompts distinguish the delegated task from role instructions.
+  Parents are prompted to pass relevant context; children are directed to
+  search files with dedicated tools instead of shell commands.
 - `/diff` takes one unified grammar, `/diff [local|staged|last] [@path ...]`.
   `local` shows every uncommitted change (staged, unstaged, and untracked),
   `staged` the index, and `last` the most recent commit. Paths always use

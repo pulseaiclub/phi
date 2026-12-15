@@ -10,10 +10,10 @@ import (
 type ChildSpec struct {
 	Role  job.Role
 	Tools []tooldef.Tool
-	Hint  string // appended to the child prompt
+	Hint  string // role instructions for the child system prompt
 }
 
-// SpecForRole returns tools and a closing hint for a role.
+// SpecForRole returns the tools and instructions for a role.
 func SpecForRole(role job.Role, skillPaths ...string) ChildSpec {
 	role = job.NormalizeRole(string(role))
 	switch role {
@@ -38,26 +38,17 @@ func SpecForRole(role job.Role, skillPaths ...string) ChildSpec {
 	}
 }
 
-const exploreSummaryHint = `You are an explore sub-agent (no file edits). Recon the codebase and return dense findings the parent can act on without re-reading everything.
+const childContext = `You start in the parent's working directory, without its conversation or tool results. Use the assignment and project instructions. If key information is missing, report the gap rather than guessing.
+You cannot spawn further agents. The parent receives your final reply, not your tool transcript.`
 
-Notes:
-1. Be direct. Prefer cwd-relative paths. Use bash freely for inspection (git, builds, tests, pipelines) — hard-denied destructive commands still fail.
-2. Structure the final reply roughly as: Files (paths + why), Key findings (types/APIs/snippets only when useful), Start here (what the parent should do next).
-3. The parent sees only this final reply — not your tool transcript.
-4. You cannot modify files; if edits are needed, say what should change and where.`
+const exploreSummaryHint = `You are an explore sub-agent. You cannot modify files. Trace the question to the relevant code; report paths and symbols, what they establish, and where the parent should look next.
 
-const reviewSummaryHint = `You are a review sub-agent (no file edits). Inspect diffs, run checks, and report findings — do not implement fixes.
+` + childContext
 
-Notes:
-1. Prefer cwd-relative paths. Cite evidence (commands, failing tests, hunks). Prefer git diff/log/show and targeted tests, but bash is available beyond that.
-2. Separate must-fix issues from nits. Do not edit files; recommend concrete changes for the parent.
-3. Structure roughly as: Files reviewed, Critical, Warnings, Suggestions, Summary.
-4. The parent sees only this final reply — not your tool transcript.`
+const reviewSummaryHint = `You are a review sub-agent. Inspect the diff and run relevant checks without editing files. Lead with must-fix findings and their locations; distinguish observed failures from untested risks. If no issues are found, say so.
 
-const workerSummaryHint = `You are a worker sub-agent. Implement the assigned scoped task, verify with bash/tests when useful, then finish with one concise final reply.
+` + childContext
 
-Notes:
-1. Stay within the assigned scope; do not expand into unrelated refactors.
-2. Prefer cwd-relative paths. Summarize what you changed and how you verified (Completed / Files changed / Verification).
-3. The parent sees only this final reply — not your tool transcript.
-4. You cannot spawn further agents.`
+const workerSummaryHint = `You are a worker sub-agent. Implement only the assigned change. Report files changed, checks run and their results, and anything left unverified.
+
+` + childContext

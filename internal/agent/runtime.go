@@ -95,18 +95,12 @@ func (rt Runtime) NewEngine(
 	builtin []tooldef.Tool,
 ) (*Engine, error) {
 	ext = extOrDisabled(ext)
-	return rt.assemble(model, sess, ext, rt.engineTools(sess, ext, builtin, model.SkillPaths...))
+	return rt.assemble(model, sess, ext, rt.engineTools(sess, ext, builtin, model.SkillPaths...), "")
 }
 
-// NewEngineWithTools assembles an engine that runs exactly list, with no
-// extension tools added. Sub-agent roles use it with their spec tools.
-func (rt Runtime) NewEngineWithTools(
-	model core.ModelConfig,
-	sess *Session,
-	ext extension.Extensions,
-	list []tooldef.Tool,
-) (*Engine, error) {
-	return rt.assemble(model, sess, extOrDisabled(ext), list)
+// A child gets the role's instructions and tools, but no parent-only capabilities.
+func newChildEngine(model core.ModelConfig, sess *Session, ext extension.Extensions, spec ChildSpec) (*Engine, error) {
+	return Runtime{}.assemble(model, sess, extOrDisabled(ext), spec.Tools, spec.Hint)
 }
 
 func (rt Runtime) assemble(
@@ -114,6 +108,7 @@ func (rt Runtime) assemble(
 	sess *Session,
 	ext extension.Extensions,
 	list []tooldef.Tool,
+	rolePrompt string,
 ) (*Engine, error) {
 	if sess == nil {
 		return nil, errors.New("agent: session is required")
@@ -126,7 +121,14 @@ func (rt Runtime) assemble(
 	if rt.Jobs != nil {
 		maxConcurrent = rt.Jobs.MaxConcurrent()
 	}
-	system := prompt.Build(sess.Cwd(), model.SkillPaths, rt.Jobs != nil, maxConcurrent, mcpServers)
+	names := make(map[string]bool, len(list))
+	for _, tool := range list {
+		names[tool.Definition.Name] = true
+	}
+	system := prompt.Build(sess.Cwd(), model.SkillPaths, names, maxConcurrent, mcpServers)
+	if rolePrompt != "" {
+		system = rolePrompt + "\n\n" + system
+	}
 	defs := tooldef.Definitions(list)
 
 	var client llm.ChatClient
