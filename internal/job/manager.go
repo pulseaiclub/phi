@@ -321,6 +321,7 @@ func (m *Manager) run(ctx context.Context, lj *liveJob) {
 		},
 		OnProgress: func(p Progress) {
 			p.JobID = meta.ID
+			p.Role = meta.Role
 			if p.ParentToolUseID == "" {
 				p.ParentToolUseID = lj.parentToolUseID
 			}
@@ -382,7 +383,7 @@ func (m *Manager) run(ctx context.Context, lj *liveJob) {
 	if m.onTerminal != nil {
 		m.onTerminal(Progress{
 			JobID: meta.ID, ParentToolUseID: lj.parentToolUseID,
-			JobStatus: meta.Status, Result: summary, Error: meta.Error, Time: time.Now().UTC(),
+			JobStatus: meta.Status, Result: summary, Error: meta.Error, Role: meta.Role, Time: time.Now().UTC(),
 		})
 	}
 }

@@ -2,6 +2,7 @@ package transcript
 
 import (
 	"sync"
+	"time"
 
 	"github.com/pulseaiclub/phi/internal/components/block"
 	"github.com/pulseaiclub/phi/internal/job"
@@ -15,17 +16,32 @@ type SubagentStore struct {
 	mu       sync.Mutex
 	byParent map[string]*subagentView
 	byJob    map[string]*subagentView
+	order    []*subagentView // first-seen order, for stable board listing
 }
 
 type subagentView struct {
 	JobID           string
 	ParentToolUseID string
 	Label           string // "explore: find auth"; never a job id
+	Role            job.Role
 	Children        []block.ChildTool
 	Status          job.Status
 	Result          string
 	Error           string
+	Started         time.Time // first progress event seen; zero until one arrives
 	childIdx        map[childKey]int // never nil; created with the view
+}
+
+// AgentView is a display-ready snapshot of one sub-agent job.
+type AgentView struct {
+	JobID    string
+	Label    string
+	Role     job.Role // normalized; never empty
+	Status   job.Status
+	Result   string
+	Error    string
+	Started  time.Time // zero when no progress event has arrived yet
+	Children []block.ChildTool
 }
 
 // childKey identifies a nested tool row: the tool_use id when the child
@@ -50,6 +66,7 @@ func (s *SubagentStore) viewLocked(jobID, parentToolUseID string) *subagentView 
 	v := s.lookupLocked(jobID, parentToolUseID)
 	if v == nil {
 		v = &subagentView{childIdx: make(map[childKey]int)}
+		s.order = append(s.order, v)
 	}
 	if jobID != "" {
 		v.JobID = jobID
@@ -88,6 +105,12 @@ func (s *SubagentStore) ApplyProgress(p job.Progress) bool {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	v := s.viewLocked(p.JobID, p.ParentToolUseID)
+	if v.Started.IsZero() && !p.Time.IsZero() {
+		v.Started = p.Time
+	}
+	if p.Role != "" {
+		v.Role = p.Role
+	}
 	if p.JobStatus.Terminal() {
 		if v.Status == p.JobStatus && v.Result == p.Result && v.Error == p.Error {
 			return false
@@ -128,6 +151,9 @@ func (s *SubagentStore) ApplyResult(parentToolUseID string, r agenttool.AgentRes
 	v := s.viewLocked(r.JobID, parentToolUseID)
 	if r.Label != "" {
 		v.Label = r.Label
+	}
+	if r.Role != "" {
+		v.Role = job.NormalizeRole(r.Role)
 	}
 	if r.Terminal() && !v.Status.Terminal() {
 		v.Status = job.Status(r.Status)
@@ -182,6 +208,27 @@ func (s *SubagentStore) ChildrenByJob(jobID string) []block.ChildTool {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	return copyChildren(s.byJob[jobID])
+}
+
+// Views snapshots every known job in first-seen order (spawn order), so a
+// board can list agents without the selection jumping between frames.
+func (s *SubagentStore) Views() []AgentView {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	out := make([]AgentView, 0, len(s.order))
+	for _, v := range s.order {
+		out = append(out, AgentView{
+			JobID:    v.JobID,
+			Label:    v.Label,
+			Role:     job.NormalizeRole(string(v.Role)),
+			Status:   v.Status,
+			Result:   v.Result,
+			Error:    v.Error,
+			Started:  v.Started,
+			Children: copyChildren(v),
+		})
+	}
+	return out
 }
 
 // copyChildren snapshots the child rows so callers never alias the store.

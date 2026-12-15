@@ -11,6 +11,7 @@ import (
 type AgentResult struct {
 	JobID   string
 	Status  string
+	Role    string
 	Label   string // human label ("explore: find auth"), never a job id
 	Summary string
 	Error   string
@@ -27,6 +28,7 @@ func ParseAgentResult(output string) AgentResult {
 	var raw struct {
 		JobID   string `json:"job_id"`
 		Status  string `json:"status"`
+		Role    string `json:"role"`
 		Label   string `json:"label"`
 		Summary string `json:"summary"`
 		Error   string `json:"error"`
@@ -40,6 +42,7 @@ func ParseAgentResult(output string) AgentResult {
 	return AgentResult{
 		JobID:   raw.JobID,
 		Status:  raw.Status,
+		Role:    raw.Role,
 		Label:   raw.Label,
 		Summary: raw.Summary,
 		Error:   raw.Error,

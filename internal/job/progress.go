@@ -13,5 +13,6 @@ type Progress struct {
 	JobStatus       Status // terminal job lifecycle update; empty for tool progress
 	Result          string
 	Error           string
+	Role            Role // job role, so the UI can group agents without reading meta
 	Time            time.Time
 }

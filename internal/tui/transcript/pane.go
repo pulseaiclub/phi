@@ -159,6 +159,12 @@ func (t *TranscriptPane) ApplyJobProgress(p job.Progress) bool {
 	return t.subagents.ApplyProgress(p)
 }
 
+// AgentViews snapshots every known sub-agent job in first-seen order, for the
+// /agents board. The store stays the single owner of the live state.
+func (t *TranscriptPane) AgentViews() []AgentView {
+	return t.subagents.Views()
+}
+
 // Sync rebuilds transcript widgets from snap.
 func (t *TranscriptPane) Sync() {
 	oldIDs := t.listIDs
