@@ -975,7 +975,7 @@ func ids(list []session.SessionMeta) []string {
 }
 
 func TestShouldPublishJobProgressDedup(t *testing.T) {
-	c := &EngineController{}
+	c := &EngineController{lastJobProgress: make(map[progressSlot]progressSig)}
 	p := job.Progress{
 		JobID:     "j",
 		ToolUseID: "t1",
@@ -1002,7 +1002,7 @@ func TestShouldPublishJobProgressDedup(t *testing.T) {
 // is not reachable from the model, but it pins key injectivity so a later
 // refactor cannot merge the branches back into one joined key.
 func TestShouldPublishJobProgressKeyKeepsBranchesApart(t *testing.T) {
-	c := &EngineController{}
+	c := &EngineController{lastJobProgress: make(map[progressSlot]progressSig)}
 	require.True(t, c.shouldPublishJobProgress(job.Progress{
 		JobID: "a", ToolUseID: "n\x00d", Name: "n", Detail: "d", Status: "done",
 	}), "tool_use slot should publish")

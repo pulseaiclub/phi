@@ -7,6 +7,7 @@ import (
 	"maps"
 	"slices"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/pulseaiclub/phi/internal/core"
@@ -81,7 +82,12 @@ type Manager struct {
 	closed     bool
 	slots      chan struct{}
 	jobs       map[string]*liveJob
-	subs       []*subscriber
+	// subs is a copy-on-write subscriber snapshot. emitProgress reads it
+	// without a lock on the hot path; Subscribe / cancel / Close swap in new
+	// snapshots under m.mu (cold paths). The Progress channels are never
+	// closed by the manager — unsubscribe signals Done instead — so a send
+	// can structurally never race a close.
+	subs atomic.Pointer[[]*subscriber]
 }
 
 type liveJob struct {
@@ -92,12 +98,32 @@ type liveJob struct {
 	done            chan struct{}
 }
 
-// subscriber is one progress channel. closed is guarded by m.mu: emitProgress
-// sends while holding m.mu, and cancel/Close mark closed and close the channel
-// under the same lock, so a send can never race a channel close.
+// subscriber is one progress feed. Updates is buffered; a slow consumer may
+// miss events. Done closes on unsubscribe / Close; the manager never closes
+// Updates. doneClosed arbitrates between cancel and Close so exactly one of
+// them closes done.
 type subscriber struct {
-	ch     chan Progress
-	closed bool
+	ch         chan Progress
+	done       chan struct{}
+	doneClosed atomic.Bool
+}
+
+// Subscription is a live progress feed for one consumer.
+type Subscription struct {
+	// Updates receives structured tool progress while the job runs. Buffered;
+	// events may be dropped when the consumer is slower than the producers.
+	Updates <-chan Progress
+	// Done closes when the subscription ends (Cancel or Manager.Close).
+	Done <-chan struct{}
+
+	cancel func()
+}
+
+// Cancel ends the subscription. Idempotent, safe after Manager.Close.
+func (s *Subscription) Cancel() {
+	if s != nil && s.cancel != nil {
+		s.cancel()
+	}
 }
 
 // New creates a Manager for the given jobs directory and runner.
@@ -501,16 +527,16 @@ func (m *Manager) Close(ctx context.Context) error {
 		lives = append(lives, lj)
 		lj.cancel()
 	}
-	// Close subscriber channels under the lock so they cannot race a send in
-	// emitProgress (which also holds m.mu). The closed flag makes Close safe
-	// even if a subscriber's cancel func runs later.
-	for _, s := range m.subs {
-		if !s.closed {
-			s.closed = true
-			close(s.ch)
+	// End every subscription: drop the snapshot so later emits cannot reach
+	// these channels and signal Done so consumers exit. The Progress channels
+	// themselves stay open forever — never close a channel a lock-free sender
+	// may still target.
+	for _, s := range m.subsSnapshot() {
+		if s.doneClosed.CompareAndSwap(false, true) {
+			close(s.done)
 		}
 	}
-	m.subs = nil
+	m.setSubs(nil)
 	m.mu.Unlock()
 
 	for _, lj := range lives {
@@ -523,47 +549,70 @@ func (m *Manager) Close(ctx context.Context) error {
 	return nil
 }
 
-// Subscribe receives live [Progress] events. The channel is buffered; slow
-// consumers may miss events. Cancel closes the channel and unregisters.
-func (m *Manager) Subscribe() (<-chan Progress, func()) {
+// Subscribe returns a live progress feed. Updates is buffered, so a slow
+// consumer may miss events; read it alongside Done, e.g.:
+//
+//	sub := m.Subscribe()
+//	for {
+//		select {
+//		case p := <-sub.Updates:
+//		case <-sub.Done:
+//			return
+//		}
+//	}
+//
+// The manager never closes Updates, which is what lets emitProgress stay
+// lock-free: a send can never race a close.
+func (m *Manager) Subscribe() *Subscription {
 	ch := make(chan Progress, m.progressBufferSize)
-	sub := &subscriber{ch: ch}
+	sub := &subscriber{ch: ch, done: make(chan struct{})}
 	m.mu.Lock()
 	if m.closed {
 		m.mu.Unlock()
-		close(ch)
-		return ch, func() {}
+		close(sub.done)
+		return &Subscription{Updates: ch, Done: sub.done}
 	}
-	m.subs = append(m.subs, sub)
+	m.setSubs(append(slices.Clone(m.subsSnapshot()), sub))
 	m.mu.Unlock()
 
 	var once sync.Once
 	cancel := func() {
 		once.Do(func() {
 			m.mu.Lock()
-			defer m.mu.Unlock()
-			for i, s := range m.subs {
-				if s == sub {
-					m.subs = slices.Delete(m.subs, i, i+1)
-					break
+			old := m.subsSnapshot()
+			kept := old[:0:0]
+			for _, s := range old {
+				if s != sub {
+					kept = append(kept, s)
 				}
 			}
-			// Idempotent vs Manager.Close: never close an already closed channel.
-			if !sub.closed {
-				sub.closed = true
-				close(ch)
+			m.setSubs(kept)
+			m.mu.Unlock()
+			// Idempotent vs Manager.Close: exactly one of them closes done.
+			if sub.doneClosed.CompareAndSwap(false, true) {
+				close(sub.done)
 			}
 		})
 	}
-	return ch, cancel
+	return &Subscription{Updates: ch, Done: sub.done, cancel: cancel}
 }
 
+func (m *Manager) subsSnapshot() []*subscriber {
+	if subs := m.subs.Load(); subs != nil {
+		return *subs
+	}
+	return nil
+}
+
+func (m *Manager) setSubs(next []*subscriber) {
+	m.subs.Store(&next)
+}
+
+// emitProgress fans one update out to every subscriber. Lock-free: it reads
+// the copy-on-write snapshot and never blocks — a slow consumer just loses
+// the event, because backpressure on the job goroutine would stall real work.
 func (m *Manager) emitProgress(p Progress) {
-	// Sends are non-blocking, so holding the lock is safe; it makes send and
-	// channel close mutually exclusive (cancel/Close close under m.mu).
-	m.mu.Lock()
-	defer m.mu.Unlock()
-	for _, s := range m.subs {
+	for _, s := range m.subsSnapshot() {
 		select {
 		case s.ch <- p:
 		default:

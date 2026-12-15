@@ -23,6 +23,14 @@ This project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.htm
   accumulated message on every stream delta they would discard, and session
   JSONL plus job event logs append through persistent handles instead of
   paying open/close per line.
+- Sub-agent progress fan-out is lock-free: `Manager.emitProgress` reads a
+  copy-on-write subscriber snapshot with one atomic load, so four live jobs no
+  longer serialize on the manager mutex (~40x aggregate emit throughput).
+  `Manager.Subscribe` now returns a `*Subscription` whose `Updates` channel is
+  never closed by the manager — consumers select on `Done` instead, which is
+  what makes lock-free sends race-free by construction.
+- The controller's progress dedup no longer boxes signatures into a sync.Map
+  per event: the hot check is allocation-free.
 - Dropped the feature strip under the README badges in all six languages. The
   keywords were a keyword soup; the feature summary below the screenshots
   already carries them.

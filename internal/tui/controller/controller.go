@@ -89,7 +89,12 @@ type EngineController struct {
 	extRunner     atomic.Pointer[core.Runner]
 	mcpPool       *mcp.Pool
 
-	lastJobProgress sync.Map // progressSlot → progressSig
+	// lastJobProgress remembers each slot's rendered signature so unchanged
+	// rows never re-enter the bus. Only the subscription goroutine touches it;
+	// the mutex is uncontended and keeps values allocation-free (a sync.Map
+	// would box every signature).
+	progressMu      sync.Mutex
+	lastJobProgress map[progressSlot]progressSig
 }
 
 // NewController returns a live EngineController. proj must be non-nil.
@@ -103,11 +108,12 @@ func NewController(bus *Bus, proj *project.Project) (controller *EngineControlle
 	roleModels := config.Agents.Models.RoleOverrides()
 
 	c := &EngineController{
-		bus:           bus,
-		proj:          proj,
-		askTimeoutSec: defaultAskTimeoutSec,
-		modelCfg:      modelCfg,
-		roleModels:    roleModels,
+		bus:             bus,
+		proj:            proj,
+		askTimeoutSec:   defaultAskTimeoutSec,
+		modelCfg:        modelCfg,
+		roleModels:      roleModels,
+		lastJobProgress: make(map[progressSlot]progressSig),
 	}
 	c.agentsEnabled.Store(config.Agents.Enabled)
 
@@ -175,12 +181,17 @@ func NewController(bus *Bus, proj *project.Project) (controller *EngineControlle
 	jobs.SetRoleModels(roleModelConfigs(modelCfg, roleModels, r, config))
 	c.engine = eng
 	c.sess = sess
-	ch, cancel := c.jobs.Subscribe()
-	c.unsubJobs = cancel
+	sub := c.jobs.Subscribe()
+	c.unsubJobs = sub.Cancel
 	go func() {
-		for p := range ch {
-			if c.shouldPublishJobProgress(p) {
-				c.publish(JobProgressMsg{Progress: p})
+		for {
+			select {
+			case p := <-sub.Updates:
+				if c.shouldPublishJobProgress(p) {
+					c.publish(JobProgressMsg{Progress: p})
+				}
+			case <-sub.Done:
+				return
 			}
 		}
 	}()
@@ -209,6 +220,11 @@ type progressSig struct {
 
 func (c *EngineController) shouldPublishJobProgress(p job.Progress) bool {
 	if p.JobStatus.Terminal() {
+		// The row is final; drop its slot so a long session cannot grow the
+		// map one entry per finished job.
+		c.progressMu.Lock()
+		delete(c.lastJobProgress, progressSlot{job: p.JobID, tool: p.ToolUseID})
+		c.progressMu.Unlock()
 		return true
 	}
 	slot := progressSlot{job: p.JobID, tool: p.ToolUseID}
@@ -217,11 +233,11 @@ func (c *EngineController) shouldPublishJobProgress(p job.Progress) bool {
 		slot.detail = p.Detail
 	}
 	sig := progressSig{status: p.Status, name: p.Name, detail: p.Detail}
-	if prev, ok := c.lastJobProgress.Load(slot); ok && prev.(progressSig) == sig {
-		return false
-	}
-	c.lastJobProgress.Store(slot, sig)
-	return true
+	c.progressMu.Lock()
+	prev, seen := c.lastJobProgress[slot]
+	c.lastJobProgress[slot] = sig
+	c.progressMu.Unlock()
+	return !seen || prev != sig
 }
 
 func (c *EngineController) SetAgentsEnabled(v bool) error {
