@@ -136,7 +136,7 @@ func TestAgentsMiddleFollowsNewRowsUntilUserScrolls(t *testing.T) {
 		_ = i
 	}
 	drawBoard(t, p, 120, 16, []AgentEntry{entry})
-	require.Greater(t, p.toolScroll, 0, "a full log sticks to the bottom")
+	require.Positive(t, p.toolScroll, "a full log sticks to the bottom")
 
 	ctx := &components.EventContext{}
 	p.Handle(ctx, xui.KeyEvent{Code: xui.KeyPageUp, Press: true})

@@ -10,6 +10,12 @@ This project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.htm
 
 ### Added
 
+- `/agents` opens a full-screen sub-agent board: the left column groups
+  agents by role (explore / worker / review) with live status, the middle
+  column streams the selected agent's tool calls, and the right column shows
+  every agent's result or error. Data rides the existing subagent progress
+  feed, so rows update live while jobs run.
+
 ### Removed
 
 ### Changed

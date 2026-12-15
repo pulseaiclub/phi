@@ -2,6 +2,7 @@ package pane
 
 import (
 	"fmt"
+	"strconv"
 	"strings"
 
 	"github.com/pulseaiclub/xui"
@@ -400,7 +401,7 @@ func (p *Agents) drawRoleBox(box *components.Surface, g *roleGroup, selPos int, 
 	count := len(g.entries)
 	layout.DrawRoundedBorder(box, layout.BorderRounded, th.Border,
 		&layout.BorderLabel{Text: strings.ToUpper(g.role[:1]) + g.role[1:], Style: th.TitleOrForeground()},
-		&layout.BorderLabel{Text: fmt.Sprintf("%d", count), Style: th.Muted},
+		&layout.BorderLabel{Text: strconv.Itoa(count), Style: th.Muted},
 		nil, nil, method)
 
 	if count == 0 {
@@ -597,10 +598,7 @@ func (p *Agents) drawResults(box *components.Surface, entries []AgentEntry, selP
 		total += hgt
 	}
 	lo := min(max(p.rightScroll, 0), max(total-inner, 0))
-	if selTop < lo {
-		lo = selTop
-	}
-	if selTop >= lo+inner {
+	if selTop < lo || selTop >= lo+inner {
 		lo = selTop
 	}
 	lo = min(max(lo, 0), max(total-inner, 0))

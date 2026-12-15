@@ -21,7 +21,7 @@
 | `internal/components/listrows/` | Maps domain rows (sessions, git branches, changed files) for the shared list picker |
 | `internal/components/mention/` | `@`-file mention picker overlay |
 | `internal/components/palette/` | Ctrl+K fuzzy command palette overlay |
-| `internal/components/pane/` | Full-screen Git diff review (`/diff`), plus the source and Mermaid viewers behind `/code` |
+| `internal/components/pane/` | Full-screen Git diff review (`/diff`), the source and Mermaid viewers behind `/code`, and the sub-agent board behind `/agents` |
 | `internal/components/rendercache/` | Memoizes styled text and layout for a single widget |
 | `internal/components/splash/` | Startup hero screen with an animated sphere |
 | `internal/components/status/` | Small widgets for status rows, spinners, scroll viewports, and tool headers |

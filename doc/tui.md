@@ -14,6 +14,7 @@ cmd/main.go
        ├─ DiffPane         full-screen git diff review (`/diff`)
        ├─ CodePane         full-screen source viewer (`/code`)
        ├─ DiagramPane      full-screen Mermaid art (`/code` on *.mmd)
+       ├─ AgentsPane       full-screen sub-agent board (`/agents`)
        └─ Submitter        submit / cancel / slash / bash → Controller
 ```
 
@@ -28,6 +29,7 @@ cmd/main.go
 | `Overlays` | `confirmAskState`, `errorAskState` | `activity` ref, reply callbacks |
 | `DiffPane` | review overlay (rows, notes, search) | `cwd`, submit/copy/toast callbacks |
 | `CodePane` | source overlay (lines, caret, selection) | `cwd`, add-to-chat/toast callbacks |
+| `AgentsPane` | board overlay (roles / tool log / results); keeps only selection + scroll | entries re-handed from `TranscriptPane.AgentViews` each Draw |
 | `Submitter` | `BashRunner` | `Controller`, `Bus`, `CommandRegistry`, pane refs |
 
 **Hard rule:** no `*Editor` back-pointers on handlers. Cross-domain work uses injected refs, callbacks, or `Bus.Publish`. Toast feedback uses `ToastMsg` (Editor owns the overlay); do not inject toast callbacks.
@@ -57,7 +59,7 @@ internal/tui/
 | `composer` | Keyboard routing for chat, `/` slash, `?` shortcuts, `@` mention, `!` shell completion, Ctrl+K palette |
 | `footer` | Bottom row renderer: extension status and update hint |
 | `overlays` | Modal ext-confirm / error panels; replaces composer when active |
-| `components/pane` | Full-screen source viewer (`/code`), Mermaid pane and Git diff review (`/diff`) |
+| `components/pane` | Full-screen source viewer (`/code`), Mermaid pane, Git diff review (`/diff`) and the sub-agent board (`/agents`) |
 | `submit` | User submit path: agent prompt, slash commands, `!bash`, cancel |
 | `commands` | Slash/palette registry; session load/new; extension command bridge |
 | `pathutil` | Cwd shortening and git branch labels for composer chrome |
@@ -234,6 +236,13 @@ Controller.runLoop
 ```
 
 `JobProgressMsg` updates nested sub-agent tool rows without full thread resync when the tree is unchanged.
+
+`/agents` opens the same data as a full-screen board: `Editor.boardEntries`
+projects `TranscriptPane.AgentViews` (the SubagentStore snapshot, first-seen
+order) into dumb `pane.Agents` rows every Draw — left column groups agents by
+role, the middle shows the selected agent's tool calls, the right shows
+results. A full-screen pane repaints live because progress messages wake the
+bus and every `Draw` drains before painting.
 
 ### 3. Cancel
 
