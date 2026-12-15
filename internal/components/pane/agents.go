@@ -72,6 +72,11 @@ type Agents struct {
 	toolScroll  int
 	roleScroll  [3]int
 	rightScroll int
+	// order maps a board position to its entry index; rebuilt each Draw.
+	order []int
+	// selIdx is the selected entry index resolved from p.sel by the last
+	// Draw; Handle needs it to size the tool log between frames.
+	selIdx int
 }
 
 // NewAgents builds an inactive board.
@@ -120,13 +125,13 @@ func (p *Agents) Handle(ctx *components.EventContext, ev xui.Event) {
 	case ke.Code == xui.KeyHome, ke.Code == xui.KeyRune && ke.Rune == 'g' && plain:
 		p.setSel(0)
 	case ke.Code == xui.KeyEnd, ke.Code == xui.KeyRune && ke.Rune == 'G' && plain:
-		p.setSel(len(p.agents) - 1)
+		p.setSel(len(p.order) - 1)
 	case ke.Code == xui.KeyPageUp:
 		p.follow = false
-		p.toolScroll = clampScroll(p.toolScroll-p.page(), p.toolLines()-p.viewH)
+		p.toolScroll = max(p.toolScroll-p.page(), 0)
 	case ke.Code == xui.KeyPageDown:
 		p.follow = false
-		p.toolScroll = clampScroll(p.toolScroll+p.page(), p.toolLines()-p.viewH)
+		p.toolScroll = min(p.toolScroll+p.page(), p.toolMaxScroll())
 	default:
 		ctx.Consume = true
 		return
@@ -137,20 +142,35 @@ func (p *Agents) Handle(ctx *components.EventContext, ev xui.Event) {
 func (p *Agents) page() int { return max(p.viewH/2, 1) }
 
 func (p *Agents) setSel(i int) {
-	p.sel = min(max(i, 0), max(len(p.agents)-1, 0))
+	next := min(max(i, 0), max(len(p.order)-1, 0))
+	if next == p.sel {
+		return // a no-op move must not re-pin a released scroll
+	}
+	p.sel = next
 	p.follow = true
 	p.toolScroll = 0 // re-anchored when the middle column paints
 }
 
-func (p *Agents) clampSel() { p.setSel(p.sel) }
+// clampSel bounds the stored position against this frame's board size
+// without touching scroll state; Handle and Draw both need that.
+func (p *Agents) clampSel() {
+	p.sel = min(max(p.sel, 0), max(len(p.order)-1, 0))
+}
 
-// toolLines is the selected agent's middle-column row count, used to clamp
-// manual scrolling between frames.
-func (p *Agents) toolLines() int {
-	if p.sel < 0 || p.sel >= len(p.agents) {
+// toolMaxScroll is the middle column's bottom-most scroll offset: rows minus
+// the visible window.
+func (p *Agents) toolMaxScroll() int {
+	return max(p.toolRows()-p.viewH, 0)
+}
+
+// toolRows is the selected agent's middle-column row count. selIdx is the
+// entry index Draw resolved from the board position; a board position would
+// pick the wrong agent whenever roles interleave in spawn order.
+func (p *Agents) toolRows() int {
+	if p.selIdx < 0 || p.selIdx >= len(p.agents) {
 		return 0
 	}
-	return len(p.agents[p.sel].Tools)
+	return len(p.agents[p.selIdx].Tools)
 }
 
 // agentsHelp is the bottom shortcut ribbon.
@@ -193,56 +213,47 @@ func (p *Agents) Draw(ctx components.DrawContext, entries []AgentEntry) componen
 	rightW := max(w-leftW-midW, 10)
 
 	// Board order groups the spawn-order entries by role, so the selection
-	// walks explore agents first, then workers, then reviews.
+	// walks explore agents first, then workers, then reviews. flat maps a
+	// board position to its entry index; p.sel is a board position.
 	groups := splitRoleGroups(entries)
-	posOf := make(map[string]int, len(entries))
-	total := 0
+	flat := make([]int, 0, len(entries))
 	for gi := range groups {
-		for i := range groups[gi].entries {
-			posOf[groups[gi].ids[i]] = total
-			total++
-		}
+		flat = append(flat, groups[gi].idx...)
 	}
-	selPos, okSel := posOf[keyOf(entries, p.sel)]
-	if !okSel {
-		selPos = 0
+	p.order = flat
+	selPos := min(max(p.sel, 0), max(len(flat)-1, 0))
+	selIdx := -1
+	if len(flat) > 0 {
+		selIdx = flat[selPos]
 	}
+	p.selIdx = selIdx
 
 	leftInner := splitHeights(max(bodyH-2*3, 3), groupCounts(groups))
-	x := 0
+	// The three role boxes stack vertically in the left column; the middle
+	// and results columns sit beside the stack.
+	y := 1
 	for gi := range groups {
 		box := components.NewSurface(leftW, leftInner[gi]+2, nil)
-		p.drawRoleBox(&box, &groups[gi], selPos, posOf)
-		s.Children = append(s.Children, components.SubSurface{Origin: components.Point{X: x, Y: 1}, Surface: box})
-		x += leftW
+		p.drawRoleBox(&box, &groups[gi], selIdx)
+		s.Children = append(s.Children, components.SubSurface{Origin: components.Point{X: 0, Y: y}, Surface: box})
+		y += leftInner[gi] + 2
 	}
 	mid := components.NewSurface(midW, bodyH+2, nil)
-	p.drawMiddle(&mid, selEntry(entries, p.sel))
-	s.Children = append(s.Children, components.SubSurface{Origin: components.Point{X: x, Y: 1}, Surface: mid})
-	x += midW
+	p.drawMiddle(&mid, selEntry(entries, selIdx))
+	s.Children = append(s.Children, components.SubSurface{Origin: components.Point{X: leftW, Y: 1}, Surface: mid})
 	right := components.NewSurface(rightW, bodyH+2, nil)
-	p.drawResults(&right, entries, selPos)
-	s.Children = append(s.Children, components.SubSurface{Origin: components.Point{X: x, Y: 1}, Surface: right})
+	p.drawResults(&right, entries, selIdx)
+	s.Children = append(
+		s.Children,
+		components.SubSurface{Origin: components.Point{X: leftW + midW, Y: 1}, Surface: right},
+	)
 
 	codeview.PaintStatus(&s, w, h, codeview.Model{
 		Theme:  th,
-		Status: boardStatus(selPos, total),
+		Status: boardStatus(selPos, len(flat)),
 		Help:   agentsHelp,
 	}, ctx.Method)
 	return s
-}
-
-// keyOf maps the selection index to the id the board order speaks. Entries
-// without a job id (spawn row not parsed yet) still need a stable slot.
-func keyOf(entries []AgentEntry, sel int) string {
-	if sel < 0 || sel >= len(entries) {
-		return ""
-	}
-	id := entries[sel].JobID
-	if id == "" {
-		id = fmt.Sprintf("\x00%d", sel)
-	}
-	return id
 }
 
 func selEntry(entries []AgentEntry, sel int) *AgentEntry {
@@ -304,19 +315,14 @@ func boardStatus(selPos, total int) string {
 type roleGroup struct {
 	role    string
 	entries []AgentEntry
-	ids     []string // keyOf ids aligned with entries, for selection lookup
+	idx     []int // entry indices aligned with entries, for selection lookup
 }
 
 func splitRoleGroups(entries []AgentEntry) []roleGroup {
 	groups := []roleGroup{{role: "explore"}, {role: "worker"}, {role: "review"}}
 	for i, a := range entries {
-		gi := roleSlot(a.Role)
-		id := a.JobID
-		if id == "" {
-			id = fmt.Sprintf("\x00%d", i)
-		}
-		groups[gi].entries = append(groups[gi].entries, a)
-		groups[gi].ids = append(groups[gi].ids, id)
+		groups[roleSlot(a.Role)].entries = append(groups[roleSlot(a.Role)].entries, a)
+		groups[roleSlot(a.Role)].idx = append(groups[roleSlot(a.Role)].idx, i)
 	}
 	return groups
 }
@@ -395,8 +401,9 @@ func stateWord(st AgentState) string {
 }
 
 // drawRoleBox paints one left-column bordered box: role name, count badge,
-// and its agents with the selected one marked.
-func (p *Agents) drawRoleBox(box *components.Surface, g *roleGroup, selPos int, posOf map[string]int) {
+// and its agents with the selected one marked. selIdx is the selected entry
+// index, -1 when the board is empty.
+func (p *Agents) drawRoleBox(box *components.Surface, g *roleGroup, selIdx int) {
 	th := p.theme
 	method := p.method
 	inner := max(box.Size.Height-2, 1)
@@ -414,8 +421,8 @@ func (p *Agents) drawRoleBox(box *components.Surface, g *roleGroup, selPos int, 
 	// their window so checking one role does not scroll the others.
 	lo := min(max(p.roleScroll[roleSlot(g.role)], 0), max(count-inner, 0))
 	selInBox := -1
-	for i, id := range g.ids {
-		if posOf[id] == selPos {
+	for i, idx := range g.idx {
+		if idx == selIdx {
 			selInBox = i
 			break
 		}
@@ -527,17 +534,19 @@ func (p *Agents) drawMiddle(box *components.Surface, a *AgentEntry) {
 	}
 }
 
-// resultBlock is one right-column entry: header plus capped summary lines.
-type resultBlock struct {
+// resultRow is one paintable row of the flat results list: a header, a
+// wrapped body line, a "+N more" marker, or an empty gap.
+type resultRow struct {
 	header string
 	icon   string
 	iconSt xui.Style
-	lines  []components.RichLine
+	line   components.RichLine
 	more   int
 }
 
-// drawResults paints every agent's result, anchored to the selection.
-func (p *Agents) drawResults(box *components.Surface, entries []AgentEntry, selPos int) {
+// drawResults paints every agent's result, anchored to the selected entry
+// (selIdx; -1 when the board is empty).
+func (p *Agents) drawResults(box *components.Surface, entries []AgentEntry, selIdx int) {
 	th := p.theme
 	method := p.method
 	inner := max(box.Size.Height-2, 0)
@@ -558,8 +567,11 @@ func (p *Agents) drawResults(box *components.Surface, entries []AgentEntry, selP
 	}
 
 	innerW := max(box.Size.Width-4, 1)
-	blocks := make([]resultBlock, 0, len(entries))
-	heights := make([]int, 0, len(entries))
+	// The column scrolls as one flat row list: header, wrapped body, an
+	// optional "+N more" row, and a gap per entry. A flat list keeps the
+	// scroll window and the selection anchor in the same coordinates.
+	rows := make([]resultRow, 0, len(entries))
+	headerAt := make([]int, len(entries)) // entry index → header row index
 	for i := range entries {
 		a := &entries[i]
 		icon, iconSt := agentGlyph(a.State, th)
@@ -568,11 +580,12 @@ func (p *Agents) drawResults(box *components.Surface, entries []AgentEntry, selP
 			header = a.JobID
 		}
 		header += chrome.Sep + stateWord(a.State)
-		block := resultBlock{
+		headerAt[i] = len(rows)
+		rows = append(rows, resultRow{
 			header: components.TruncateToWidth(header, innerW, method),
 			icon:   icon,
 			iconSt: iconSt,
-		}
+		})
 		text := strings.TrimSpace(a.Result)
 		st := th.Muted
 		if a.State == AgentFailed || a.State == AgentStopped {
@@ -580,91 +593,56 @@ func (p *Agents) drawResults(box *components.Surface, entries []AgentEntry, selP
 		}
 		if text != "" {
 			wrapped := components.WrapSpans([]components.Span{{Text: text, Style: st}}, innerW, method)
-			if len(wrapped) > maxResultLines {
-				block.more = len(wrapped) - maxResultLines
+			overflow := len(wrapped) - maxResultLines
+			if overflow > 0 {
 				wrapped = wrapped[:maxResultLines]
 			}
-			block.lines = wrapped
+			for _, line := range wrapped {
+				rows = append(rows, resultRow{line: line})
+			}
+			if overflow > 0 {
+				rows = append(rows, resultRow{more: overflow})
+			}
 		}
-		blocks = append(blocks, block)
-		heights = append(heights, 1+len(block.lines)+min(block.more, 1)+1) // header + body + (+N) + gap
+		rows = append(rows, resultRow{}) // gap
 	}
 
 	// Anchor the window on the selected entry's header line.
-	total := 0
-	selTop := 0
-	for i, hgt := range heights {
-		if i == selPos {
-			selTop = total
+	total := len(rows)
+	maxScroll := max(total-inner, 0)
+	lo := min(max(p.rightScroll, 0), maxScroll)
+	if selIdx >= 0 && selIdx < len(headerAt) {
+		if selTop := headerAt[selIdx]; selTop < lo || selTop >= lo+inner {
+			lo = min(selTop, maxScroll)
 		}
-		total += hgt
 	}
-	lo := min(max(p.rightScroll, 0), max(total-inner, 0))
-	if selTop < lo || selTop >= lo+inner {
-		lo = selTop
-	}
-	lo = min(max(lo, 0), max(total-inner, 0))
 	p.rightScroll = lo
 
-	y := 1
-	skip := lo
-	for i := range blocks {
-		hgt := heights[i]
-		if skip >= hgt {
-			skip -= hgt
-			continue
-		}
-		b := &blocks[i]
-		if skip == 0 && y < 1+inner {
-			paintResultHeader(box, 2, y, innerW, b, method)
-			y++
-		} else {
-			skip--
-		}
-		for _, line := range b.lines {
-			if y >= 1+inner {
-				break
-			}
-			if skip > 0 {
-				skip--
-				continue
-			}
-			components.PaintSpans(box, 3, y, line, method)
-			y++
-		}
-		if b.more > 0 && skip == 0 && y < 1+inner {
+	for n := lo; n < min(lo+inner, total); n++ {
+		r := &rows[n]
+		y := 1 + n - lo
+		switch {
+		case r.header != "" || r.icon != "":
+			paintResultHeader(box, 2, y, innerW, r, method)
+		case r.line != nil:
+			components.PaintSpans(box, 3, y, r.line, method)
+		case r.more > 0:
 			box.Print(
 				3,
 				y,
-				components.TruncateToWidth(fmt.Sprintf("… +%d more lines", b.more), innerW, method),
+				components.TruncateToWidth(fmt.Sprintf("… +%d more lines", r.more), innerW, method),
 				th.Muted,
 				method,
 			)
-			y++
-		} else if b.more > 0 {
-			skip--
-		}
-		if y >= 1+inner {
-			break
 		}
 	}
 }
 
-// paintResultHeader draws one result block's leading row.
-func paintResultHeader(box *components.Surface, x, y, w int, b *resultBlock, method xui.WidthMethod) {
-	box.Print(x, y, b.icon+" ", b.iconSt, method)
-	x += xui.StringWidth(b.icon+" ", method)
-	box.Print(x, y, components.TruncateToWidth(b.header, max(w-(x-2), 1), method), xui.Style{Bold: true}, method)
-}
-
-func clampScroll(scroll, lines int) int {
-	if scroll < 0 {
-		return 0
-	}
-	if scroll > lines-1 {
-		return max(lines-1, 0)
-	}
-	return scroll
+// paintResultHeader draws one result row's leading line.
+func paintResultHeader(box *components.Surface, x, y, w int, r *resultRow, method xui.WidthMethod) {
+	box.Print(x, y, r.icon+" ", r.iconSt, method)
+	x += xui.StringWidth(r.icon+" ", method)
+	box.Print(x, y, components.TruncateToWidth(r.header, max(w-(x-2), 1), method), xui.Style{Bold: true}, method)
 }
 
 func fillRow(s *components.Surface, y, w int, st xui.Style) {

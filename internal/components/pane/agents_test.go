@@ -69,7 +69,8 @@ func TestAgentsBoardShowsAgentsToolsAndResults(t *testing.T) {
 }
 
 // The board order walks the roles in sequence: the selection lands on the
-// first explore agent even when a worker was spawned first.
+// first explore agent even when a worker was spawned first, and the middle
+// column must show that agent, not the first-spawned one.
 func TestAgentsSelectionGroupsByRole(t *testing.T) {
 	p := NewAgents(components.DefaultTheme())
 	p.Open()
@@ -80,9 +81,13 @@ func TestAgentsSelectionGroupsByRole(t *testing.T) {
 	}
 	drawBoard(t, p, 120, 30, entries)
 	require.Equal(t, 0, p.sel, "selection starts on the first explore agent")
+	require.Equal(t, []int{1, 0, 2}, p.order, "board order: explore, worker, review")
 
-	p.setSel(2) // board position 2 = the review agent
-	assert.Equal(t, "j3", entries[p.sel].JobID)
+	p.setSel(1) // board position 1 = the worker (spawned first)
+	assert.Equal(t, 0, p.order[1], "board position 1 maps to the worker entry")
+
+	text := drawBoard(t, p, 120, 30, entries)
+	assert.Contains(t, text, "worker: first spawn", "the middle border follows the selection")
 }
 
 func TestAgentsNavigationClampsAndWrapsNothing(t *testing.T) {
@@ -128,21 +133,72 @@ func TestAgentsMiddleFollowsNewRowsUntilUserScrolls(t *testing.T) {
 	p := NewAgents(components.DefaultTheme())
 	p.Open()
 	entry := boardEntry("j1", "explore", "one", AgentRunning)
-	for i := range 40 {
+	entry.Tools = make([]block.ChildTool, 0, 40)
+	for range 40 {
 		entry.Tools = append(
 			entry.Tools,
 			block.ChildTool{Name: "read", Detail: strings.Repeat("f", 1), Status: status.ToolDone},
 		)
-		_ = i
 	}
-	drawBoard(t, p, 120, 16, []AgentEntry{entry})
+	// A second agent gives the selection somewhere to move when it re-pins.
+	idle := boardEntry("j2", "worker", "two", AgentDone)
+	drawBoard(t, p, 120, 16, []AgentEntry{entry, idle})
 	require.Positive(t, p.toolScroll, "a full log sticks to the bottom")
 
 	ctx := &components.EventContext{}
 	p.Handle(ctx, xui.KeyEvent{Code: xui.KeyPageUp, Press: true})
 	require.False(t, p.follow, "PageUp releases the follow pin")
-	require.Less(t, p.toolScroll, p.toolLines()-1)
+	require.Less(t, p.toolScroll, p.toolMaxScroll())
 
+	// The released pin must survive the next frame; only a real selection
+	// change re-pins the log (Draw calls clampSel every frame).
+	drawBoard(t, p, 120, 16, []AgentEntry{entry, idle})
+	require.False(t, p.follow, "a frame must not re-pin the released log")
+
+	// PageDown reaches the true bottom: the newest row visible.
+	for range 20 {
+		p.Handle(ctx, xui.KeyEvent{Code: xui.KeyPageDown, Press: true})
+	}
+	require.Equal(t, p.toolMaxScroll(), p.toolScroll)
+	text := drawBoard(t, p, 120, 16, []AgentEntry{entry, idle})
+	assert.Contains(t, text, "f", "the last tool row is on screen at max scroll")
+
+	// A real selection move re-pins the log (and back again); the pin lands
+	// on the newest row when the frame paints.
 	p.Handle(ctx, xui.KeyEvent{Code: xui.KeyDown, Press: true})
-	assert.True(t, p.follow, "moving the selection re-pins the log")
+	require.True(t, p.follow, "moving the selection re-pins the log")
+	p.Handle(ctx, xui.KeyEvent{Code: xui.KeyUp, Press: true})
+	drawBoard(t, p, 120, 16, []AgentEntry{entry, idle})
+	require.Equal(t, p.toolMaxScroll(), p.toolScroll, "re-pin lands on the newest row")
+}
+
+// Regression: the role boxes stack vertically in the left column and the
+// middle/results columns must fit inside the frame. SurfaceText concatenates
+// children unclipped, so text-only assertions cannot catch a sideways layout.
+func TestAgentsColumnsFitInFrame(t *testing.T) {
+	p := NewAgents(components.DefaultTheme())
+	p.Open()
+	entries := []AgentEntry{
+		boardEntry("j1", "explore", "explore: one", AgentRunning),
+		boardEntry("j2", "worker", "worker: two", AgentDone),
+		boardEntry("j3", "review", "review: three", AgentFailed),
+	}
+	surf := p.Draw(components.DrawContext{
+		Max:    components.Size{Width: 120, Height: 30},
+		Method: xui.WidthUnicode,
+	}, entries)
+	require.GreaterOrEqual(t, len(surf.Children), 5, "three role boxes + middle + results")
+	for i, c := range surf.Children {
+		require.LessOrEqual(t, c.Origin.X+c.Surface.Size.Width, surf.Size.Width, "child %d overflows the frame", i)
+		require.LessOrEqual(
+			t,
+			c.Origin.Y+c.Surface.Size.Height,
+			surf.Size.Height-1,
+			"child %d covers the status row",
+			i,
+		)
+	}
+	require.Zero(t, surf.Children[0].Origin.X, "role boxes share the left edge")
+	require.Greater(t, surf.Children[1].Origin.Y, surf.Children[0].Origin.Y, "role boxes stack downward")
+	require.Equal(t, surf.Children[0].Surface.Size.Width, surf.Children[3].Origin.X, "middle column beside the stack")
 }
