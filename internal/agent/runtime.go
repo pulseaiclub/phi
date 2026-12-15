@@ -60,7 +60,6 @@ func (rt Runtime) CoreTools(sess *Session, builtin []tooldef.Tool, skillPaths ..
 	agentTools := agenttool.AgentTools(
 		agenttool.WithManager(rt.Jobs),
 		agenttool.WithParentID(sess.ID),
-		agenttool.WithWorkDir(sess.Cwd),
 	)
 	out := make([]tooldef.Tool, 0, len(base)+len(agentTools))
 	out = append(out, base...)

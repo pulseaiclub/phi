@@ -22,21 +22,22 @@ func newAgentTestRegistry(t *testing.T, runner job.RunnerFunc) (*job.Manager, to
 	mgr, err := job.New(t.TempDir(), runner)
 	require.NoError(t, err)
 	t.Cleanup(func() { _ = mgr.Close(t.Context()) })
-	workdir := t.TempDir()
 	reg := tooldef.NewRegistry(agenttool.AgentTools(
 		agenttool.WithManager(mgr),
 		agenttool.WithParentID(func() string { return "parent-1" }),
-		agenttool.WithWorkDir(func() string { return workdir }),
 	))
 	return mgr, reg
 }
 
 func TestAgentToolsSpawnUsesConfiguredParent(t *testing.T) {
+	cwd := t.TempDir()
 	_, reg := newAgentTestRegistry(t, func(_ context.Context, env job.RunEnv) (string, error) {
 		assert.Equal(t, "parent-1", env.Job.ParentID)
+		assert.Equal(t, cwd, env.Job.WorkDir)
 		return "summary-ok", nil
 	})
 	require.Contains(t, reg, "agent_spawn")
+	assert.NotContains(t, reg["agent_spawn"].Definition.Params.Properties, "workdir")
 	require.Contains(t, reg, "agent_wait")
 	require.NotContains(t, tooldef.NewRegistry(tools.DefaultTools(nil)), "agent_spawn")
 
@@ -44,8 +45,9 @@ func TestAgentToolsSpawnUsesConfiguredParent(t *testing.T) {
 		"prompt":      "do work",
 		"description": "d",
 		"parent_id":   "evil",
+		"workdir":     t.TempDir(),
 	})
-	spawnRes, err := reg["agent_spawn"].Run(t.Context(), spawnArgs)
+	spawnRes, err := reg["agent_spawn"].Run(tooldef.WithCwd(t.Context(), cwd), spawnArgs)
 	require.NoError(t, err)
 	assert.Contains(t, spawnRes.Content, `"role": "explore"`)
 

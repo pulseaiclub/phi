@@ -5,8 +5,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"os"
-	"path/filepath"
 	"strings"
 	"time"
 
@@ -34,12 +32,10 @@ How to use:
 4. Sub-agents cannot spawn further agents. Do not put secrets in the prompt.
 5. Verify before relying on a worker's edits in follow-up work.`
 
-// agentConfig is the resolved wiring of the agent_* tools. ParentID/WorkDir stay
-// callbacks because the session can change under us (/resume).
+// ParentID stays a callback because the session can change under us (/resume).
 type agentConfig struct {
 	manager  *job.Manager
 	parentID func() string
-	workDir  func() string
 }
 
 // AgentOption configures [AgentTools].
@@ -56,17 +52,11 @@ func WithParentID(parentID func() string) AgentOption {
 	return func(cfg *agentConfig) { cfg.parentID = parentID }
 }
 
-// WithWorkDir sets the session cwd that relative sub-agent workdirs resolve against.
-func WithWorkDir(workDir func() string) AgentOption {
-	return func(cfg *agentConfig) { cfg.workDir = workDir }
-}
-
 // AgentTools returns agent_spawn and agent_wait.
 // The parent id comes from WithParentID, not model args.
 func AgentTools(opts ...AgentOption) []tooldef.Tool {
 	cfg := agentConfig{
 		parentID: func() string { return "" },
-		workDir:  func() string { return "" },
 	}
 	for _, opt := range opts {
 		if opt != nil {
@@ -107,10 +97,6 @@ Concurrency cap: at most %d sub-agents run concurrently; spawning more fails (jo
 						"description": "explore (default) | review | worker. See tool description for when to pick each.",
 						"enum":        []string{"explore", "review", "worker"},
 					},
-					"workdir": core.Object{
-						"type":        "string",
-						"description": "Working directory for the sub-agent (default: parent session cwd).",
-					},
 					"timeout_sec": core.Object{
 						"type":        "integer",
 						"description": "Optional run timeout in seconds for the job itself (not wait).",
@@ -125,9 +111,9 @@ Concurrency cap: at most %d sub-agents run concurrently; spawning more fails (jo
 			if err != nil {
 				return tooldef.Result{}, err
 			}
-			wd, err := absCleanAt(strings.TrimSpace(in.WorkDir), cfg.workDir())
+			cwd, err := tooldef.Cwd(ctx)
 			if err != nil {
-				return tooldef.Result{}, fmt.Errorf("agent_spawn workdir: %w", err)
+				return tooldef.Result{}, fmt.Errorf("agent_spawn: %w", err)
 			}
 			req := job.SpawnRequest{
 				Prompt:          in.Prompt,
@@ -135,7 +121,7 @@ Concurrency cap: at most %d sub-agents run concurrently; spawning more fails (jo
 				ParentID:        cfg.parentID(),
 				ParentToolUseID: tooldef.ToolCallID(ctx),
 				Role:            role,
-				WorkDir:         wd,
+				WorkDir:         cwd,
 			}
 			if in.TimeoutSec > 0 {
 				req.Timeout = time.Duration(in.TimeoutSec) * time.Second
@@ -162,7 +148,6 @@ type spawnInput struct {
 	Prompt      string `json:"prompt"`
 	Description string `json:"description"`
 	Role        string `json:"role"`
-	WorkDir     string `json:"workdir"`
 	TimeoutSec  int    `json:"timeout_sec"`
 }
 
@@ -281,30 +266,6 @@ func wait(ctx context.Context, manager *job.Manager, raw json.RawMessage) (job.W
 		return job.WaitResult{Info: info}, nil
 	}
 	return result, err
-}
-
-func absCleanAt(path, cwd string) (string, error) {
-	path = strings.TrimSpace(path)
-	if path == "" {
-		path = "."
-	}
-	if filepath.IsAbs(path) {
-		return filepath.Clean(path), nil
-	}
-	if cwd == "" {
-		var err error
-		cwd, err = os.Getwd()
-		if err != nil {
-			return "", err
-		}
-	} else {
-		var err error
-		cwd, err = filepath.Abs(cwd)
-		if err != nil {
-			return "", err
-		}
-	}
-	return filepath.Clean(filepath.Join(cwd, path)), nil
 }
 
 func mustJSON(v any) string {
