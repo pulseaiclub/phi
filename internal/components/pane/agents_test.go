@@ -38,13 +38,12 @@ func TestAgentsEmptyBoard(t *testing.T) {
 	require.True(t, p.Active())
 
 	text := drawBoard(t, p, 100, 24, nil)
-	assert.Contains(t, text, "Agents")
-	assert.Contains(t, text, "no sub-agents")
 	assert.Contains(t, text, "Explore", "the three role boxes always render")
 	assert.Contains(t, text, "Worker")
 	assert.Contains(t, text, "Review")
 	assert.Contains(t, text, "no agents")
-	assert.Contains(t, text, "spawn agents with agent_spawn")
+	assert.NotContains(t, text, "Agents", "no pane title row")
+	assert.NotContains(t, text, "agent 1/1", "no selection position in the status row")
 }
 
 func TestAgentsBoardShowsAgentsToolsAndResults(t *testing.T) {
@@ -58,14 +57,16 @@ func TestAgentsBoardShowsAgentsToolsAndResults(t *testing.T) {
 	entries[1].Result = "patched login flow"
 
 	text := drawBoard(t, p, 120, 30, entries)
-	assert.Contains(t, text, "1 running", "title row totals")
-	assert.Contains(t, text, "1 done")
 	assert.Contains(t, text, "explore: find auth", "selected agent on the middle border")
 	assert.Contains(t, text, "grep", "middle column tool rows")
 	assert.Contains(t, text, "auth")
 	assert.Contains(t, text, "patched login flow", "results column")
 	assert.Contains(t, text, "1/2 done", "results column badge")
-	assert.Contains(t, text, "agent 1/2", "status row position")
+	assert.NotContains(t, text, "running\n", "no totals row above the columns")
+
+	head, _, _ := strings.Cut(text, "\n")
+	assert.NotContains(t, head, "running", "no live totals on a title row")
+	assert.NotContains(t, head, "done", "no done count on a title row")
 }
 
 // The board order walks the roles in sequence: the selection lands on the

@@ -199,15 +199,10 @@ func (p *Agents) Draw(ctx components.DrawContext, entries []AgentEntry) componen
 	th := p.theme
 	s := components.NewSurface(w, h, nil)
 
-	// Title row: pane name left, live totals right.
-	fillRow(&s, 0, w, th.Title)
-	s.Print(1, 0, "Agents", th.TitleOrForeground(), ctx.Method)
-	summary := boardSummary(entries)
-	s.Print(max(w-1-xui.StringWidth(summary, ctx.Method), 1), 0, summary, th.TitleOrForeground(), ctx.Method)
-
-	// Title row above, status row below, and each bordered box spends two
-	// rows on its own edges: inner body height = h - 4.
-	bodyH := max(h-4, 1)
+	// No title row: the columns run from the top of the frame; only the
+	// status row below survives (help ribbon). Each bordered box spends two
+	// rows on its own edges: inner body height = h - 3.
+	bodyH := max(h-3, 1)
 	p.viewH = bodyH
 	leftW, midW := boardColumns(w)
 	rightW := max(w-leftW-midW, 10)
@@ -231,7 +226,7 @@ func (p *Agents) Draw(ctx components.DrawContext, entries []AgentEntry) componen
 	leftInner := splitHeights(max(bodyH-2*3, 3), groupCounts(groups))
 	// The three role boxes stack vertically in the left column; the middle
 	// and results columns sit beside the stack.
-	y := 1
+	y := 0
 	for gi := range groups {
 		box := components.NewSurface(leftW, leftInner[gi]+2, nil)
 		p.drawRoleBox(&box, &groups[gi], selIdx)
@@ -240,18 +235,19 @@ func (p *Agents) Draw(ctx components.DrawContext, entries []AgentEntry) componen
 	}
 	mid := components.NewSurface(midW, bodyH+2, nil)
 	p.drawMiddle(&mid, selEntry(entries, selIdx))
-	s.Children = append(s.Children, components.SubSurface{Origin: components.Point{X: leftW, Y: 1}, Surface: mid})
+	s.Children = append(s.Children, components.SubSurface{Origin: components.Point{X: leftW, Y: 0}, Surface: mid})
 	right := components.NewSurface(rightW, bodyH+2, nil)
 	p.drawResults(&right, entries, selIdx)
 	s.Children = append(
 		s.Children,
-		components.SubSurface{Origin: components.Point{X: leftW + midW, Y: 1}, Surface: right},
+		components.SubSurface{Origin: components.Point{X: leftW + midW, Y: 0}, Surface: right},
 	)
 
+	// Status row carries only the shortcut ribbon; the selected agent's name
+	// and state already sit on the middle column's border.
 	codeview.PaintStatus(&s, w, h, codeview.Model{
-		Theme:  th,
-		Status: boardStatus(selPos, len(flat)),
-		Help:   agentsHelp,
+		Theme: th,
+		Help:  agentsHelp,
 	}, ctx.Method)
 	return s
 }
@@ -272,43 +268,6 @@ func boardColumns(w int) (leftW, midW int) {
 		midW = max(w-leftW-20, 12)
 	}
 	return leftW, midW
-}
-
-// boardSummary is the title-row right side: the live totals.
-func boardSummary(entries []AgentEntry) string {
-	var running, done, failed int
-	for _, a := range entries {
-		switch a.State {
-		case AgentRunning:
-			running++
-		case AgentDone:
-			done++
-		case AgentFailed, AgentStopped:
-			failed++
-		}
-	}
-	if running+done+failed == 0 {
-		return "no sub-agents"
-	}
-	parts := make([]string, 0, 3)
-	if running > 0 {
-		parts = append(parts, fmt.Sprintf("%d running", running))
-	}
-	if done > 0 {
-		parts = append(parts, fmt.Sprintf("%d done", done))
-	}
-	if failed > 0 {
-		parts = append(parts, fmt.Sprintf("%d failed", failed))
-	}
-	return strings.Join(parts, chrome.Sep)
-}
-
-// boardStatus is the status-row text: where the selection sits.
-func boardStatus(selPos, total int) string {
-	if total == 0 {
-		return "spawn agents with agent_spawn"
-	}
-	return fmt.Sprintf("agent %d/%d", selPos+1, total)
 }
 
 // roleGroup is one left-column box: a role and its entries in spawn order.
@@ -643,11 +602,4 @@ func paintResultHeader(box *components.Surface, x, y, w int, r *resultRow, metho
 	box.Print(x, y, r.icon+" ", r.iconSt, method)
 	x += xui.StringWidth(r.icon+" ", method)
 	box.Print(x, y, components.TruncateToWidth(r.header, max(w-(x-2), 1), method), xui.Style{Bold: true}, method)
-}
-
-func fillRow(s *components.Surface, y, w int, st xui.Style) {
-	bg := xui.Style{Bg: st.Bg}
-	for i := range w {
-		s.SetCell(i, y, xui.Cell{Char: " ", Width: 1, Style: bg})
-	}
 }
