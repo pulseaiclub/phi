@@ -185,7 +185,9 @@ func (p *Agents) Draw(ctx components.DrawContext, entries []AgentEntry) componen
 	summary := boardSummary(entries)
 	s.Print(max(w-1-xui.StringWidth(summary, ctx.Method), 1), 0, summary, th.TitleOrForeground(), ctx.Method)
 
-	bodyH := max(h-3, 1) // title + status rows around the body
+	// Title row above, status row below, and each bordered box spends two
+	// rows on its own edges: inner body height = h - 4.
+	bodyH := max(h-4, 1)
 	p.viewH = bodyH
 	leftW, midW := boardColumns(w)
 	rightW := max(w-leftW-midW, 10)
