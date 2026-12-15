@@ -12,6 +12,12 @@ import (
 	"github.com/pulseaiclub/phi/internal/core"
 )
 
+// eventsCloser is the optional fileStore hook that releases a job's cached
+// event handle once the job is terminal.
+type eventsCloser interface {
+	closeEvents(id string)
+}
+
 // Option configures a [Manager] at construction.
 type Option func(*managerConfig)
 
@@ -162,8 +168,17 @@ func (m *Manager) recoverStale() error {
 		if err := m.store.AppendEvent(id, "recovered: marked failed after restart"); err != nil {
 			m.reportStore("appendEvent", id, err)
 		}
+		m.closeStoreEvents(id)
 	}
 	return nil
+}
+
+// closeStoreEvents drops a terminal job's event handle when the store caches
+// them (the default fileStore does).
+func (m *Manager) closeStoreEvents(id string) {
+	if c, ok := m.store.(eventsCloser); ok {
+		c.closeEvents(id)
+	}
 }
 
 func (m *Manager) reportStore(op, jobID string, err error) {
@@ -345,6 +360,10 @@ func (m *Manager) run(ctx context.Context, lj *liveJob) {
 			m.persistEvent(meta, "completed")
 		}
 	}
+
+	// No event can be logged after Run returned and the terminal event was
+	// written, so the cached handle is released before the final meta save.
+	m.closeStoreEvents(meta.ID)
 
 	m.persistMeta(meta)
 	m.setLiveMeta(meta)

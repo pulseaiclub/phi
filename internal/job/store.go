@@ -8,6 +8,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"sync"
 	"time"
 )
 
@@ -31,6 +32,11 @@ type Store interface {
 
 type fileStore struct {
 	root string
+	// mu guards events: one append handle per job, opened on first event and
+	// held until the job turns terminal, so each event costs one write
+	// instead of open+write+close.
+	mu     sync.Mutex
+	events map[string]*os.File
 }
 
 func newFileStore(root string) (*fileStore, error) {
@@ -40,7 +46,7 @@ func newFileStore(root string) (*fileStore, error) {
 	if err := os.MkdirAll(root, 0o755); err != nil {
 		return nil, err
 	}
-	return &fileStore{root: root}, nil
+	return &fileStore{root: root, events: make(map[string]*os.File)}, nil
 }
 
 func (s *fileStore) Create(meta Meta) (Meta, error) {
@@ -97,13 +103,38 @@ func (s *fileStore) AppendEvent(id, message string) error {
 	if err != nil {
 		return err
 	}
-	f, err := os.OpenFile(filepath.Join(s.root, id, eventsFile), os.O_APPEND|os.O_CREATE|os.O_WRONLY, 0o644)
+	f, err := s.eventWriter(id)
 	if err != nil {
 		return err
 	}
-	defer f.Close()
 	_, err = f.Write(append(line, '\n'))
 	return err
+}
+
+func (s *fileStore) eventWriter(id string) (*os.File, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if f, ok := s.events[id]; ok {
+		return f, nil
+	}
+	f, err := os.OpenFile(filepath.Join(s.root, id, eventsFile), os.O_APPEND|os.O_CREATE|os.O_WRONLY, 0o644)
+	if err != nil {
+		return nil, err
+	}
+	s.events[id] = f
+	return f, nil
+}
+
+// closeEvents releases the append handle once a job is terminal. Same-package
+// helper: [Manager] calls it through a type assertion so alternative Store
+// implementations stay untouched.
+func (s *fileStore) closeEvents(id string) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if f, ok := s.events[id]; ok {
+		_ = f.Close()
+		delete(s.events, id)
+	}
 }
 
 func (s *fileStore) ReadEvents(id string, limit int) ([]Event, error) {
