@@ -21,10 +21,6 @@
   <a href="README.ko.md">한국어</a>
 </p>
 
-<p align="center">
-  <sub>15 MB · ~31 ms · 서브 에이전트 · 앵커 기반 느슨한 편집 · 점진적 MCP · PXB 확장 기능 · 네이티브 diff 리뷰와 코드 선택 · OpenAI / Anthropic / Gemini</sub>
-</p>
-
 ![phi 시작 화면](assets/phi.png)
 
 ![phi TUI](assets/image.png)

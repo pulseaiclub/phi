@@ -21,10 +21,6 @@
   <a href="README.ko.md">한국어</a>
 </p>
 
-<p align="center">
-  <sub>15 MB · ~31 ms · sub-agent · 锚点编辑 · 渐进式 MCP · PXB 插件 · 全屏审阅 &amp; 代码选中 · OpenAI / Anthropic / Gemini</sub>
-</p>
-
 ![phi 欢迎界面](assets/phi.png)
 
 ![phi TUI](assets/image.png)

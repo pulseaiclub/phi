@@ -14,6 +14,10 @@ This project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.htm
 
 ### Changed
 
+- Dropped the feature strip under the README badges in all six languages. The
+  keywords were a keyword soup; the feature summary below the screenshots
+  already carries them.
+
 ### Fixed
 
 ### Security

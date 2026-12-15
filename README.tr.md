@@ -21,10 +21,6 @@
   <a href="README.ko.md">한국어</a>
 </p>
 
-<p align="center">
-  <sub>15 MB · ~31 ms · alt ajanlar · çapalı esnek düzenlemeler · aşamalı MCP · PXB uzantıları · yerel diff inceleme ve kod seçimi · OpenAI / Anthropic / Gemini</sub>
-</p>
-
 ![phi karşılama ekranı](assets/phi.png)
 
 ![phi TUI](assets/image.png)

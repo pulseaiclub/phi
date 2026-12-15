@@ -21,10 +21,6 @@
   <a href="README.ko.md">한국어</a>
 </p>
 
-<p align="center">
-  <sub>15 MB · ~31 ms · sub-agents · anchored sloppy edits · progressive MCP · PXB extensions · native diff review &amp; code selection · OpenAI / Anthropic / Gemini</sub>
-</p>
-
 ![phi welcome](assets/phi.png)
 
 ![phi TUI](assets/image.png)
