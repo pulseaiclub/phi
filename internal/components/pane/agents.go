@@ -1,7 +1,6 @@
 package pane
 
 import (
-	"fmt"
 	"strconv"
 	"strings"
 
@@ -41,19 +40,14 @@ type AgentEntry struct {
 	Tools   []block.ChildTool
 }
 
-// Board content caps. Draw runs per frame, so the results column truncates
-// each summary and the tool log caps its history: the board is an overview,
-// and unbounded wrapping would burn CPU for text past the fold. Full results
-// live in the transcript and the job store.
-const (
-	maxResultLines = 10
-	maxToolRows    = 1000
-)
+// maxToolRows caps the middle column's history. Draw runs per frame, so
+// unbounded rendering would burn CPU for text past the fold.
+const maxToolRows = 1000
 
 // Agents is the /agents board: a full-screen three-column overlay. The left
 // column groups sub-agents by role, the middle shows the selected agent's
-// tool-call log, the right shows every agent's result. Data arrives per frame
-// from the editor (projected from the transcript's SubagentStore).
+// tool-call log, the right shows that agent's result document. Data arrives
+// per frame from the editor (projected from the transcript's SubagentStore).
 type Agents struct {
 	theme  components.Theme
 	method xui.WidthMethod
@@ -67,16 +61,19 @@ type Agents struct {
 	// releases it until the selection changes.
 	follow bool
 	// toolScroll is the middle column's first visible row. roleScroll keeps
-	// each left box's window; the results column always re-anchors to the
-	// selection.
-	toolScroll  int
-	roleScroll  [3]int
-	rightScroll int
+	// each left box's window; resScroll is the result document's top row.
+	toolScroll int
+	roleScroll [3]int
+	resScroll  int
 	// order maps a board position to its entry index; rebuilt each Draw.
 	order []int
 	// selIdx is the selected entry index resolved from p.sel by the last
 	// Draw; Handle needs it to size the tool log between frames.
 	selIdx int
+	// Wrapped-line cache for the result column, keyed by job id + text.
+	resJob     string
+	resText    string
+	resWrapped []components.RichLine
 }
 
 // NewAgents builds an inactive board.
@@ -97,8 +94,12 @@ func (p *Agents) Open() {
 // Close hides the overlay.
 func (p *Agents) Close() { p.active = false }
 
-// SetTheme updates chrome colors.
-func (p *Agents) SetTheme(th components.Theme) { p.theme = th }
+// SetTheme updates chrome colors and drops the result wrap cache, whose
+// lines carry the old theme's styles.
+func (p *Agents) SetTheme(th components.Theme) {
+	p.theme = th
+	p.resJob, p.resText, p.resWrapped = "", "", nil
+}
 
 // Handle consumes keyboard input while the overlay is active.
 func (p *Agents) Handle(ctx *components.EventContext, ev xui.Event) {
@@ -127,11 +128,19 @@ func (p *Agents) Handle(ctx *components.EventContext, ev xui.Event) {
 	case ke.Code == xui.KeyEnd, ke.Code == xui.KeyRune && ke.Rune == 'G' && plain:
 		p.setSel(len(p.order) - 1)
 	case ke.Code == xui.KeyPageUp:
-		p.follow = false
-		p.toolScroll = max(p.toolScroll-p.page(), 0)
+		if p.resultPage() {
+			p.resScroll = max(p.resScroll-p.page(), 0)
+		} else {
+			p.follow = false
+			p.toolScroll = max(p.toolScroll-p.page(), 0)
+		}
 	case ke.Code == xui.KeyPageDown:
-		p.follow = false
-		p.toolScroll = min(p.toolScroll+p.page(), p.toolMaxScroll())
+		if p.resultPage() {
+			p.resScroll = min(p.resScroll+p.page(), p.resMaxScroll())
+		} else {
+			p.follow = false
+			p.toolScroll = min(p.toolScroll+p.page(), p.toolMaxScroll())
+		}
 	default:
 		ctx.Consume = true
 		return
@@ -149,6 +158,7 @@ func (p *Agents) setSel(i int) {
 	p.sel = next
 	p.follow = true
 	p.toolScroll = 0 // re-anchored when the middle column paints
+	p.resScroll = 0  // a fresh agent's result reads from the top
 }
 
 // clampSel bounds the stored position against this frame's board size
@@ -161,6 +171,11 @@ func (p *Agents) clampSel() {
 // the visible window.
 func (p *Agents) toolMaxScroll() int {
 	return max(p.toolRows()-p.viewH, 0)
+}
+
+// resMaxScroll is the result column's bottom-most scroll offset.
+func (p *Agents) resMaxScroll() int {
+	return max(len(p.resWrapped)-p.viewH, 0)
 }
 
 // toolRows is the selected agent's middle-column row count. selIdx is the
@@ -493,113 +508,60 @@ func (p *Agents) drawMiddle(box *components.Surface, a *AgentEntry) {
 	}
 }
 
-// resultRow is one paintable row of the flat results list: a header, a
-// wrapped body line, a "+N more" marker, or an empty gap.
-type resultRow struct {
-	header string
-	icon   string
-	iconSt xui.Style
-	line   components.RichLine
-	more   int
-}
-
-// drawResults paints every agent's result, anchored to the selected entry
-// (selIdx; -1 when the board is empty).
+// drawResults paints the selected agent's result alone (selIdx; -1 when the
+// board is empty): a terminal agent reads as one document, not a digest of
+// every job. Errors render for failed / cancelled agents.
 func (p *Agents) drawResults(box *components.Surface, entries []AgentEntry, selIdx int) {
 	th := p.theme
 	method := p.method
 	inner := max(box.Size.Height-2, 0)
-	done := 0
-	for _, a := range entries {
-		if a.State == AgentDone {
-			done++
-		}
-	}
 	layout.DrawRoundedBorder(box, layout.BorderRounded, th.Border,
-		&layout.BorderLabel{Text: "Results", Style: th.TitleOrForeground()},
-		&layout.BorderLabel{Text: fmt.Sprintf("%d/%d done", done, len(entries)), Style: th.Muted},
-		nil, nil, method)
+		&layout.BorderLabel{Text: "Result", Style: th.TitleOrForeground()},
+		nil, nil, nil, method)
 
-	if len(entries) == 0 {
-		box.Print(2, 1, components.TruncateToWidth("no results", max(box.Size.Width-4, 1), method), th.Muted, method)
+	innerW := max(box.Size.Width-4, 1)
+	msg := func(s string) {
+		box.Print(2, 1, components.TruncateToWidth(s, max(box.Size.Width-4, 1), method), th.Muted, method)
+	}
+	if selIdx < 0 || selIdx >= len(entries) {
+		msg("no agent selected")
+		return
+	}
+	a := &entries[selIdx]
+	text := strings.TrimSpace(a.Result)
+	st := th.Muted
+	if a.State == AgentFailed || a.State == AgentStopped {
+		text, st = strings.TrimSpace(a.Error), th.Destructive
+	}
+	if text == "" {
+		if a.State == AgentRunning {
+			msg("agent still running")
+		} else {
+			msg("no result")
+		}
 		return
 	}
 
-	innerW := max(box.Size.Width-4, 1)
-	// The column scrolls as one flat row list: header, wrapped body, an
-	// optional "+N more" row, and a gap per entry. A flat list keeps the
-	// scroll window and the selection anchor in the same coordinates.
-	rows := make([]resultRow, 0, len(entries))
-	headerAt := make([]int, len(entries)) // entry index → header row index
-	for i := range entries {
-		a := &entries[i]
-		icon, iconSt := agentGlyph(a.State, th)
-		header := a.Label
-		if header == "" {
-			header = a.JobID
-		}
-		header += chrome.Sep + stateWord(a.State)
-		headerAt[i] = len(rows)
-		rows = append(rows, resultRow{
-			header: components.TruncateToWidth(header, innerW, method),
-			icon:   icon,
-			iconSt: iconSt,
-		})
-		text := strings.TrimSpace(a.Result)
-		st := th.Muted
-		if a.State == AgentFailed || a.State == AgentStopped {
-			text, st = strings.TrimSpace(a.Error), th.Destructive
-		}
-		if text != "" {
-			wrapped := components.WrapSpans([]components.Span{{Text: text, Style: st}}, innerW, method)
-			overflow := len(wrapped) - maxResultLines
-			if overflow > 0 {
-				wrapped = wrapped[:maxResultLines]
-			}
-			for _, line := range wrapped {
-				rows = append(rows, resultRow{line: line})
-			}
-			if overflow > 0 {
-				rows = append(rows, resultRow{more: overflow})
-			}
-		}
-		rows = append(rows, resultRow{}) // gap
+	// Wrap once per (job, text) and cache: results are terminal-only but can
+	// be thousands of lines, and Draw runs per frame. Theme switches clear
+	// the cache so stale styles never leak into the next frame.
+	if a.JobID != p.resJob || text != p.resText {
+		p.resWrapped = components.WrapSpans([]components.Span{{Text: text, Style: st}}, innerW, method)
+		p.resJob, p.resText = a.JobID, text
 	}
-
-	// Anchor the window on the selected entry's header line.
-	total := len(rows)
-	maxScroll := max(total-inner, 0)
-	lo := min(max(p.rightScroll, 0), maxScroll)
-	if selIdx >= 0 && selIdx < len(headerAt) {
-		if selTop := headerAt[selIdx]; selTop < lo || selTop >= lo+inner {
-			lo = min(selTop, maxScroll)
-		}
-	}
-	p.rightScroll = lo
-
-	for n := lo; n < min(lo+inner, total); n++ {
-		r := &rows[n]
-		y := 1 + n - lo
-		switch {
-		case r.header != "" || r.icon != "":
-			paintResultHeader(box, 2, y, innerW, r, method)
-		case r.line != nil:
-			components.PaintSpans(box, 3, y, r.line, method)
-		case r.more > 0:
-			box.Print(
-				3,
-				y,
-				components.TruncateToWidth(fmt.Sprintf("… +%d more lines", r.more), innerW, method),
-				th.Muted,
-				method,
-			)
-		}
+	maxScroll := max(len(p.resWrapped)-inner, 0)
+	lo := min(max(p.resScroll, 0), maxScroll)
+	p.resScroll = lo
+	for n := lo; n < min(lo+inner, len(p.resWrapped)); n++ {
+		components.PaintSpans(box, 2, 1+n-lo, p.resWrapped[n], method)
 	}
 }
 
-// paintResultHeader draws one result row's leading line.
-func paintResultHeader(box *components.Surface, x, y, w int, r *resultRow, method xui.WidthMethod) {
-	box.Print(x, y, r.icon+" ", r.iconSt, method)
-	x += xui.StringWidth(r.icon+" ", method)
-	box.Print(x, y, components.TruncateToWidth(r.header, max(w-(x-2), 1), method), xui.Style{Bold: true}, method)
+// resultPage reports whether PgUp/PgDn should scroll the result column: a
+// terminal agent's log is frozen, so the document is what the user reads.
+func (p *Agents) resultPage() bool {
+	if p.selIdx < 0 || p.selIdx >= len(p.agents) {
+		return false
+	}
+	return p.agents[p.selIdx].State != AgentRunning
 }

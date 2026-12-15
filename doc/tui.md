@@ -240,9 +240,9 @@ Controller.runLoop
 `/agents` opens the same data as a full-screen board: `Editor.boardEntries`
 projects `TranscriptPane.AgentViews` (the SubagentStore snapshot, first-seen
 order) into dumb `pane.Agents` rows every Draw — left column groups agents by
-role, the middle shows the selected agent's tool calls, the right shows
-results. A full-screen pane repaints live because progress messages wake the
-bus and every `Draw` drains before painting.
+role, the middle shows the selected agent's tool calls, the right shows the
+selected agent's result document. A full-screen pane repaints live because
+progress messages wake the bus and every `Draw` drains before painting.
 
 ### 3. Cancel
 

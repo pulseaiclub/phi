@@ -60,8 +60,9 @@ func TestAgentsBoardShowsAgentsToolsAndResults(t *testing.T) {
 	assert.Contains(t, text, "explore: find auth", "selected agent on the middle border")
 	assert.Contains(t, text, "grep", "middle column tool rows")
 	assert.Contains(t, text, "auth")
-	assert.Contains(t, text, "patched login flow", "results column")
-	assert.Contains(t, text, "1/2 done", "results column badge")
+	assert.Contains(t, text, "done work", "the selected agent's result")
+	assert.NotContains(t, text, "patched login flow", "other agents' results stay hidden")
+	assert.NotContains(t, text, "1/2 done", "no per-column done badge")
 	assert.NotContains(t, text, "running\n", "no totals row above the columns")
 
 	head, _, _ := strings.Cut(text, "\n")
@@ -202,4 +203,50 @@ func TestAgentsColumnsFitInFrame(t *testing.T) {
 	require.Zero(t, surf.Children[0].Origin.X, "role boxes share the left edge")
 	require.Greater(t, surf.Children[1].Origin.Y, surf.Children[0].Origin.Y, "role boxes stack downward")
 	require.Equal(t, surf.Children[0].Surface.Size.Width, surf.Children[3].Origin.X, "middle column beside the stack")
+}
+
+// The result column shows exactly one document — the selected agent's — and
+// PgUp/PgDn scrolls it once the agent is terminal (before that, the keys
+// scroll the live tool log).
+func TestAgentsResultColumnShowsSelectedOnly(t *testing.T) {
+	p := NewAgents(components.DefaultTheme())
+	p.Open()
+	entries := []AgentEntry{
+		boardEntry("j1", "explore", "explore: done one", AgentDone),
+		boardEntry("j2", "worker", "worker: failed two", AgentFailed),
+		boardEntry("j3", "review", "review: running three", AgentRunning),
+	}
+	entries[0].Result = strings.Repeat("explore summary line\n", 60)
+	entries[1].Error = "boom reason"
+	entries[2].Result = ""
+	drawBoard(t, p, 120, 30, entries) // selection starts on the explore agent
+	ctx := &components.EventContext{}
+
+	text := drawBoard(t, p, 120, 30, entries)
+	assert.Contains(t, text, "explore summary line")
+	assert.NotContains(t, text, "boom reason", "only the selected agent's result")
+
+	// Failed agent: the error renders as the document.
+	p.setSel(1)
+	text = drawBoard(t, p, 120, 30, entries)
+	assert.Contains(t, text, "boom reason")
+	assert.NotContains(t, text, "explore summary text")
+
+	// Running agent with no result yet: a status line, and the tool log owns
+	// PgUp/PgDn again.
+	p.setSel(2)
+	text = drawBoard(t, p, 120, 30, entries)
+	assert.Contains(t, text, "agent still running")
+	p.Handle(ctx, xui.KeyEvent{Code: xui.KeyPageUp, Press: true})
+	assert.False(t, p.follow, "a running agent's PgUp still scrolls the tool log")
+
+	// Back on the terminal agent: PgDn scrolls the result document, whose
+	// wrapped length exceeds the viewport. selIdx resolves at Draw, so the
+	// frame renders before the keypress, as it does live.
+	p.setSel(0)
+	drawBoard(t, p, 120, 30, entries)
+	for range 3 {
+		p.Handle(ctx, xui.KeyEvent{Code: xui.KeyPageDown, Press: true})
+	}
+	assert.Positive(t, p.resScroll, "terminal agents scroll their result")
 }
