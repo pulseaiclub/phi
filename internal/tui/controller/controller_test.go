@@ -144,6 +144,40 @@ func newTestController(t *testing.T, baseURL string) *EngineController {
 	return ctrl
 }
 
+// agents.max_concurrent reaches the job manager, which also advertises the
+// effective cap in the agent_spawn tool description.
+func TestJobManagerUsesConfiguredMaxConcurrent(t *testing.T) {
+	t.Run("default stays 4", func(t *testing.T) {
+		ctrl := newTestController(t, "http://127.0.0.1:9")
+		assert.Equal(t, 4, ctrl.jobs.MaxConcurrent())
+	})
+	t.Run("configured value wins", func(t *testing.T) {
+		home := t.TempDir()
+		t.Setenv("HOME", home)
+		t.Setenv("USERPROFILE", home)
+		t.Setenv("PHI_MODEL", "primary")
+		t.Setenv("PHI_API_KEY", "test-key")
+		t.Setenv("PHI_BASE_URL", "http://127.0.0.1:9")
+		t.Setenv(loader.EnvExtensions, "off")
+		require.NoError(t, os.MkdirAll(filepath.Join(home, ".phi"), 0o700))
+		config := `models:
+  - name: primary
+    api: OpenAI
+    api_key: test-key
+    base_url: http://127.0.0.1:9
+agents:
+  max_concurrent: 7
+`
+		require.NoError(t, os.WriteFile(filepath.Join(home, ".phi", "config.yaml"), []byte(config), 0o600))
+		proj, err := project.Discover(t.TempDir())
+		require.NoError(t, err)
+		ctrl, err := NewController(NewBus(nil), proj)
+		require.NoError(t, err)
+		t.Cleanup(ctrl.Close)
+		assert.Equal(t, 7, ctrl.jobs.MaxConcurrent())
+	})
+}
+
 func TestNewSessionRetainsThinking(t *testing.T) {
 	ctrl := newThinkingTestController(t, setupThinkingTest(t, core.OpenAI, "http://127.0.0.1:9"))
 	require.NoError(t, ctrl.SetThinkLevel(core.Low))

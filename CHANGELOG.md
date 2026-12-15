@@ -10,10 +10,19 @@ This project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.htm
 
 ### Added
 
+- `agents.max_concurrent` in `~/.phi/config.yaml` caps simultaneous sub-agent
+  jobs (default stays 4). Raising it scales spawn-heavy parallel workloads;
+  `phi config` edits it under Sub-agents, and the `agent_spawn` description
+  advertises the effective cap.
+
 ### Removed
 
 ### Changed
 
+- Sub-agent job bookkeeping is cheaper: child engines stop rebuilding the
+  accumulated message on every stream delta they would discard, and session
+  JSONL plus job event logs append through persistent handles instead of
+  paying open/close per line.
 - Dropped the feature strip under the README badges in all six languages. The
   keywords were a keyword soup; the feature summary below the screenshots
   already carries them.

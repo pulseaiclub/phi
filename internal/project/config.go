@@ -41,6 +41,10 @@ type AgentsConfig struct {
 	// Models names optional per-role defaults (explore|review|worker).
 	// Empty → inherit the parent session model.
 	Models AgentsRoleModels
+	// MaxConcurrent caps simultaneous sub-agent jobs. 0 → manager default (4).
+	// Raising it scales parallel spawn-heavy workloads; the spawn tool
+	// description advertises the effective cap to the model.
+	MaxConcurrent int
 }
 
 // AgentsRoleModels maps sub-agent roles to configured model names.
@@ -211,6 +215,12 @@ func parseConfigFileWithEnv(path string, withEnv bool) (*Config, error) {
 				Review:  strings.TrimSpace(raw.Agents.Models.Review),
 				Worker:  strings.TrimSpace(raw.Agents.Models.Worker),
 			}
+		}
+		if raw.Agents.MaxConcurrent != nil {
+			if *raw.Agents.MaxConcurrent < 1 {
+				return nil, fmt.Errorf("agents.max_concurrent: %d is below the minimum of 1", *raw.Agents.MaxConcurrent)
+			}
+			cfg.Agents.MaxConcurrent = *raw.Agents.MaxConcurrent
 		}
 	}
 	theme, err := ResolveThemeName(raw.Theme)

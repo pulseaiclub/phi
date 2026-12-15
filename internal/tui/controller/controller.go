@@ -122,15 +122,21 @@ func NewController(bus *Bus, proj *project.Project) (controller *EngineControlle
 		return nil, err
 	}
 
+	jobOpts := []job.Option{
+		job.WithOnTerminal(func(p job.Progress) {
+			c.publish(JobProgressMsg{Progress: p})
+		}),
+	}
+	if n := config.Agents.MaxConcurrent; n > 0 {
+		jobOpts = append(jobOpts, job.WithMaxConcurrent(n))
+	}
 	jobs, err := agent.NewJobManager(
 		proj.JobsDir(),
 		roleModelConfigs(modelCfg, roleModels, nil, config),
 		func() extension.Extensions {
 			return c.Extensions()
 		},
-		job.WithOnTerminal(func(p job.Progress) {
-			c.publish(JobProgressMsg{Progress: p})
-		}),
+		jobOpts...,
 	)
 	if err != nil {
 		return nil, err

@@ -9,6 +9,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -346,4 +347,108 @@ func childSystemPrompt(t *testing.T, bodies []string) string {
 		}
 	}
 	return system.String()
+}
+
+// BenchmarkSubagentJob measures the local cost of a whole sub-agent job —
+// spawn, streamed tool rounds through a stub registry, persisted child
+// session, event log, result write, wait — against an in-process SSE server,
+// so LLM latency stays out of the numbers. It guards the orchestration hot
+// path: syscalls and per-delta rebuilds show up here before they show up in
+// real runs drowned in API time.
+func BenchmarkSubagentJob(b *testing.B) {
+	for _, tc := range []struct {
+		name   string
+		rounds int
+	}{
+		{name: "turn1", rounds: 1},
+		{name: "rounds10", rounds: 10},
+	} {
+		b.Run(tc.name, func(b *testing.B) {
+			var streamHits atomic.Int32
+			srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+				w.Header().Set("Content-Type", "text/event-stream")
+				if int(streamHits.Add(1)) < tc.rounds {
+					_, _ = fmt.Fprint(w, benchToolCallChunk("grep", `{"pattern":"loop"}`), "\ndata: [DONE]\n\n")
+					return
+				}
+				// The final turn streams a realistically sized summary.
+				for range 200 {
+					_, _ = fmt.Fprint(w, "data: ", benchTextChunk("chunk"), "\n\n")
+				}
+				_, _ = fmt.Fprint(w, "data: [DONE]\n\n")
+			}))
+			defer srv.Close()
+
+			workDir := b.TempDir()
+			b.ResetTimer()
+			for i := 0; i < b.N; i++ {
+				b.StopTimer()
+				streamHits.Store(0)
+				mgr, err := job.New(b.TempDir(), agent.NewEngineRunner(benchStubTools(), nil),
+					job.WithRoleModels(map[job.Role]core.ModelConfig{
+						job.RoleExplore: {Name: "fake", BaseURL: srv.URL, APIKey: "x"},
+					}))
+				requireNoErrorTB(b, err)
+				b.StartTimer()
+
+				info, err := mgr.Spawn(b.Context(), job.SpawnRequest{
+					Prompt:  "recon the engine",
+					Role:    job.RoleExplore,
+					WorkDir: workDir,
+				})
+				requireNoErrorTB(b, err)
+				res, err := mgr.Wait(b.Context(), info.ID)
+				requireNoErrorTB(b, err)
+				if res.Info.Status != job.StatusCompleted {
+					b.Fatalf("job ended %s: %s", res.Info.Status, res.Info.Error)
+				}
+
+				b.StopTimer()
+				_ = mgr.Close(b.Context())
+			}
+		})
+	}
+}
+
+func requireNoErrorTB(b *testing.B, err error) {
+	b.Helper()
+	if err != nil {
+		b.Fatal(err)
+	}
+}
+
+// benchStubTools stand in for the read-only recon set: cheap, deterministic,
+// and marked Readable so the executor takes the concurrent batch path.
+func benchStubTools() []tooldef.Tool {
+	stub := func(name, body string) tooldef.Tool {
+		return tooldef.Tool{
+			Definition: core.ToolDefinition{
+				Name: name, Description: name, Readable: true,
+				Params: &core.FunctionParameters{Type: "object"},
+			},
+			Run: func(context.Context, json.RawMessage) (tooldef.Result, error) {
+				return tooldef.Result{Content: body, Detail: name + " ok"}, nil
+			},
+		}
+	}
+	return []tooldef.Tool{
+		stub("grep", strings.Repeat("match\n", 80)),
+		stub("read", strings.Repeat("line\n", 120)),
+	}
+}
+
+func benchTextChunk(content string) string {
+	return benchChunk(fmt.Sprintf(`{"choices":[{"delta":{"role":"assistant","content":%s}}]}`, strconv.Quote(content)))
+}
+
+func benchToolCallChunk(name, args string) string {
+	return benchChunk(fmt.Sprintf(
+		`{"choices":[{"delta":{"tool_calls":[{"index":0,"id":"call_1","type":"function","function":{"name":%s,"arguments":%s}}]}}]}`,
+		strconv.Quote(name),
+		strconv.Quote(args),
+	))
+}
+
+func benchChunk(payload string) string {
+	return "data: " + payload
 }

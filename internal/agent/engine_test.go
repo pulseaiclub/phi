@@ -573,14 +573,15 @@ func TestLoopNoDeltaEventsSkipsStreamingUpdates(t *testing.T) {
 			var complete *session.AssistantMessageUpdate
 			for ev, loopErr := range engine.Loop(t.Context(), "go", LoopOpts{NoDeltaEvents: tc.noDeltaEvents}) {
 				require.NoError(t, loopErr)
-				switch e := ev.(type) {
-				case session.AssistantMessageUpdate:
-					switch e.Message.State {
-					case session.StateStreaming:
-						streaming++
-					case session.StateComplete:
-						complete = &e
-					}
+				upd, ok := ev.(session.AssistantMessageUpdate)
+				if !ok {
+					continue
+				}
+				switch upd.Message.State {
+				case session.StateStreaming:
+					streaming++
+				case session.StateComplete:
+					complete = &upd
 				}
 			}
 
@@ -591,6 +592,46 @@ func TestLoopNoDeltaEventsSkipsStreamingUpdates(t *testing.T) {
 			assert.Equal(t, session.StopEndTurn, complete.Message.StopReason)
 			assert.Equal(t, "chunkchunkchunk", complete.Message.FlatText())
 			assert.Equal(t, "chunkchunkchunk", strings.TrimSpace(sess.BuildContext()[1].Content))
+		})
+	}
+}
+
+// BenchmarkEngineLoopDeltas guards the streaming hot path: per-delta
+// AssistantMessageUpdate rebuilds are O(output²), so the quiet variant must
+// stay flat in allocations as delta counts grow.
+func BenchmarkEngineLoopDeltas(b *testing.B) {
+	for _, tc := range []struct {
+		name  string
+		quiet bool
+	}{
+		{name: "default", quiet: false},
+		{name: "quiet", quiet: true},
+	} {
+		b.Run(tc.name, func(b *testing.B) {
+			for i := 0; i < b.N; i++ {
+				sess, err := NewSession(WithCwd(b.TempDir()))
+				if err != nil {
+					b.Fatal(err)
+				}
+				client := &stubChatClient{
+					streams: []func(context.Context, []core.Message) iter.Seq2[core.StreamEvent, error]{
+						stubDeltaTextStream(
+							200,
+							core.Message{Role: core.RoleAssistant, Content: strings.Repeat("chunk", 200)},
+						),
+					},
+				}
+				executor := NewExecutor(tooldef.NewRegistry(nil), sess.Cwd(), nil)
+				engine, err := NewEngine(core.ModelConfig{Name: "stub"}, sess, client, executor)
+				if err != nil {
+					b.Fatal(err)
+				}
+				for _, loopErr := range engine.Loop(b.Context(), "go", LoopOpts{NoDeltaEvents: tc.quiet}) {
+					if loopErr != nil {
+						b.Fatal(loopErr)
+					}
+				}
+			}
 		})
 	}
 }

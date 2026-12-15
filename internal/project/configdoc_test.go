@@ -138,6 +138,7 @@ const configDocFixture = `models:
     base_url: https://b.example/v1
 agents:
   enabled: false
+  max_concurrent: 6
 `
 
 func TestConfigDocRoundTripThroughLoader(t *testing.T) {
@@ -169,11 +170,21 @@ func TestConfigDocRoundTripThroughLoader(t *testing.T) {
 	assert.Equal(t, 900, loaded.Model().MaxTokens, "max_tokens survives an editor save")
 	assert.True(t, loaded.Model().ImageEnabled)
 	assert.False(t, loaded.Agents.Enabled)
+	assert.Equal(t, 6, loaded.Agents.MaxConcurrent)
 
 	// The previous file is kept as a backup.
 	backup, err := os.ReadFile(path + ".bak")
 	require.NoError(t, err)
 	assert.Contains(t, string(backup), "model-b")
+}
+
+// max_concurrent below 1 is a config error, not a silent fallback to the
+// loader default: a typo must stop the session, not half-apply.
+func TestInvalidAgentsMaxConcurrentFailsConfigLoad(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "config.yaml")
+	require.NoError(t, os.WriteFile(path, []byte("agents:\n  max_concurrent: 0\n"), 0o600))
+	_, err := parseConfigFile(path)
+	require.ErrorContains(t, err, "agents.max_concurrent")
 }
 
 func TestInvalidRequestParametersFailConfigLoad(t *testing.T) {

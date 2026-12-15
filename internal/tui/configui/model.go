@@ -18,10 +18,11 @@ const (
 	keySkillPath = "skill_path"
 	keyTheme     = "theme"
 
-	keyAgentsEnabled = "agents.enabled"
-	keyAgentsExplore = "agents.models.explore"
-	keyAgentsReview  = "agents.models.review"
-	keyAgentsWorker  = "agents.models.worker"
+	keyAgentsEnabled       = "agents.enabled"
+	keyAgentsExplore       = "agents.models.explore"
+	keyAgentsReview        = "agents.models.review"
+	keyAgentsWorker        = "agents.models.worker"
+	keyAgentsMaxConcurrent = "agents.max_concurrent"
 )
 
 // Model fields live under model.<index>.<field>.
@@ -184,6 +185,9 @@ func (e *ConfigEditor) build() {
 	e.addField(e.fieldRow(fieldSpec{key: keySkillPath, label: "skill path", kind: kindText, placeholder: skills}))
 	e.addSection("Sub-agents", "")
 	e.addField(e.fieldRow(fieldSpec{key: keyAgentsEnabled, label: "enabled", kind: kindBool, defaultOn: true}))
+	e.addField(e.fieldRow(fieldSpec{
+		key: keyAgentsMaxConcurrent, label: "max concurrent", kind: kindInt, placeholder: "4",
+	}))
 	for _, role := range []struct{ key, label string }{
 		{keyAgentsExplore, "explore model"},
 		{keyAgentsReview, "review model"},
@@ -401,6 +405,11 @@ func (e *ConfigEditor) rawFor(key string) string {
 		return e.doc.Theme
 	case keyAgentsEnabled:
 		return triString(agentsBool(e.doc, func(a *project.AgentsDoc) *bool { return a.Enabled }))
+	case keyAgentsMaxConcurrent:
+		if n := agents(e.doc).MaxConcurrent; n != nil {
+			return strconv.Itoa(*n)
+		}
+		return ""
 	case keyAgentsExplore, keyAgentsReview, keyAgentsWorker:
 		return agentsString(e.doc, func(m *project.AgentsRoleModels) string {
 			switch key {
@@ -445,6 +454,12 @@ func (e *ConfigEditor) apply(key, value string) error {
 			return err
 		}
 		agents(e.doc).Enabled = on
+	case keyAgentsMaxConcurrent:
+		n, err := parsePositiveInt(value, "sub-agents")
+		if err != nil {
+			return err
+		}
+		agents(e.doc).MaxConcurrent = n
 	case keyAgentsExplore, keyAgentsReview, keyAgentsWorker:
 		role := strings.TrimPrefix(key, "agents.models.")
 		switch role {

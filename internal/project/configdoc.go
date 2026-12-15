@@ -48,6 +48,9 @@ type AgentsDoc struct {
 	// agents.models is set.
 	Enabled *bool             `yaml:"enabled,omitempty"`
 	Models  *AgentsRoleModels `yaml:"models,omitempty"`
+	// MaxConcurrent caps simultaneous sub-agent jobs; omitted keeps the
+	// manager default of 4.
+	MaxConcurrent *int `yaml:"max_concurrent,omitempty"`
 }
 
 // ReadConfigDoc loads path into an editable document. A missing file yields an
