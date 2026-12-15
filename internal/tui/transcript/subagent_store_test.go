@@ -141,7 +141,10 @@ func TestSubagentStoreViewsOrderRoleAndChildren(t *testing.T) {
 // ApplyResult carries the role from agent_spawn / agent_wait output JSON.
 func TestSubagentStoreResultRecordsRole(t *testing.T) {
 	s := transcript.NewSubagentStore()
-	s.ApplyResult("p1", agenttool.ParseAgentResult(`{"job_id":"job1","status":"running","role":"review","label":"review: diff"}`))
+	s.ApplyResult(
+		"p1",
+		agenttool.ParseAgentResult(`{"job_id":"job1","status":"running","role":"review","label":"review: diff"}`),
+	)
 	views := s.Views()
 	require.Len(t, views, 1)
 	require.Equal(t, job.RoleReview, views[0].Role)

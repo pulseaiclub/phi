@@ -28,7 +28,7 @@ type subagentView struct {
 	Status          job.Status
 	Result          string
 	Error           string
-	Started         time.Time // first progress event seen; zero until one arrives
+	Started         time.Time        // first progress event seen; zero until one arrives
 	childIdx        map[childKey]int // never nil; created with the view
 }
 
