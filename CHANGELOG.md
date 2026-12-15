@@ -10,6 +10,21 @@ This project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.htm
 
 ### Added
 
+### Removed
+
+### Changed
+
+### Fixed
+
+### Security
+
+<!-- Released section -->
+<!-- Don't change this section unless doing release -->
+
+## [0.30.6] - 2026-12-15
+
+### Added
+
 - The `/code` viewer moves by Vim word: `w`/`W` forward and `b`/`B` back,
   punctuation runs are words of their own, empty lines stop the motion, and
   the uppercase forms treat every run of non-blank characters as one word.
@@ -59,9 +74,6 @@ This project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.htm
   on the `c`. The caret column now counts a tab as the cell it is painted in.
 
 ### Security
-
-<!-- Released section -->
-<!-- Don't change this section unless doing release -->
 
 ## [0.30.5] - 2026-12-10
 
@@ -1879,7 +1891,8 @@ Earlier releases are available from GitHub tags only.
 
 <!-- Released section ended -->
 
-[Unreleased]: https://github.com/pulseaiclub/phi/compare/v0.30.5...HEAD
+[Unreleased]: https://github.com/pulseaiclub/phi/compare/v0.30.6...HEAD
+[0.30.6]: https://github.com/pulseaiclub/phi/releases/tag/v0.30.6
 [0.30.5]: https://github.com/pulseaiclub/phi/releases/tag/v0.30.5
 [0.30.4]: https://github.com/pulseaiclub/phi/releases/tag/v0.30.4
 [0.30.3]: https://github.com/pulseaiclub/phi/releases/tag/v0.30.3
