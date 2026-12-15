@@ -277,5 +277,5 @@ a model extension.
 
 ## Related
 
-- Config overview: [README § Configuration](../README.md#configuration)
+- Config overview: [Configuration](https://usephiagent.com/docs/configuration/)
 - Preset code: `internal/project/model/`

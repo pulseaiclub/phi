@@ -35,6 +35,15 @@ This project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.htm
 
 ### Changed
 
+- The README is now a short front page — logo, badges, install, first run, a
+  feature summary, and a link to every docs page — instead of a second copy of
+  the manual. User-facing detail lives at
+  [usephiagent.com](https://usephiagent.com/docs/getting-started/). The docs
+  site gained a Tools page and the missing `/shot`, Mermaid, and search
+  documentation; the other language READMEs were rewritten to match.
+- Removed assets no tracked file referenced: the old `/diff` screenshot and
+  the orphaned sponsor art (`assets/infistar*.png`, `assets/sponsor/`). The
+  performance charts stay — the docs site now shows them.
 - `/diff` takes one unified grammar, `/diff [local|staged|last] [@path ...]`.
   `local` shows every uncommitted change (staged, unstaged, and untracked),
   `staged` the index, and `last` the most recent commit. Paths always use

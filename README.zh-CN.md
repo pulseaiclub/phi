@@ -21,39 +21,17 @@
   <a href="README.ko.md">한국어</a>
 </p>
 
-- 15 MB · ~31 ms · sub-agent · 锚点编辑 · 渐进式 MCP · PXB 插件 · 全屏审阅 & 代码选中 · OpenAI / Anthropic / Gemini
+<p align="center">
+  <sub>15 MB · ~31 ms · sub-agent · 锚点编辑 · 渐进式 MCP · PXB 插件 · 全屏审阅 &amp; 代码选中 · OpenAI / Anthropic / Gemini</sub>
+</p>
 
 ![phi 欢迎界面](assets/phi.png)
 
 ![phi TUI](assets/image.png)
 
-你可以通过 [Skills（技能）](#skills技能)、[Extensions（扩展）](#extensions扩展)
-和 [MCP](#mcp) 扩展它——不必做成插件框架。
+---
 
-- [赞助商](#赞助商)
-- [文档](https://usephiagent.com/docs/getting-started/)
-- [快速开始](#快速开始)
-- [资源占用](#资源占用)
-- [配置](#配置)
-- [交互模式](#交互模式)
-- [Diff 审阅](#diff-审阅)
-- [代码查看器](#代码查看器)
-- [命令](#命令)
-- [会话](#会话)
-- [无头模式](#无头模式)
-- [Skills（技能）](#skills技能)
-- [Shots（常用提示词）](#shots常用提示词)
-- [Extensions（扩展）](#extensions扩展)
-- [MCP](#mcp)
-- [子代理](#子代理)
-- [工具](#工具)
-- [项目结构](doc/project-layout.md)
-
-## 赞助商
-
-想赞助 phi？联系 <a href="mailto:zhengel2022@163.com">zhengel2022@163.com</a>。
-
-## 快速开始
+### 安装
 
 安装最新发布版本（macOS / Linux）：
 
@@ -67,493 +45,68 @@ Windows（PowerShell 5.1+）：
 irm https://raw.githubusercontent.com/pulseaiclub/phi/main/scripts/install.ps1 | iex
 ```
 
-首次启动需要配置模型。使用下面这个命令打开配置编辑器（会创建 `~/.phi` 目录结构并写入 `~/.phi/config.yaml`）：
-
-```sh
-phi config
-```
-
-也可以设置环境变量做一次性运行：
-
-```sh
-export PHI_MODEL=gpt-4o
-export PHI_API_KEY=sk-...
-```
-
-然后启动 TUI：
-
-```sh
-phi
-```
-
-或者从源码构建（Go 1.26.3+，见 `go.mod`）：
+从源码构建（Go 1.26.3+，见 `go.mod`）：
 
 ```sh
 make build          # 生成 ./phi
 make install        # 构建并安装到 $GOBIN
 ```
 
-首次启动时，phi 会自动创建 `~/.phi/{bin,skills,extensions,session,jobs}`。搜索工具
-（`fd`、`rg`）缺失时会在后台下载到 `~/.phi/bin`。
+### 首次运行
 
-TUI 给模型提供四个核心工具——`read`、`write`、`edit` 和 `bash`——外加 `grep`、`find`、`ls`。模型用这些工具来完成你的请求。外部 HTTP 抓取在配置 MCP 后可用。
-
-## 资源占用
-
-精简只是底线——phi 还要启动即开、负载下仍省内存。phi 数字来自剥离的发布构建
-（`CGO_ENABLED=0`，`-ldflags="-s -w"`），在 macOS arm64 上测得。其他 harness
-用已公开的 Linux PSS / 交互式 PTY 数据。
-
-### 首帧时间
-
-<p align="center">
-  <img src="assets/perf-first-frame.png" alt="首帧时间：phi 0.031s，对比其他终端 harness" width="900">
-</p>
-
-### 空闲内存 · 1 个会话
-
-<p align="center">
-  <img src="assets/perf-ram-1.png" alt="空闲内存（1 个会话）：phi 21.2 MB，对比其他终端 harness" width="900">
-</p>
-
-### 空闲内存 · 10 个会话
-
-<p align="center">
-  <img src="assets/perf-ram-10.png" alt="空闲内存（10 个会话）：phi 221 MB，对比其他终端 harness" width="900">
-</p>
-
-| 指标 | phi |
-| --- | ---: |
-| 发布二进制 | **约 15 MB** |
-| 空闲 RSS（1 个会话） | **约 21 MB** |
-| 10 个空闲会话（RSS 总量） | **约 221 MB** |
-| 首帧时间 | **约 31 ms**（26–49 ms） |
-| 冷 `go build`（空 `GOCACHE`） | **约 5.5 s** |
-| 热重建 | **约 0.7 s** |
-| Go 源码（不含测试） | **约 54k 行**（约 49k 非空行）/ 345 个文件 |
-| Go 包数量 | **84** |
-| 直接模块依赖 | **8** |
-| 链接运行时 | 仅系统库（无 Node / Electron / Python） |
-
-上表中的计时、内存和体积行是在上述 macOS arm64 环境测得，首次发布后未再重测。源码、包数量
-和依赖三行于 2026 年 11 月（2026-11-11）针对 main 分支重新测量：
-
-- 源码：根模块中由 git 跟踪的非测试 `*.go` 文件（不含 `ext/`），用 `wc -l` 统计行数、
-  用 `grep -cv '^\s*$'` 统计非空行，因为当时没有 `cloc` 和 `tokei`。
-- 包数量：根模块中包含 `.go` 文件的目录（不含 `ext/`，它是独立模块），等价于
-  `go list ./...`。
-- 直接依赖：`go.mod` 的 `require` 块中不带 `// indirect` 的条目。
-
-## 配置
-
-phi 读取 `~/.phi/config.yaml`（标准 YAML）。环境变量可覆盖配置，用于一次性运行。
-`phi config` 会在终端里打开全屏编辑器来编辑同一个文件；不保存就不落盘，保存前
-的旧文件会留作 `config.yaml.bak`。
-
-```
-phi config 按键
-  ↑↓ ←→      移动 / 切换取值            a   新增模型
-  ⏎          编辑，或打开选择列表       d   删除当前行
-  esc        收起列表 / 退出            f   从服务商拉取模型列表
-  ^s         保存                       s   保存     q  退出
-```
-
-留空表示「未设置」，也就是交给加载器填默认值；占位符显示的就是那个值。
-
-```yaml
-# ~/.phi/config.yaml
-models:
-  - name: gpt-4o
-    api: OpenAI             # OpenAI | OpenAIResponses | Anthropic | Gemini（空则走 OpenAI 兼容）
-    api_key: sk-...         # 或设置 PHI_API_KEY
-    base_url: https://api.openai.com/v1   # 默认；PHI_BASE_URL 可覆盖
-    context_window: 128000  # 可选
-    default: true           # 启动时使用的模型；缺省时第一项生效
-  - name: claude-sonnet-4-20250514
-    api: Anthropic          # 必填 — 不再按名字/URL 猜测
-    api_key: sk-ant-...
-    base_url: https://api.anthropic.com
-    context_window: 200000
-  - name: deepseek-flash    # 内置 preset：自动补齐 base_url / context / thinking
-    api_key: sk-...
-  - name: gemini-2.5-flash  # 内置 preset（api: Gemini）
-    api_key: ...
-    think_level: high       # 可选：off | minimal | low | medium | high | …
-
-skill_path: ~/.phi/skills # SKILL.md 文件的加载目录；`~/…` 会被展开
-theme: dark               # 内置 TUI 主题：dark（默认）| darcula | pink | terminal
-
-agents:
-  enabled: true           # 默认；设为 false 可禁用 agent_* 子代理工具
-
-```
-
-内置 preset 与思考参数上线格式见 [doc/models.md](doc/models.md)。
-
-环境变量覆盖：
-
-| 变量 | 覆盖项 |
-| ---------------- | ------------------ |
-| `PHI_API_KEY` | `models[].api_key`（默认模型） |
-| `PHI_MODEL` | 未配置模型时使用的降级模型名 |
-| `PHI_BASE_URL` | `models[].base_url`（默认模型） |
-| `PHI_SKILL_PATH` | `skill_path` |
-| `PHI_THINK_LEVEL` | `models[].think_level`（默认模型；`off` 关闭思考） |
-| `PHI_PROMPT_HISTORY` | 输入框历史唤起（设为 `on` 开启；默认关闭，开启后会在项目会话目录写入 `prompts.json`） |
-
-提供商路由看显式 `api` 字段（`OpenAI` / `Anthropic` / `Gemini`）。详见 [支持的模型](doc/models.md)。
-
-### 工作区布局
-
-```
-~/.phi/
-├── config.yaml   # 全局配置
-├── bin/          # 下载的搜索工具（fd、ripgrep）
-├── skills/       # SKILL.md 技能目录
-├── extensions/   # PXB 二进制 + phi.yaml
-├── jobs/         # 子代理任务产物（meta、logs、result.md）
-└── session/      # 持久化会话，每个工作目录一个目录
-    └── <encoded-cwd>/
-```
-
-## 交互模式
-
-`phi` 启动 TUI：上方是对话记录，底部是编辑器，底部状态栏显示
-当前活动。有新版发布时，状态栏会提示类似 `0.2.0 available · phi update`。
-
-助手输出按 Markdown（CommonMark/GFM）渲染：标题、强调、删除线、链接、引用、
-列表、任务复选框和表格都会按当前主题着色；围栏代码块上方有淡色语言标注，并按语言高亮。
-结构标记（`#`、`` ` ``、`*`）会被去除。
-
-编辑器支持：
-
-- `@` —— 模糊文件选择器（输入 `@` 后开始输入路径）
-- `/` —— 斜杠命令选择器（`/sessions`、`/branch`、`/skill`、`/shot`、`/new`、`/fork`、`/compact`、`/diff`、`/code`）
-- `?` —— 快捷键帮助选择器（列出 `/`、`!`、`!!`、`@` 和按键绑定；`Esc` 关闭）
-- `!command` —— 在本地运行 shell 命令，并把输出流式写入对话记录
-  （见 [命令](#命令)）
-- `Ctrl+K` —— 命令面板：设置 → 模型 / 主题 / 代理（含各角色模型）/ 思考 / 调试，以及扩展管理（`extensions`）。用 `/skill` 选择技能。
-
-### 键盘快捷键
-
-| 按键 | 作用 |
-| -------------- | ------------------------------- |
-| `Ctrl+C` | 退出 phi |
-| `Esc` | 取消正在运行的代理 / 关闭选择器 |
-| `Ctrl+K` | 开关命令面板 |
-| `Ctrl+A` | 光标跳到行首 |
-| `Ctrl+E` | 光标跳到行尾 |
-| `Ctrl+U` | 清空输入框（含图片和技能） |
-| `Ctrl+V` | 粘贴文本，或从剪贴板附加图片 |
-| `Shift+Enter` | 在输入框内换行 |
-| `Ctrl+Shift+C` | 复制选中的对话文本 |
-
-主题：`Dark`（默认）、`Darcula`、`Pink` 和 `Terminal`。启动主题由 `~/.phi/config.yaml`
-的 `theme:` 决定（也可在 `phi config` 的 Appearance 一节修改）；面板的设置 → 主题
-可实时切换，在那里按 `Ctrl+S` 还会把高亮的主题保存为启动主题。
-
-## Diff 审阅
-
-`/diff` 是 TUI 里的全屏 git 审阅——看改动、写行级批注，再把批注交给代理，
-全程不用离开终端。
-
-参数只有一个可选的模式，加上零个或多个 `@path` 过滤：
-
-```
-/diff [local|staged|last] [@path ...]
-```
-
-| 命令 | 打开内容 |
-| --- | --- |
-| `/diff` | 变更文件的可搜索选择器 |
-| `/diff local` | 全部未提交改动——暂存、未暂存和未跟踪 |
-| `/diff staged` | 暂存区 |
-| `/diff last` | 最近一次提交 |
-| `/diff local @path` | 仅该文件；`@` 来自文件补全 |
-| `/diff staged @a.go @b.go` | 两个文件的暂存区改动 |
-| `/diff last @path` | 该文件在最近一次提交中的改动 |
-
-其他参数会被拒绝，并给出简短提示说明可用的模式。自定义 revision 和原始 git 命令不属于 `/diff`；请改用 `!git ...`。
-
-斜杠选择器里回车会把 `/diff` 连同一个空格填进输入框；再提交才打开。
-审阅层内：`j`/`k` 移动，`s` 左右对照，`i` 添加/编辑批注，`x` 删除，`a` 发给代理，
-`?` 帮助，`q` / `Esc` 关闭。批注只存在内存里，切 diff 就丢，不会落盘。
-
-## 代码查看器
-
-`/code <path>[:line]` 打开全屏源码查看器：语法高亮、支持 CJK 宽度的光标
-（`j`/`k`、`h`/`l`、`gg`/`G`、单词移动 `w`/`W`/`b`/`B`），`v` 选中行后按 `a`，把选中的行作为
-`path:12-18` 引用交给聊天输入框，模型直接可读。查看器自己读文件；敏感路径
-（`~/.ssh`、`.env` 等）、二进制文件和超过 8 MiB 的文件会拒绝并以 toast 提示。
-
-Mermaid 源文件（`*.mmd`、`*.mermaid`、`*.flow`）会渲染为图，而不是显示文本：查看器会将其绘制为适配终端尺寸的全屏 Unicode 图案，并使用主题配色。按 `s` 在图形和 Mermaid 源码间切换，按 `c` 复制源码，按 `h`/`l` 平移宽于终端的图形。无法读取或绘制的文件会显示失败原因，而不会关闭查看器。
-
-`Esc` 关闭。阅读时状态栏显示路径、光标和行数；`v` 激活时显示已选中行数。
-
-## 切换分支
-
-`/branch` 打开分支选择器，两列：分支名和最近一次提交。`●` 标记 HEAD 所在
-分支；顺序依次是当前分支、最近用过的（reflog）、其余本地分支、远程跟踪分支。
-回车切换分支，不会卡住界面；选中远程行会检出跟踪它的本地分支。`Ctrl+X` 确认
-后删除选中的本地分支（无论是否已合并）并刷新列表；当前分支和其他 worktree
-正在使用的分支不能删除。`/branch <name>` 直接切换；没有同名分支时从 HEAD 新建。
-
-未提交的改动不会丢失：git 会拒绝并显示原因。代理正在回复或执行命令时，或
-merge、rebase、cherry-pick、revert、bisect 未完成时，禁止切换。
-
-## 命令
-
-| 命令 | 说明 |
-| ------------------ | --------------------------------------------- |
-| `phi` | 启动交互式 TUI |
-| `phi run -p "…"` | 以无头模式运行一个代理循环（见下文） |
-| `phi update` | 下载并安装最新的 GitHub 发布版本 |
-| `phi update --check` | 只查询最新版本，不安装 |
-| `phi sessions` | 列出当前目录的持久化会话 |
-| `phi sessions fork <id>` | 在当前点复制会话并打印新 id |
-| `phi sessions remove <id>` | 删除当前目录的持久化会话（别名 `rm`；唯一 id 前缀即可） |
-| `phi mcp …` | 管理 MCP server（列表、添加、删除、调用、doctor）— 见 [MCP](#mcp) |
-| `phi plugin …` | 管理扩展（安装、列表、更新、删除）— 见 [Extensions（扩展）](#extensions扩展) |
-| `phi config` | 在终端 UI 里编辑主配置 — 见 [配置](#配置) |
-| `/sessions` | 列出当前目录的会话（TUI 内） |
-| `/branch` | 切换工作分支 — 见 [切换分支](#切换分支) |
-| `/shot` | 插入命名提示词草稿 — 见 [Shots（常用提示词）](#shots常用提示词) |
-| `/new` | 开启一个全新的空会话（TUI 内） |
-| `/fork` | 在当前点复制本会话为新会话并切换过去（TUI 内） |
-| `/compact` | 立即压缩本会话的上下文，不必等到自动阈值（TUI 内） |
-| `/diff` | 全屏 git 审阅 — 见 [Diff 审阅](#diff-审阅) |
-| `/code` | 全屏源码和 Mermaid 查看器 — 见 [代码查看器](#代码查看器) |
-| `!command` | 在本地运行 shell 命令，把输出流式写入对话记录；`Esc` 取消 |
-| `!!command` | 与 `!command` 相同，并把输出一并加入模型上下文 |
-
-在 TUI 中，`!command` 通过 `bash -c` 在本地运行——在代理循环之外。它不计入
-代理忙碌状态，运行中的命令可以用 `Esc` 取消，且不影响正在进行的代理回合。
-
-## 会话
-
-会话会按工作目录自动持久化到 `~/.phi/session/<encoded-cwd>/`，以 JSONL 轨迹
-记录。
-
-- `phi sessions` —— 列出当前目录的会话 id、修改时间和预览
-- TUI 内 `/sessions` —— 同上，在应用内查看
-- `/new` —— 开启全新会话（新 id、空对话记录）
-- `/fork` —— 在当前点复制本会话（新 id、相同对话记录）并切换过去；源会话
-  保持原样，仍可从列表恢复
-- `/compact` —— 立即压缩上下文，不必等待自动阈值；结果（已压缩、无内容可
-  压缩、失败）以 toast 呈现，运行中按 `Esc` 可取消
-- `phi sessions fork <id>` —— 在当前点复制会话并打印新 id，用
-  `phi run --session <新 id>` 继续副本
-- `phi run --session <id>` / `phi run --continue-last` —— 无头模式恢复会话
-
-## 无头模式
+打开配置编辑器选择模型——它会创建 `~/.phi` 目录结构并写入 `~/.phi/config.yaml`：
 
 ```sh
-phi run -p "fix the failing test in internal/tools"
+phi config
 ```
 
-不启动 TUI，运行一个代理循环。人类可读的日志输出到 stderr；加上 `--jsonl` 后，机器可读事件输出到 stdout，每行一个 JSON 对象。
-
-参数：
-
-| 参数 | 说明 |
-| -------------------- | ---------------------------------------------- |
-| `-p, --prompt STRING` | 要运行的提示词（必填） |
-| `--jsonl` | 向 stdout 输出 JSONL 事件 |
-| `--timeout DURATION` | 限制 Agent 运行总时长（例如 `10m`，默认不限制） |
-| `--session ID` | 按 id 或唯一前缀恢复已持久化的会话 |
-| `--continue-last` | 恢复当前目录最新的持久化会话 |
-| `--session-dir DIR` | 覆盖会话存储目录 |
-| `--tools LIST` | 仅启用逗号分隔的指定内置工具 |
-| `--model NAME` | 本次运行使用已配置的命名模型 |
-
-`--tools` 接受 `read,ls,grep` 之类的内置工具名称。已配置的 MCP 和 agent
-工具仍会照常追加；该参数只限制内置工具集。
-
-`phi run` 的模型优先级为 `--model` > 配置模型 > `PHI_MODEL`。`--model`
-指定的名称不存在时会在循环开始前失败，退出码为 3。
-
-退出码：`0` 成功 · `1` 运行时/LLM 错误 ·
-`3` 配置/用法错误。
-
-## Skills（技能）
-
-技能是包含 `SKILL.md` 文件的目录，文件带 YAML frontmatter 和 Markdown 正文。
-它们从 `~/.phi/skills/`（或 `skill_path` / `PHI_SKILL_PATH`）加载，注入到代理
-上下文中，让你能给模型提供可复用的流程：
-
-同时也会读取 Agent Skills 的 `~/.agents/skills/` 与 `.agents/skills/`，因此给
-其他 agent 装好的技能包无需配置即可使用。项目级 `.agents/skills/` 会从工作目录
-逐级向上查找，遇到 git 仓库根目录即停止。搜索顺序为 `skill_path` →
-`~/.agents/skills` → 各级项目目录，同名技能由靠前的目录胜出。`skill_path` 或
-`PHI_SKILL_PATH` 里的前导 `~` 会展开为 home 目录。
-
-技能目录和 `/skill` 选择项会向模型提供 `skills://My%20Skill` 这样的 URL。
-用 `read` 读取该 URL 可打开 `SKILL.md`，在 URL 后附加相对路径则可读取技能目录中的文件，
-例如 `skills://My%20Skill/scripts/check.sh`。运行 shell 命令时，请使用 `read` 显示的文件系统路径，而非 URL。
-
-> **安全：**技能文件属于工作区内容，不是可信输入——项目里的 `.agents/skills/`
-> 会被直接加载、无需确认。像审查 `AGENTS.md` 一样先审查技能文件再信任一个
-> checkout。
-
-```markdown
----
-name: My Skill
-description: What this skill does
-license: MIT
-compatibility: claude, openai
-disable-model-invocation: false
----
-Instructions the agent should follow when this skill is relevant.
-```
-
-`disable-model-invocation: true` 让技能不出现在 system prompt 的技能目录里，
-适合那些只想在需要时手动点名的技能。它仍留在技能面板里，从面板选中后照常生效。
-只有大小写不敏感的 `true` 判真，其它写法一律为 `false`。这只是目录过滤，不是
-权限控制：模型仍能用 `ls` / `find` 找到文件。
-
-在 TUI 中，可以从面板添加技能（技能 → 列表），然后在勾选所需技能后发送
-消息。
-
-## Shots（常用提示词）
-
-Shot 是通过 `/shot` 插入输入框的命名提示词。全局文件为
-`~/.phi/shots.md`，项目还可以提供 `<project>/.phi/shots.md`。项目条目
-优先显示，同名时整体覆盖全局条目。选择后，提示词追加到当前草稿，不会自动发送。
-
-```markdown
-# Shots
-
-## Simplify
-
-通读这个 diff，寻找任何简化机会。
-
-避免不必要的抽象和低价值测试。
-
-如果没有可以简化的地方，就直说。
-
-## Review
-
-检查这次改动的正确性和测试是否充分。
-```
-
-二级标题是 shot 名称，标题到下一个二级标题之间的正文是完整提示词。
-更低级标题和代码块内的 `##` 都属于提示词。第一个 shot 之前的文字仅用于
-文档说明。同一文件中的名称不能重复，每个 shot 都必须有非空正文。
-选择器直接预览提示词，不提供独立描述。每次执行 `/shot` 都会重新读取这两个文件。
-
-## Extensions（扩展）
-
-扩展是讲 **PXB** 二进制协议的原生进程（作者 SDK：Go `github.com/pulseaiclub/phi/ext/go/phi`、Rust [`ext/rust`](ext/rust) `phi-ext` 和 TypeScript [`ext/ts`](ext/ts) `@pulseaiclub/phi-ext`）：订阅工具/会话事件、注册 LLM 工具、添加斜杠命令。
-
-```bash
-go get github.com/pulseaiclub/phi/ext/go@v0.25.6
-```
-
-```go
-package main
-
-import (
-	"github.com/pulseaiclub/phi/ext/go"
-	"github.com/pulseaiclub/phi/ext/go/phi"
-)
-
-func main() {
-	m := phi.New("hello", "0.1.0")
-	m.OnToolCall(func(ev ext.ToolCallEvent) *ext.ToolCallResult {
-		// return &ext.ToolCallResult{Block: true, Reason: "..."}
-		return nil
-	})
-	_ = m.Run()
-}
-```
-
-放到 `~/.phi/extensions/<name>/`，附带 `phi.yaml` 指向二进制。
-TUI：`Ctrl+K` → **extensions**。禁用：`PHI_EXTENSIONS=off`。完整指南见 [doc/extensions.md](doc/extensions.md)。
-
-Codec 吞吐（Apple Silicon，release，单线程）：
-
-| 实现 | Hello encode+decode | Frame write+read（内存） | Allocs |
-|---|---|---|---|
-| Rust PXB (`phi-ext`) | ~0.12 µs | ~0.06 µs | — |
-| Go PXB (`ext/go/pxb`) | ~0.11 µs | ~0.05 µs | 3 / op |
-| Go JSON lines | ~1.2 µs | — | 15 / op |
-
-相对 JSON lines 约 10× 来自协议本身（定长头 + tagged fields），不是语言——同套
-codec 工作下 Rust / Go 在噪声内。扩展真实延迟仍由进程 spawn 和 pipe RTT 主导。
-复测：在 [`ext/rust`](ext/rust) 里跑 `cargo run --release --example bench`。
-
-## MCP
-
-**配 100 个 MCP 服务器，开场 schema 仍接近 0 token。**
-
-多数 MCP Host 会在你提问前把全部 `tools/list` schema 塞进上下文——光浏览器类
-工具就能烧掉 5 万+ token。phi 不这么干。
-
-MCP 是挂在常规工具上的 **URL 命名空间**；系统提示里会列出已配置的 **server 名**（不含 schema）：
-
-| 动作 | 调用 |
-| --- | --- |
-| 列某个 server 上的工具 | `ls mcp://<server>/tools/` |
-| 看单个工具的精简参数说明 | `read mcp://<server>/tools/<tool>` |
-| 执行工具 | `write mcp://<server>/tools/<tool>`，content 为 JSON 参数 |
-
-流程：从提示词里的 server 名出发 → `ls` → `read` → `write`。子进程**懒启动**。
-浏览列出可用工具；执行指定的 MCP 工具并将结果返回给模型。
+也可以设置环境变量做一次性运行，然后启动 TUI：
 
 ```sh
-phi mcp add browsermcp -- npx @browsermcp/mcp@latest
-phi mcp doctor
-# 在 TUI 里直接让模型用已配置的 server（不必先猜有没有 MCP）
+export PHI_MODEL=gpt-4o
+export PHI_API_KEY=sk-...
+phi
 ```
 
-配置：`~/.phi/mcp.json`（项目 `<cwd>/.phi/mcp.json` 可覆盖同名）。
-`PHI_MCP=off` 关闭。首版支持 stdio 与 HTTP。
+### 有什么
 
-完整文档：[doc/mcp.md](doc/mcp.md)。
+- **小且快**——约 15 MB 静态二进制，首帧约 31 ms，只依赖系统库（无 Node / Electron / Python）。数据与测量方法见
+  [性能记录](https://usephiagent.com/docs/performance/)。
+- **极小的工具集**——`read`、`write`、`edit`、`bash`、`grep`、`find`、`ls`。
+  MCP server 与 Skills 以 `mcp://`、`skills://` URL 叠加其上，模型的工具列表因此始终很短。见[工具](https://usephiagent.com/docs/tools/)。
+- **子代理**——隔离的 `explore` / `review` / `worker` 任务，其记录不会进入父上下文。
+- **不会撑爆上下文的 MCP**——配置 100 个 server，在真正调用之前几乎不消耗 schema token。
+- **PXB 插件**——Go、Rust、TypeScript 编写的原生二进制。
+- **TUI 内审阅**——`/diff` 做 git 审阅并留行内批注，`/code` 查看源码与 Mermaid 并生成 `path:12-18` 引用。
 
-## 子代理
+### 文档
 
-子代理工具（`agent_spawn`、`agent_wait` 等）**默认开启**。如果想保持工具精简，可在 `~/.phi/config.yaml` 中禁用：
+完整文档在 **[usephiagent.com](https://usephiagent.com/docs/getting-started/)**。
 
-```yaml
-agents:
-  enabled: false
-```
+| 主题 | 页面 |
+| --- | --- |
+| 安装、选择模型、第一次 agent 循环 | [快速开始](https://usephiagent.com/docs/getting-started/) |
+| `config.yaml`、环境变量、目录结构 | [配置](https://usephiagent.com/docs/configuration/) |
+| TUI、快捷键、斜杠与 CLI 命令、主题 | [交互模式](https://usephiagent.com/docs/tui/) |
+| 会话：列出、恢复、fork、压缩 | [会话](https://usephiagent.com/docs/sessions/) |
+| `phi run` 参数与退出码 | [无头模式](https://usephiagent.com/docs/headless/) |
+| 内置工具集 | [工具](https://usephiagent.com/docs/tools/) |
+| 隔离的 `explore` / `review` / `worker` 任务 | [子代理](https://usephiagent.com/docs/subagents/) |
+| 可复用的 `SKILL.md` 流程 | [Skills（技能）](https://usephiagent.com/docs/skills/) |
+| PXB 原生二进制（Go / Rust / TypeScript） | [Extensions（扩展）](https://usephiagent.com/docs/extensions/) |
+| 通过 `mcp://` URL 使用 MCP server | [MCP](https://usephiagent.com/docs/mcp/) |
+| 体积、构建与缓存数据 | [性能记录](https://usephiagent.com/docs/performance/) |
 
-也可以在当前会话中通过面板切换：设置 → 代理。禁用后这些工具不会注册，模型无法派发任务给子代理。
+源码结构： [doc/project-layout.md](doc/project-layout.md)。
 
-每个角色的默认模型（可选）写在 `agents.models` 下，指定派发时每个角色使用哪个已配置的模型名；省略的角色继承父会话的模型。只在当前会话临时切换：设置 → 代理 → 模型 → explore|review|worker（与设置 → 模型里按回车一样，只对当前会话生效，不写入 `config.yaml`）。在模型选择器里按 `Ctrl+S` 再按 `Y`/回车，也会把高亮的模型保存为全局默认。
+### 贡献
 
-子代理本身使用一种 **role**（`explore` 默认 | `review` | `worker`）：
+开发环境、代码风格与提交规范见 [CONTRIBUTING.md](CONTRIBUTING.md)。
 
-| Role | 工具 | 用途 |
-|------|--------|---------|
-| `explore` | 无 write/edit；bash 除硬拒绝外可用 | 多跳侦察 / 梳理结构 |
-| `review` | 与 explore 相同 | 差异 / 检查；只出报告 |
-| `worker` | 除嵌套外全部工具；bash 除硬拒绝外可用 | 范围明确的独立改动 |
+### 赞助商
 
-默认保持 explore（不可编辑）。任务是在隔离上下文里落地一块改动时，再用 worker。
+想赞助 phi？联系 <a href="mailto:zhengel2022@163.com">zhengel2022@163.com</a>。
 
-## 工具
+---
 
-模型可调用的内置工具（见 `internal/tools/`）：
-
-| 工具 | 用途 |
-| -------------- | -------------------------------------------- |
-| `bash` | 在工作目录运行 shell 命令 |
-| `read` | 读取文件 |
-| `write` | 写入文件 |
-| `edit` | 精准编辑文件的某一段 |
-| `grep` | 跨文件正则搜索 |
-| `find` | 文件模式匹配（fd） |
-| `ls` | 目录列表 |
-| `agent_spawn` | 启动一个隔离的子代理任务（异步） |
-| `agent_wait` | 等待任务；只返回简短总结 |
-
-子代理的完整记录存放在 `~/.phi/jobs/<id>/`，子代理的上下文**不会**注入父代理上下文——只有 wait/task 的总结会注入。
-
-快速搜索工具（`fd`、`ripgrep`）在首次启动缺失时，会下载到 `~/.phi/bin`。
-
-源码结构图见 [项目结构](doc/project-layout.md)。
-
-开发环境搭建、代码风格与提交规范见 [CONTRIBUTING.md](CONTRIBUTING.md)。
+**加入社区** [Discord](https://discord.gg/UnyHB3tvRk) · [文档](https://usephiagent.com/) · [博客](https://usephiagent.com/blog/)
