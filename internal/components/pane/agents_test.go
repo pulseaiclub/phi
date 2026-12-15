@@ -203,6 +203,12 @@ func TestAgentsColumnsFitInFrame(t *testing.T) {
 	require.Zero(t, surf.Children[0].Origin.X, "role boxes share the left edge")
 	require.Greater(t, surf.Children[1].Origin.Y, surf.Children[0].Origin.Y, "role boxes stack downward")
 	require.Equal(t, surf.Children[0].Surface.Size.Width, surf.Children[3].Origin.X, "middle column beside the stack")
+
+	// The stack fills the column: the Review box's bottom border lines up
+	// with the middle and results columns' bottom border.
+	mid := surf.Children[3]
+	stackBottom := surf.Children[2].Origin.Y + surf.Children[2].Surface.Size.Height
+	require.Equal(t, mid.Origin.Y+mid.Surface.Size.Height, stackBottom, "role stack bottom aligns with the panels")
 }
 
 // The result column shows exactly one document — the selected agent's — and

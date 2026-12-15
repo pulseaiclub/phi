@@ -238,7 +238,10 @@ func (p *Agents) Draw(ctx components.DrawContext, entries []AgentEntry) componen
 	}
 	p.selIdx = selIdx
 
-	leftInner := splitHeights(max(bodyH-2*3, 3), groupCounts(groups))
+	// Inner budget = the side columns' full height minus the three boxes'
+	// borders (2 rows each), so the stack's bottom border lines up with
+	// theirs instead of stopping short.
+	leftInner := splitHeights(max(bodyH-4, 3), groupCounts(groups))
 	// The three role boxes stack vertically in the left column; the middle
 	// and results columns sit beside the stack.
 	y := 0
@@ -320,8 +323,8 @@ func groupCounts(groups []roleGroup) []int {
 	return out
 }
 
-// splitHeights divides inner rows among the role boxes, weighted by entry
-// count, each at least one row tall.
+// splitHeights divides exactly total inner rows among the role boxes,
+// weighted by entry count, each at least one row tall.
 func splitHeights(total int, weights []int) []int {
 	out := make([]int, len(weights))
 	sum := 0
@@ -336,7 +339,13 @@ func splitHeights(total int, weights []int) []int {
 		out[i] = max(total*wgt/sum, 1)
 		used += out[i]
 	}
-	// Hand back rows when rounding pushed the boxes past the column.
+	// The stack must end exactly where the side columns end: hand the
+	// rounding remainder out round-robin, then claw back rows when the
+	// per-box floors pushed the stack past the column.
+	for i := 0; used < total; i = (i + 1) % len(out) {
+		out[i]++
+		used++
+	}
 	for i := 0; used > total; i = (i + 1) % len(out) {
 		if out[i] > 1 {
 			out[i]--
