@@ -20,6 +20,7 @@ import (
 	"github.com/pulseaiclub/phi/internal/components/pane"
 	"github.com/pulseaiclub/phi/internal/components/status"
 	"github.com/pulseaiclub/phi/internal/components/toast"
+	"github.com/pulseaiclub/phi/internal/job"
 	"github.com/pulseaiclub/phi/internal/session"
 	"github.com/pulseaiclub/phi/internal/session/shellhist"
 	"github.com/pulseaiclub/phi/internal/tui/commands"
@@ -64,6 +65,7 @@ type Editor struct {
 	diff       *pane.Diff
 	code       *pane.Code
 	diagram    *pane.Diagram
+	agents     *pane.Agents
 	diffList   listpicker.State
 
 	// The TUI redraws at 60fps; the flowing status highlight moves every fourth
@@ -160,6 +162,7 @@ func NewEditor(
 		e.publishToast,
 	)
 	e.diagram = pane.NewDiagram(e.theme, cwd, e.copyToClipboard, e.publishCopyToast)
+	e.agents = pane.NewAgents(e.theme)
 
 	e.submitter = submit.NewSubmitter(
 		e.ctrl,
@@ -519,6 +522,62 @@ func (e *Editor) OpenCode(args []string) {
 	e.captureOverlayFocus()
 }
 
+// OpenAgents shows the sub-agent board (HostUI). One full-screen viewer owns
+// the frame, so the others give way before it opens.
+func (e *Editor) OpenAgents() {
+	e.diff.Close()
+	e.code.Close()
+	e.diagram.Close()
+	e.agents.Open()
+	e.captureOverlayFocus()
+}
+
+// boardEntries projects the transcript's subagent views into board rows:
+// role, display state, and the elapsed time of running agents.
+func (e *Editor) boardEntries() []pane.AgentEntry {
+	views := e.transcript.AgentViews()
+	now := time.Now()
+	out := make([]pane.AgentEntry, 0, len(views))
+	for _, v := range views {
+		entry := pane.AgentEntry{
+			JobID:  v.JobID,
+			Label:  v.Label,
+			Role:   string(v.Role),
+			Result: v.Result,
+			Error:  v.Error,
+			Tools:  v.Children,
+		}
+		switch {
+		case !v.Status.Terminal():
+			entry.State = pane.AgentRunning
+			if !v.Started.IsZero() {
+				entry.Elapsed = agentElapsed(now.Sub(v.Started))
+			}
+		case v.Status == job.StatusCompleted:
+			entry.State = pane.AgentDone
+		case v.Status == job.StatusCancelled:
+			entry.State = pane.AgentStopped
+		default: // failed, timed_out
+			entry.State = pane.AgentFailed
+		}
+		out = append(out, entry)
+	}
+	return out
+}
+
+// agentElapsed renders a running agent's age compactly.
+func agentElapsed(d time.Duration) string {
+	d = d.Round(time.Second)
+	if d < time.Minute {
+		return d.String()
+	}
+	m := int(d / time.Minute)
+	if m < 60 {
+		return fmt.Sprintf("%dm%02ds", m, int(d/time.Second)%60)
+	}
+	return fmt.Sprintf("%dh%02dm", m/60, m%60)
+}
+
 // showCodeFiles opens the file picker for every file in the workspace.
 func (e *Editor) showCodeFiles() {
 	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
@@ -584,6 +643,14 @@ func (e *Editor) Handle(ctx *components.EventContext, ev xui.Event) {
 		}
 		return
 	}
+	if e.agents.Active() {
+		e.captureOverlayFocus()
+		e.agents.Handle(ctx, ev)
+		if !e.agents.Active() {
+			e.composer.FocusChat()
+		}
+		return
+	}
 	// Modal overlays replace the composer slot, so they get keys first: the
 	// composer never has to ask whether an overlay is blocking it.
 	switch ev := ev.(type) {
@@ -615,6 +682,7 @@ func (e *Editor) CloseFullScreen() {
 	e.diff.Close()
 	e.code.Close()
 	e.diagram.Close()
+	e.agents.Close()
 }
 
 // publishSubmit feeds diff-review edits through the normal submit path.
@@ -708,6 +776,9 @@ func (e *Editor) Draw(ctx components.DrawContext) components.Surface {
 	}
 	if e.diagram.Active() {
 		return e.drawOverlay(ctx, e.diagram.Draw(ctx))
+	}
+	if e.agents.Active() {
+		return e.drawOverlay(ctx, e.agents.Draw(ctx, e.boardEntries()))
 	}
 
 	maxSize := ctx.Max
@@ -867,6 +938,7 @@ func (e *Editor) applyTheme(name string) {
 	e.diff.SetTheme(th)
 	e.code.SetTheme(th)
 	e.diagram.SetTheme(th)
+	e.agents.SetTheme(th)
 	e.toast.Show("Theme: "+name, toast.ToastSuccess, 2*time.Second)
 	e.vx.QueueRefresh()
 }

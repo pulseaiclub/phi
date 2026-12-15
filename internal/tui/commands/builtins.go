@@ -32,6 +32,7 @@ type BuiltinComposer interface {
 type HostUI interface {
 	OpenDiff(args []string)
 	OpenCode(args []string)
+	OpenAgents()
 	ResetActivity()
 	SetExtensionStatus(status string)
 	StreamActive() bool
@@ -99,6 +100,7 @@ func NewBuiltinRegistry(
 	}
 	diff := &DiffCommands{ui: ui}
 	code := &CodeCommands{ui: ui}
+	agents := &AgentsCommands{ui: ui}
 
 	sessions.Register(r)
 	branches.Register(r)
@@ -108,6 +110,7 @@ func NewBuiltinRegistry(
 	shots.Register(r)
 	diff.Register(r)
 	code.Register(r)
+	agents.Register(r)
 
 	return &Builtin{Registry: r, Sessions: sessions, Branches: branches, Skills: skills, Shots: shots, Ext: ext}
 }

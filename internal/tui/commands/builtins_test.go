@@ -114,6 +114,10 @@ func (h *stubHost) OpenCode(args []string) {
 	h.open("code", args)
 }
 
+func (h *stubHost) OpenAgents() {
+	h.open("agents", nil)
+}
+
 func (h *stubHost) open(kind string, args []string) {
 	h.route = append(h.route, kind)
 	h.opened = append(h.opened, args)
@@ -182,6 +186,10 @@ func TestNewBuiltinRegistry_RegistersDomains(t *testing.T) {
 	assert.True(t, b.Registry.DispatchSlash("/diff staged", ctx))
 	assert.Equal(t, []string{"diff"}, host.route)
 	assert.Equal(t, [][]string{{"staged"}}, host.opened)
+
+	assert.True(t, b.Registry.DispatchSlash("/agents", ctx))
+	assert.Equal(t, []string{"diff", "agents"}, host.route)
+	assert.Equal(t, "/agents", b.Registry.LookupInsert("agents"))
 
 	host.stream = true
 	b.Sessions.NewSession()

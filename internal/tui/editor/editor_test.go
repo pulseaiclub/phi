@@ -20,7 +20,9 @@ import (
 	"github.com/pulseaiclub/phi/internal/components"
 	"github.com/pulseaiclub/phi/internal/components/app"
 	"github.com/pulseaiclub/phi/internal/components/palette"
+	"github.com/pulseaiclub/phi/internal/components/pane"
 	"github.com/pulseaiclub/phi/internal/components/toast"
+	"github.com/pulseaiclub/phi/internal/job"
 	"github.com/pulseaiclub/phi/internal/tui/commands"
 	"github.com/pulseaiclub/phi/internal/tui/composer"
 	"github.com/pulseaiclub/phi/internal/tui/controller"
@@ -518,6 +520,48 @@ func TestOpeningCodeClosesDiff(t *testing.T) {
 	e.OpenCode([]string{"a.go"})
 	assert.False(t, e.diff.Active())
 	assert.True(t, e.code.Active())
+}
+
+// The /agents board joins the full-screen overlay family: opening it retires
+// the other viewers, and Esc hands focus back to the composer.
+func TestOpeningAgentsClosesOtherPanes(t *testing.T) {
+	e := newTestEditor(t)
+	e.diff.OpenText("", nil)
+	e.code.OpenAt("a.go", 0)
+	require.True(t, e.diff.Active())
+	require.True(t, e.code.Active())
+
+	e.OpenAgents()
+	assert.False(t, e.diff.Active())
+	assert.False(t, e.code.Active())
+	assert.True(t, e.agents.Active())
+
+	e.Handle(&components.EventContext{}, xui.KeyEvent{Press: true, Code: xui.KeyEscape})
+	assert.False(t, e.agents.Active(), "esc closes the board")
+}
+
+// The board projects the transcript's subagent views: role, live state, and
+// results reach the pane, and a terminal event flips the state.
+func TestAgentsBoardReflectsSubagentViews(t *testing.T) {
+	e := newTestEditor(t)
+	e.transcript.ApplyJobProgress(job.Progress{
+		JobID: "j1", Role: job.RoleWorker, Name: "read", Detail: "a.go",
+		Status: "in-progress", Time: time.Now(),
+	})
+
+	entries := e.boardEntries()
+	require.Len(t, entries, 1)
+	assert.Equal(t, "worker", entries[0].Role)
+	assert.Equal(t, pane.AgentRunning, entries[0].State)
+
+	require.True(t, e.transcript.ApplyJobProgress(job.Progress{
+		JobID: "j1", Role: job.RoleWorker, JobStatus: job.StatusFailed,
+		Error: "boom", Time: time.Now(),
+	}))
+	entries = e.boardEntries()
+	require.Len(t, entries, 1)
+	assert.Equal(t, pane.AgentFailed, entries[0].State)
+	assert.Equal(t, "boom", entries[0].Error)
 }
 
 // TestEditorAppliesBranchLabel removed: it constructed an Editor with a nil vx
