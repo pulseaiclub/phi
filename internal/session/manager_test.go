@@ -624,3 +624,25 @@ func TestManagerConcurrentAccess(t *testing.T) {
 
 	require.GreaterOrEqual(t, m.Len(), 8*50)
 }
+
+// An externally deleted session file must fail appends instead of silently
+// writing into the unlinked inode the cached handle still references.
+func TestAppendFailsAfterExternalDelete(t *testing.T) {
+	dir := t.TempDir()
+	m, err := NewSessionManager(dir, WithSessionDir(dir), WithShouldFlush(true))
+	require.NoError(t, err)
+	_, err = m.Append(core.Message{Role: core.RoleAssistant, Content: "flush me"})
+	require.NoError(t, err)
+	path := m.File()
+	require.FileExists(t, path)
+
+	require.NoError(t, os.Remove(path))
+	_, err = m.Append(core.Message{Role: core.RoleUser, Content: "after delete"})
+	require.ErrorContains(t, err, "was removed")
+
+	// Recreation heals persistence: the next append writes through a fresh
+	// handle instead of failing forever.
+	require.NoError(t, os.WriteFile(path, []byte(""), 0o600))
+	_, err = m.Append(core.Message{Role: core.RoleUser, Content: "recreated"})
+	require.NoError(t, err)
+}

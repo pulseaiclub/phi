@@ -366,7 +366,18 @@ func (engine *Engine) streamTurn(
 	for event, err := range engine.client.Stream(ctx, messages) {
 		if err != nil {
 			if thinking.Len() != 0 || text.Len() != 0 {
-				_ = yield(emitMessage(id, session.StateError, session.StopNone, thinking.String(), text.String(), nil, core.Usage{}), nil)
+				_ = yield(
+					emitMessage(
+						id,
+						session.StateError,
+						session.StopNone,
+						thinking.String(),
+						text.String(),
+						nil,
+						core.Usage{},
+					),
+					nil,
+				)
 			}
 			return core.Message{}, nil, err
 		}
@@ -390,7 +401,15 @@ func (engine *Engine) streamTurn(
 				continue
 			}
 			if !yield(
-				emitMessage(id, session.StateStreaming, session.StopNone, thinking.String(), text.String(), nil, core.Usage{}),
+				emitMessage(
+					id,
+					session.StateStreaming,
+					session.StopNone,
+					thinking.String(),
+					text.String(),
+					nil,
+					core.Usage{},
+				),
 				nil,
 			) {
 				return core.Message{}, nil, nil
@@ -417,7 +436,10 @@ func (engine *Engine) streamTurn(
 
 	if !gotDone {
 		if ctx.Err() != nil {
-			_ = yield(emitMessage(id, session.StateCancelled, session.StopNone, thinkingText, textText, nil, core.Usage{}), nil)
+			_ = yield(
+				emitMessage(id, session.StateCancelled, session.StopNone, thinkingText, textText, nil, core.Usage{}),
+				nil,
+			)
 			return core.Message{}, nil, nil
 		}
 		return core.Message{}, nil, errors.New("agent: stream closed without assistant output")

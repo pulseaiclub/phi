@@ -455,7 +455,10 @@ func stubErrorStream(err error) func(context.Context, []core.Message) iter.Seq2[
 }
 
 // stubDeltaTextStream streams n text deltas and finishes with a final message.
-func stubDeltaTextStream(n int, final core.Message) func(context.Context, []core.Message) iter.Seq2[core.StreamEvent, error] {
+func stubDeltaTextStream(
+	n int,
+	final core.Message,
+) func(context.Context, []core.Message) iter.Seq2[core.StreamEvent, error] {
 	return func(_ context.Context, _ []core.Message) iter.Seq2[core.StreamEvent, error] {
 		return func(yield func(core.StreamEvent, error) bool) {
 			for range n {
@@ -559,9 +562,11 @@ func TestLoopNoDeltaEventsSkipsStreamingUpdates(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			sess, err := NewSession(WithCwd(t.TempDir()))
 			require.NoError(t, err)
-			client := &stubChatClient{streams: []func(context.Context, []core.Message) iter.Seq2[core.StreamEvent, error]{
-				stubDeltaTextStream(3, core.Message{Role: core.RoleAssistant, Content: "chunkchunkchunk"}),
-			}}
+			client := &stubChatClient{
+				streams: []func(context.Context, []core.Message) iter.Seq2[core.StreamEvent, error]{
+					stubDeltaTextStream(3, core.Message{Role: core.RoleAssistant, Content: "chunkchunkchunk"}),
+				},
+			}
 			engine := newLoopEngine(t, core.ModelConfig{Name: "stub"}, sess, client)
 
 			streaming := 0

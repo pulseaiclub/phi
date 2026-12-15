@@ -26,6 +26,7 @@ type Manager struct {
 	entries         []MessageEntry // session header and session entries
 	byIDs           map[string]MessageEntry
 	sessionFile     string
+	outFile         *os.File // persistent append handle; opened lazily on first flush
 	leafID          *string
 	shouldFlush     bool
 	flushed         bool
@@ -389,22 +390,67 @@ func (sm *Manager) flush(entry MessageEntry) error {
 	return sm.appendFile(entry)
 }
 
+// flushAllEntries rewrites the whole file on the first flush and keeps the
+// handle for later appends. Every handle carries O_APPEND, so each write
+// repositions to the live end of file — a stale manager, or a resumed
+// reader-turned-writer, appends instead of overwriting whoever else wrote in
+// between. os.File's finalizer releases the fd when the manager becomes
+// unreachable.
 func (sm *Manager) flushAllEntries() error {
-	f, err := os.Create(sm.sessionFile)
+	f, err := os.OpenFile(sm.sessionFile, os.O_CREATE|os.O_WRONLY|os.O_APPEND|os.O_TRUNC, 0o644)
 	if err != nil {
 		return err
 	}
-	defer f.Close()
-	return sm.encodeEntries(f, sm.entries)
+	if err := sm.encodeEntries(f, sm.entries); err != nil {
+		_ = f.Close()
+		return err
+	}
+	if appendHandleKept() {
+		sm.outFile = f
+	} else {
+		_ = f.Close()
+	}
+	return nil
 }
 
+// appendFile writes one entry. On unix the handle is kept between appends so
+// the per-entry open/close syscall pair is paid once, guarded by a link-count
+// probe: an externally deleted file must surface as a failed append, exactly
+// like the historical per-append open did, instead of writing into a ghost
+// inode. Other platforms keep the historical open/write/close.
 func (sm *Manager) appendFile(entry MessageEntry) error {
-	f, err := os.OpenFile(sm.sessionFile, os.O_APPEND|os.O_WRONLY, 0o644)
-	if err != nil {
-		return err
+	if !appendHandleKept() {
+		f, err := os.OpenFile(sm.sessionFile, os.O_APPEND|os.O_WRONLY, 0o644)
+		if err != nil {
+			return err
+		}
+		defer f.Close()
+		return sm.encodeEntries(f, []MessageEntry{entry})
 	}
-	defer f.Close()
-	return sm.encodeEntries(f, []MessageEntry{entry})
+
+	// Resumed sessions come off disk with flushed already true and no handle,
+	// so the lazy open here is the normal path for them. Reopen when the path
+	// moved (tests point sessionFile at an unwritable path to prove a failed
+	// append stays retryable); the stale handle is dropped, never written to.
+	// No O_CREATE: a missing session file is an error, not a fresh one — the
+	// header and history must never be silently lost.
+	if sm.outFile == nil || sm.outFile.Name() != sm.sessionFile {
+		if sm.outFile != nil {
+			_ = sm.outFile.Close()
+			sm.outFile = nil
+		}
+		f, err := os.OpenFile(sm.sessionFile, os.O_APPEND|os.O_WRONLY, 0o644)
+		if err != nil {
+			return err
+		}
+		sm.outFile = f
+	}
+	if fileRemoved(sm.outFile) {
+		_ = sm.outFile.Close()
+		sm.outFile = nil
+		return fmt.Errorf("session: %s was removed, append aborted", sm.sessionFile)
+	}
+	return sm.encodeEntries(sm.outFile, []MessageEntry{entry})
 }
 
 func (*Manager) encodeEntries(f *os.File, entries []MessageEntry) error {
