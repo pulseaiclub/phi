@@ -10,6 +10,28 @@ This project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.htm
 
 ### Added
 
+### Removed
+
+### Changed
+
+- Dropped the feature strip under the README badges in all six languages. The
+  keywords were a keyword soup; the feature summary below the screenshots
+  already carries them.
+- Sub-agent prompts distinguish the delegated task from role instructions.
+  Parents are prompted to pass relevant context; children are directed to
+  search files with dedicated tools instead of shell commands.
+
+### Fixed
+
+### Security
+
+<!-- Released section -->
+<!-- Don't change this section unless doing release -->
+
+## [0.30.6] - 2026-12-15
+
+### Added
+
 - The `/code` viewer moves by Vim word: `w`/`W` forward and `b`/`B` back,
   punctuation runs are words of their own, empty lines stop the motion, and
   the uppercase forms treat every run of non-blank characters as one word.
@@ -35,9 +57,15 @@ This project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.htm
 
 ### Changed
 
-- Sub-agent prompts distinguish the delegated task from role instructions.
-  Parents are prompted to pass relevant context; children are directed to
-  search files with dedicated tools instead of shell commands.
+- The README is now a short front page — logo, badges, install, first run, a
+  feature summary, and a link to every docs page — instead of a second copy of
+  the manual. User-facing detail lives at
+  [usephiagent.com](https://usephiagent.com/docs/getting-started/). The docs
+  site gained a Tools page and the missing `/shot`, Mermaid, and search
+  documentation; the other language READMEs were rewritten to match.
+- Removed assets no tracked file referenced: the old `/diff` screenshot and
+  the orphaned sponsor art (`assets/infistar*.png`, `assets/sponsor/`). The
+  performance charts stay — the docs site now shows them.
 - `/diff` takes one unified grammar, `/diff [local|staged|last] [@path ...]`.
   `local` shows every uncommitted change (staged, unstaged, and untracked),
   `staged` the index, and `last` the most recent commit. Paths always use
@@ -53,9 +81,6 @@ This project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.htm
   on the `c`. The caret column now counts a tab as the cell it is painted in.
 
 ### Security
-
-<!-- Released section -->
-<!-- Don't change this section unless doing release -->
 
 ## [0.30.5] - 2026-12-10
 
@@ -1873,7 +1898,8 @@ Earlier releases are available from GitHub tags only.
 
 <!-- Released section ended -->
 
-[Unreleased]: https://github.com/pulseaiclub/phi/compare/v0.30.5...HEAD
+[Unreleased]: https://github.com/pulseaiclub/phi/compare/v0.30.6...HEAD
+[0.30.6]: https://github.com/pulseaiclub/phi/releases/tag/v0.30.6
 [0.30.5]: https://github.com/pulseaiclub/phi/releases/tag/v0.30.5
 [0.30.4]: https://github.com/pulseaiclub/phi/releases/tag/v0.30.4
 [0.30.3]: https://github.com/pulseaiclub/phi/releases/tag/v0.30.3

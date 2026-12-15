@@ -123,9 +123,9 @@ cp target/release/examples/hello phi.yaml ~/.phi/extensions/hello/
 
 Reload in the TUI: **Ctrl+K → extensions → reload**.
 
-PXB codec numbers (vs Go / JSON lines) live in the root
-[README](../../README.md#extensions). Re-run the probe with
-`cargo run --release --example bench`.
+PXB codec numbers (vs Go / JSON lines) live in the
+[extensions docs](https://usephiagent.com/docs/extensions/). Re-run the probe
+with `cargo run --release --example bench`.
 
 ## Development
 
