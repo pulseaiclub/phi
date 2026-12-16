@@ -14,6 +14,9 @@ This project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.htm
 
 ### Changed
 
+- Sub-agent roles now render as capitalized badges with a shaded green
+  background and a light-green foreground (≥4.5:1 contrast), so badge text
+  stays readable on light terminals; their task labels are unchanged.
 - Sub-agent progress fan-out is lock-free: `Manager.emitProgress` reads a
   copy-on-write subscriber snapshot with one atomic load, so four live jobs no
   longer serialize on the manager mutex (~40x aggregate emit throughput).
@@ -28,6 +31,8 @@ This project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.htm
 
 ### Fixed
 
+- The slash-command menu now spans the full terminal width, so its right border
+  aligns with the chat input instead of stopping two columns short.
 - Cancelling `agent_wait` now also requests cancellation of the corresponding
   sub-agent, while explicit wait timeouts still leave the sub-agent running.
 

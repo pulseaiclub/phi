@@ -230,8 +230,8 @@ func (p *Picker) Draw(ctx components.DrawContext) components.Surface {
 	if boxW <= 0 {
 		boxW = maxW * 3 / 4
 	}
-	if boxW > maxW-2 {
-		boxW = maxW - 2
+	if boxW > maxW {
+		boxW = maxW
 	}
 	if boxW < 24 {
 		boxW = maxW
