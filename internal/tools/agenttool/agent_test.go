@@ -6,6 +6,7 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"time"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -87,6 +88,118 @@ func TestAgentWaitTimeoutDoesNotCancelJob(t *testing.T) {
 	assert.False(t, got.Status.Terminal())
 
 	require.NoError(t, mgr.Cancel(t.Context(), spawned.JobID))
+}
+
+func TestAgentWaitCancellationCancelsJob(t *testing.T) {
+	tests := []struct {
+		name       string
+		timeoutSec int
+	}{
+		{name: "without wait timeout", timeoutSec: 0},
+		{name: "with wait timeout", timeoutSec: 10},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			started := make(chan struct{})
+			cancelled := make(chan struct{})
+			mgr, reg := newAgentTestRegistry(t, func(ctx context.Context, _ job.RunEnv) (string, error) {
+				close(started)
+				<-ctx.Done()
+				close(cancelled)
+				return "", ctx.Err()
+			})
+
+			spawnRes, err := reg["agent_spawn"].Run(t.Context(), json.RawMessage(`{"prompt":"slow"}`))
+			require.NoError(t, err)
+			var spawned struct {
+				JobID string `json:"job_id"`
+			}
+			require.NoError(t, json.Unmarshal([]byte(spawnRes.Content), &spawned))
+
+			waitCtx, cancel := context.WithCancel(t.Context())
+			defer cancel()
+			waitArgs, err := json.Marshal(map[string]any{
+				"job_id":      spawned.JobID,
+				"timeout_sec": tt.timeoutSec,
+			})
+			require.NoError(t, err)
+			waitDone := make(chan error, 1)
+			go func() {
+				_, waitErr := reg["agent_wait"].Run(waitCtx, waitArgs)
+				waitDone <- waitErr
+			}()
+
+			select {
+			case <-started:
+			case <-time.After(2 * time.Second):
+				require.FailNow(t, "agent runner did not start")
+			}
+			cancel()
+
+			select {
+			case waitErr := <-waitDone:
+				require.ErrorIs(t, waitErr, context.Canceled)
+			case <-time.After(2 * time.Second):
+				require.FailNow(t, "agent_wait did not return after cancellation")
+			}
+			select {
+			case <-cancelled:
+			case <-time.After(2 * time.Second):
+				require.FailNow(t, "agent runner was not cancelled")
+			}
+
+			result, err := mgr.Wait(t.Context(), spawned.JobID)
+			require.NoError(t, err)
+			assert.Equal(t, job.StatusCancelled, result.Info.Status)
+		})
+	}
+}
+
+func TestAgentWaitParentDeadlineCancelsJob(t *testing.T) {
+	started := make(chan struct{})
+	cancelled := make(chan struct{})
+	mgr, reg := newAgentTestRegistry(t, func(ctx context.Context, _ job.RunEnv) (string, error) {
+		close(started)
+		<-ctx.Done()
+		close(cancelled)
+		return "", ctx.Err()
+	})
+
+	spawnRes, err := reg["agent_spawn"].Run(t.Context(), json.RawMessage(`{"prompt":"slow"}`))
+	require.NoError(t, err)
+	var spawned struct {
+		JobID string `json:"job_id"`
+	}
+	require.NoError(t, json.Unmarshal([]byte(spawnRes.Content), &spawned))
+
+	waitCtx, cancel := context.WithTimeout(t.Context(), 50*time.Millisecond)
+	defer cancel()
+	waitDone := make(chan error, 1)
+	go func() {
+		_, waitErr := reg["agent_wait"].Run(waitCtx, json.RawMessage(`{"job_id":"`+spawned.JobID+`","timeout_sec":10}`))
+		waitDone <- waitErr
+	}()
+
+	select {
+	case <-started:
+	case <-time.After(2 * time.Second):
+		require.FailNow(t, "agent runner did not start")
+	}
+	select {
+	case waitErr := <-waitDone:
+		require.ErrorIs(t, waitErr, context.DeadlineExceeded)
+	case <-time.After(2 * time.Second):
+		require.FailNow(t, "agent_wait did not return after parent deadline")
+	}
+	select {
+	case <-cancelled:
+	case <-time.After(2 * time.Second):
+		require.FailNow(t, "agent runner was not cancelled after parent deadline")
+	}
+
+	result, err := mgr.Wait(t.Context(), spawned.JobID)
+	require.NoError(t, err)
+	assert.Equal(t, job.StatusCancelled, result.Info.Status)
 }
 
 func TestAgentWaitPreservesFullSummary(t *testing.T) {

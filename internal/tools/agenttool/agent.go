@@ -201,7 +201,9 @@ Normally call with only job_id: {"job_id":"..."}. With timeout_sec omitted or 0,
 
 Do independent work before waiting. For parallel jobs, spawn all first, then wait for each result you need.
 Set timeout_sec only when you need control back before completion. If it returns a non-terminal status, the job is still running; omit timeout_sec on the next wait to receive the result.
-A wait timeout or interrupted wait does NOT cancel the job; it keeps running until the session ends.`,
+An explicit wait timeout returns the current status and does NOT cancel the
+job. If the parent tool call is interrupted, the corresponding job is
+cancelled too.`,
 			Params: &core.FunctionParameters{
 				Type: "object",
 				Properties: core.Object{
@@ -257,6 +259,12 @@ func wait(ctx context.Context, manager *job.Manager, raw json.RawMessage) (job.W
 		defer cancel()
 	}
 	result, err := manager.Wait(waitCtx, args.JobID)
+	if ctx.Err() != nil {
+		// The parent tool call was interrupted, so stop the child without waiting
+		// on a slow runner. This also covers parent deadlines.
+		_ = manager.RequestCancel(context.Background(), args.JobID)
+		return result, err
+	}
 	if err != nil && args.TimeoutSec > 0 && errors.Is(err, job.ErrWaitTimeout) {
 		// An explicit polling timeout is a normal non-terminal result for tools.
 		info, getErr := manager.Get(ctx, args.JobID)
