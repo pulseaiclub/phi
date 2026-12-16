@@ -122,6 +122,24 @@ func TestPickerDrawOpen(t *testing.T) {
 		"panel should sit above anchor: oy=%d h=%d", child.Origin.Y, child.Surface.Size.Height)
 }
 
+func TestPickerDrawFullWidthAnchor(t *testing.T) {
+	p := &Picker{
+		Theme:         components.DefaultTheme(),
+		Items:         []Item{{Path: "new", Description: "Start a fresh empty session"}},
+		AnchorBottomY: 20,
+		AnchorWidth:   80,
+	}
+	p.Show()
+	surf := p.Draw(components.DrawContext{
+		Max:    components.Size{Width: 80, Height: 24},
+		Method: xui.WidthUnicode,
+	})
+	require.Len(t, surf.Children, 1)
+	child := surf.Children[0]
+	assert.Equal(t, 80, child.Surface.Size.Width, "panel should match the full-width chat input")
+	assert.Equal(t, 0, child.Origin.X, "both borders should align with the input")
+}
+
 func TestPickerAlignsDescriptions(t *testing.T) {
 	p := &Picker{
 		Theme: components.DefaultTheme(),

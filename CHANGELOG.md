@@ -28,6 +28,8 @@ This project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.htm
 
 ### Fixed
 
+- The slash-command menu now spans the full terminal width, so its right border
+  aligns with the chat input instead of stopping two columns short.
 - Cancelling `agent_wait` now also requests cancellation of the corresponding
   sub-agent, while explicit wait timeouts still leave the sub-agent running.
 
