@@ -135,11 +135,22 @@ func (a *AgentBlock) Draw(ctx components.DrawContext) components.Surface {
 		spans = append(spans, components.Span{Text: a.Name, Style: th.ToolName})
 	}
 	if a.Detail != "" {
-		text := a.Detail
-		if !a.HideName {
-			text = " " + text
+		labelStyle := th.IdentityOrSuccess()
+		if a.HideName {
+			if role, label, ok := strings.Cut(a.Detail, ": "); ok && role != "" {
+				badgeStyle := th.Success
+				badgeStyle.Fg = xui.DefaultColor()
+				badgeStyle.Bg = th.Success.Fg
+				spans = append(spans,
+					components.Span{Text: " " + strings.ToUpper(role[:1]) + role[1:] + " ", Style: badgeStyle},
+					components.Span{Text: " " + label, Style: labelStyle},
+				)
+			} else {
+				spans = append(spans, components.Span{Text: a.Detail, Style: labelStyle})
+			}
+		} else {
+			spans = append(spans, components.Span{Text: " " + a.Detail, Style: labelStyle})
 		}
-		spans = append(spans, components.Span{Text: text, Style: th.IdentityOrSuccess()})
 	}
 	if suf := chrome.StatusSuffix(a.Status); suf != "" {
 		spans = append(spans, components.Span{Text: suf, Style: th.Muted})

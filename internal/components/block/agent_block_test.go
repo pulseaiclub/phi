@@ -38,20 +38,32 @@ func TestAgentBlockRendersTreeAndMarkdown(t *testing.T) {
 	require.NotContains(t, txt, `"summary"`)
 }
 
-// With HideName the label stands alone: "explore: find auth", not
-// "agent_spawn explore: find auth".
+// With HideName the role is a green badge and the label keeps its own style.
 func TestAgentBlockHideName(t *testing.T) {
+	th := components.DefaultTheme()
 	a := &AgentBlock{
 		Name:     "agent_spawn",
 		Detail:   "explore: find auth",
 		HideName: true,
 		Status:   status.ToolDone,
-		Theme:    components.DefaultTheme(),
+		Theme:    th,
 	}
-	txt := components.SurfaceText(a.Draw(components.DrawContext{Max: components.Size{Width: 80, Height: 5}}))
-	require.Contains(t, txt, "explore: find auth")
+	s := a.Draw(components.DrawContext{Max: components.Size{Width: 80, Height: 5}})
+	txt := components.SurfaceText(s)
+	require.Contains(t, txt, " Explore  find auth")
+	require.NotContains(t, txt, "explore:")
 	require.NotContains(t, txt, "agent_spawn")
 	require.NotContains(t, a.CopyText(), "agent_spawn")
+	assert.Equal(t, "explore: find auth", a.CopyText())
+
+	badge := s.Buffer[2:11]
+	for i, cell := range badge {
+		assert.Equal(t, th.Success.Fg, cell.Style.Bg, "badge cell %d", i)
+		assert.Equal(t, xui.DefaultColor(), cell.Style.Fg, "badge cell %d", i)
+	}
+	label := s.Buffer[12]
+	assert.Equal(t, th.IdentityOrSuccess(), label.Style)
+	assert.Empty(t, label.Style.Bg.Kind)
 }
 
 func TestAgentBlockSummaryCacheTransitions(t *testing.T) {
