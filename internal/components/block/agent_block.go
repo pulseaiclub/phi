@@ -13,6 +13,19 @@ import (
 	"github.com/pulseaiclub/phi/internal/components/tree"
 )
 
+// shade scales each RGB channel of c by f (0–1), returning a darker color.
+// Non-RGB colors pass through unchanged.
+func shade(c xui.Color, f float64) xui.Color {
+	if c.Kind != xui.ColorRGB {
+		return c
+	}
+	return xui.RGBColor(
+		uint8(float64(c.R)*f), //nolint:gosec // G115: a scaled channel stays within 0..255
+		uint8(float64(c.G)*f), //nolint:gosec // G115
+		uint8(float64(c.B)*f), //nolint:gosec // G115
+	)
+}
+
 // ChildTool is one nested tool row under an AgentBlock (sub-agent tree).
 type ChildTool struct {
 	Name   string
@@ -140,7 +153,7 @@ func (a *AgentBlock) Draw(ctx components.DrawContext) components.Surface {
 			if role, label, ok := strings.Cut(a.Detail, ": "); ok && role != "" {
 				badgeStyle := th.Success
 				badgeStyle.Fg = xui.DefaultColor()
-				badgeStyle.Bg = th.Success.Fg
+				badgeStyle.Bg = shade(th.Success.Fg, 0.5)
 				spans = append(spans,
 					components.Span{Text: " " + strings.ToUpper(role[:1]) + role[1:] + " ", Style: badgeStyle},
 					components.Span{Text: " " + label, Style: labelStyle},

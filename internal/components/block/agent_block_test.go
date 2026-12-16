@@ -58,7 +58,7 @@ func TestAgentBlockHideName(t *testing.T) {
 
 	badge := s.Buffer[2:11]
 	for i, cell := range badge {
-		assert.Equal(t, th.Success.Fg, cell.Style.Bg, "badge cell %d", i)
+		assert.Equal(t, shade(th.Success.Fg, 0.5), cell.Style.Bg, "badge cell %d", i)
 		assert.Equal(t, xui.DefaultColor(), cell.Style.Fg, "badge cell %d", i)
 	}
 	label := s.Buffer[12]
