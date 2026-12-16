@@ -67,7 +67,7 @@ func NewTranscriptPane(theme components.Theme, spin *status.Spinner, brand strin
 			Selected: -1,
 		},
 		welcome: splash.Screen{
-			Sphere: &splash.Sphere{},
+			Sphere: &splash.Sphere{Fast: true},
 			Theme:  theme,
 			Brand:  brand,
 		},

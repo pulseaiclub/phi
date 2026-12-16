@@ -64,6 +64,8 @@ type Sphere struct {
 	Width  int // default 40
 	Height int // default 40
 	Time   float64
+	// Fast speeds noise scroll (1.8x when true, else 1x).
+	Fast bool
 	// Theme tints the gradient; the zero Theme and Dark keep the curated teal.
 	Theme components.Theme
 
@@ -123,9 +125,10 @@ func (o *Sphere) Draw(ctx components.DrawContext) components.Surface {
 	invR2 := 1 / r2
 	invKx := 1 / kx
 
-	const period = 12.0
-	sinTilt, cosTilt := math.Sincos(15 * math.Pi / 180)
-	sinSpin, cosSpin := math.Sincos(2 * math.Pi * math.Mod(o.Time, period) / period)
+	speed := 1.0
+	if o.Fast {
+		speed = 1.8
+	}
 	chars := []rune(sphereCharset)
 	nChars := len(chars)
 	nPal := len(o.colors)
@@ -146,13 +149,7 @@ func (o *Sphere) Draw(ctx components.DrawContext) components.Surface {
 				continue
 			}
 			falloff := 1 - d2*invR2
-			x, y, z := px/radius, py/radius, math.Sqrt(falloff)
-			// Undo the tilt and spin to sample the same texture as it turns past the viewer.
-			u, v := x*cosTilt+y*sinTilt, y*cosTilt-x*sinTilt
-			texture := o.noise.sample(u*cosSpin-z*sinSpin, v, u*sinSpin+z*cosSpin)
-			// Keep the upper-left light fixed in screen space.
-			light := 0.6 + 0.4*z - 0.2*(x+y)
-			g := texture * light * falloff
+			g := o.noise.sample(float64(col), float64(row), o.Time, speed) * falloff
 			if g <= 0 {
 				continue
 			}

@@ -1,7 +1,6 @@
 package splash
 
 import (
-	"slices"
 	"testing"
 
 	"github.com/stretchr/testify/require"
@@ -26,18 +25,6 @@ func TestSphereDrawFillsEllipse(t *testing.T) {
 		}
 	}
 	require.GreaterOrEqual(t, nonEmpty, 40, "expected sphere cells")
-}
-
-func TestSphereRotation(t *testing.T) {
-	frame := func(seconds float64) []xui.Cell {
-		sphere := Sphere{Time: seconds}
-		return sphere.Draw(components.DrawContext{}).Buffer
-	}
-	start := frame(0.5)
-	for _, seconds := range []float64{3.5, 6.5, 9.5} {
-		require.NotEqual(t, start, frame(seconds))
-	}
-	require.True(t, slices.Equal(start, frame(12.5)), "characters and colors must repeat after 12 seconds")
 }
 
 func TestGradient(t *testing.T) {
