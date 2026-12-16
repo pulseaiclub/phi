@@ -95,8 +95,8 @@ func TestManagerTerminalCallbackSurvivesFullBuffer(t *testing.T) {
 	}), t.TempDir(), job.WithSubscribeBufferSize(1), job.WithOnTerminal(func(p job.Progress) {
 		terminals <- p
 	}))
-	_, cancel := m.Subscribe()
-	defer cancel()
+	sub := m.Subscribe()
+	defer sub.Cancel()
 
 	info, err := m.Spawn(t.Context(), job.SpawnRequest{Prompt: "fail", ParentToolUseID: "call-1"})
 	require.NoError(t, err)
@@ -283,13 +283,13 @@ func TestSubscribeBufferSizeOption(t *testing.T) {
 				return "ok", nil
 			}), t.TempDir(), job.WithSubscribeBufferSize(tt.size))
 
-			ch, cancel := m.Subscribe()
-			defer cancel()
+			sub := m.Subscribe()
+			defer sub.Cancel()
 			want := tt.size
 			if want <= 0 {
 				want = 64
 			}
-			assert.Equal(t, want, cap(ch))
+			assert.Equal(t, want, cap(sub.Updates))
 		})
 	}
 }
@@ -440,8 +440,8 @@ func TestSubscribeProgress(t *testing.T) {
 		return "done", nil
 	}), t.TempDir())
 
-	ch, cancel := m.Subscribe()
-	defer cancel()
+	sub := m.Subscribe()
+	defer sub.Cancel()
 
 	info, err := m.Spawn(t.Context(), job.SpawnRequest{
 		Prompt:          "p",
@@ -453,9 +453,10 @@ func TestSubscribeProgress(t *testing.T) {
 	deadline := time.After(2 * time.Second)
 	for len(got) < 2 {
 		select {
-		case p, ok := <-ch:
-			require.True(t, ok)
+		case p := <-sub.Updates:
 			got = append(got, p)
+		case <-sub.Done:
+			require.FailNow(t, "subscription ended before events arrived")
 		case <-deadline:
 			require.Failf(t, "timeout", "got %d events", len(got))
 		}
@@ -475,10 +476,10 @@ func TestSubscribeCancelAfterClose(t *testing.T) {
 		return "ok", nil
 	}), t.TempDir())
 
-	_, cancel := m.Subscribe()
+	sub := m.Subscribe()
 	require.NoError(t, m.Close(t.Context()))
-	// Must be a no-op: Manager.Close already closed the subscriber channel.
-	cancel()
+	// Must be a no-op: Manager.Close already signaled Done.
+	sub.Cancel()
 }
 
 // TestEmitProgressCancelRace is a regression test for a send-on-closed-channel
@@ -495,16 +496,20 @@ func TestEmitProgressCancelRace(t *testing.T) {
 			return "", ctx.Err()
 		}), t.TempDir())
 
-		ch, cancel := m.Subscribe()
+		sub := m.Subscribe()
 		go func() {
-			for range ch {
-				_ = ch
+			for {
+				select {
+				case <-sub.Updates:
+				case <-sub.Done:
+					return
+				}
 			}
 		}()
 		_, err := m.Spawn(t.Context(), job.SpawnRequest{Prompt: "p"})
 		require.NoError(t, err)
 		time.Sleep(500 * time.Microsecond) // let the runner start emitting
-		cancel()                           // removes + closes the channel
+		sub.Cancel()                       // unsubscribes mid-emit; must never panic
 		require.NoError(t, m.Close(t.Context()))
 	}
 }
