@@ -216,7 +216,7 @@ func TestCancelStopsRunner(t *testing.T) {
 func TestRequestCancelDoesNotWaitForRunner(t *testing.T) {
 	started := make(chan struct{})
 	release := make(chan struct{})
-	m := newMgr(t, job.RunnerFunc(func(ctx context.Context, _ job.RunEnv) (string, error) {
+	m := newMgr(t, job.RunnerFunc(func(_ context.Context, _ job.RunEnv) (string, error) {
 		close(started)
 		<-release
 		return "done", nil
