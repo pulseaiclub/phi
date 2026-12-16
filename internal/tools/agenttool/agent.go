@@ -259,18 +259,19 @@ func wait(ctx context.Context, manager *job.Manager, raw json.RawMessage) (job.W
 		defer cancel()
 	}
 	result, err := manager.Wait(waitCtx, args.JobID)
-	if err != nil && args.TimeoutSec > 0 && errors.Is(err, job.ErrWaitTimeout) && !errors.Is(err, context.Canceled) {
+	if ctx.Err() != nil {
+		// The parent tool call was interrupted, so stop the child without waiting
+		// on a slow runner. This also covers parent deadlines.
+		_ = manager.RequestCancel(context.Background(), args.JobID)
+		return result, err
+	}
+	if err != nil && args.TimeoutSec > 0 && errors.Is(err, job.ErrWaitTimeout) {
 		// An explicit polling timeout is a normal non-terminal result for tools.
-		info, getErr := manager.Get(context.Background(), args.JobID)
+		info, getErr := manager.Get(ctx, args.JobID)
 		if getErr != nil {
 			return job.WaitResult{}, getErr
 		}
 		return job.WaitResult{Info: info}, nil
-	}
-	if errors.Is(err, context.Canceled) {
-		// The tool loop owns the wait context. If it is interrupted (for example
-		// by Esc), stop the child as well without waiting on a slow runner.
-		_ = manager.RequestCancel(context.Background(), args.JobID)
 	}
 	return result, err
 }

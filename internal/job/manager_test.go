@@ -213,6 +213,40 @@ func TestCancelStopsRunner(t *testing.T) {
 	assert.Equal(t, job.StatusCancelled, res.Info.Status)
 }
 
+func TestRequestCancelDoesNotWaitForRunner(t *testing.T) {
+	started := make(chan struct{})
+	release := make(chan struct{})
+	m := newMgr(t, job.RunnerFunc(func(ctx context.Context, _ job.RunEnv) (string, error) {
+		close(started)
+		<-release
+		return "done", nil
+	}), t.TempDir())
+
+	info, err := m.Spawn(t.Context(), job.SpawnRequest{Prompt: "slow cleanup"})
+	require.NoError(t, err)
+	select {
+	case <-started:
+	case <-time.After(2 * time.Second):
+		require.Fail(t, "runner did not start")
+	}
+
+	cancelDone := make(chan error, 1)
+	go func() {
+		cancelDone <- m.RequestCancel(t.Context(), info.ID)
+	}()
+	select {
+	case err := <-cancelDone:
+		require.NoError(t, err)
+	case <-time.After(2 * time.Second):
+		require.FailNow(t, "RequestCancel waited for runner to exit")
+	}
+
+	close(release)
+	res, err := m.Wait(t.Context(), info.ID)
+	require.NoError(t, err)
+	assert.Equal(t, job.StatusCancelled, res.Info.Status)
+}
+
 func TestSpawnTimeoutIsTimedOut(t *testing.T) {
 	m := newMgr(t, job.RunnerFunc(func(ctx context.Context, _ job.RunEnv) (string, error) {
 		<-ctx.Done()
