@@ -14,8 +14,9 @@ This project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.htm
 
 ### Changed
 
-- Sub-agent roles now render as capitalized badges with a muted green
-  background, with their task labels unchanged.
+- Sub-agent roles now render as capitalized badges with a shaded green
+  background and a light-green foreground (≥4.5:1 contrast), so badge text
+  stays readable on light terminals; their task labels are unchanged.
 - Sub-agent progress fan-out is lock-free: `Manager.emitProgress` reads a
   copy-on-write subscriber snapshot with one atomic load, so four live jobs no
   longer serialize on the manager mutex (~40x aggregate emit throughput).

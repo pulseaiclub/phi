@@ -26,6 +26,21 @@ func shade(c xui.Color, f float64) xui.Color {
 	)
 }
 
+// tint blends each RGB channel of c toward white by f (0–1), returning a
+// lighter color. Non-RGB colors fall back to the terminal default: a palette
+// foreground on its own shade()d background would share its channels and
+// render invisible.
+func tint(c xui.Color, f float64) xui.Color {
+	if c.Kind != xui.ColorRGB {
+		return xui.DefaultColor()
+	}
+	return xui.RGBColor(
+		uint8(float64(c.R)+(255-float64(c.R))*f), //nolint:gosec // G115: a blended channel stays within 0..255
+		uint8(float64(c.G)+(255-float64(c.G))*f), //nolint:gosec // G115
+		uint8(float64(c.B)+(255-float64(c.B))*f), //nolint:gosec // G115
+	)
+}
+
 // ChildTool is one nested tool row under an AgentBlock (sub-agent tree).
 type ChildTool struct {
 	Name   string
@@ -151,8 +166,11 @@ func (a *AgentBlock) Draw(ctx components.DrawContext) components.Surface {
 		labelStyle := th.IdentityOrSuccess()
 		if a.HideName {
 			if role, label, ok := strings.Cut(a.Detail, ": "); ok && role != "" {
+				// Both badge colors are derived from Success.Fg so the pairing
+				// is fixed RGB on RGB: default-color text on the shaded green
+				// is near-black-on-dark-green (~2:1) on light terminals.
 				badgeStyle := th.Success
-				badgeStyle.Fg = xui.DefaultColor()
+				badgeStyle.Fg = tint(th.Success.Fg, 0.4)
 				badgeStyle.Bg = shade(th.Success.Fg, 0.5)
 				spans = append(spans,
 					components.Span{Text: " " + strings.ToUpper(role[:1]) + role[1:] + " ", Style: badgeStyle},

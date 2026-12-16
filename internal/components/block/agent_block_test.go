@@ -57,9 +57,14 @@ func TestAgentBlockHideName(t *testing.T) {
 	assert.Equal(t, "explore: find auth", a.CopyText())
 
 	badge := s.Buffer[2:11]
+	// Literal values, not shade()/tint() calls: an expectation derived with
+	// the function under test still passes if the badge stops being shaded.
+	// DarkTheme success #7dc3a0, halved / tinted 0.4 toward white.
+	wantBg := xui.RGBColor(0x3e, 0x61, 0x50)
+	wantFg := xui.RGBColor(0xb1, 0xdb, 0xc6)
 	for i, cell := range badge {
-		assert.Equal(t, shade(th.Success.Fg, 0.5), cell.Style.Bg, "badge cell %d", i)
-		assert.Equal(t, xui.DefaultColor(), cell.Style.Fg, "badge cell %d", i)
+		assert.Equal(t, wantBg, cell.Style.Bg, "badge cell %d", i)
+		assert.Equal(t, wantFg, cell.Style.Fg, "badge cell %d", i)
 	}
 	label := s.Buffer[12]
 	assert.Equal(t, th.IdentityOrSuccess(), label.Style)
