@@ -14,6 +14,8 @@ This project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.htm
 
 ### Changed
 
+- The splash sphere now rotates from left to right on a tilted axis, completing
+  one turn every 12 seconds.
 - Sub-agent progress fan-out is lock-free: `Manager.emitProgress` reads a
   copy-on-write subscriber snapshot with one atomic load, so four live jobs no
   longer serialize on the manager mutex (~40x aggregate emit throughput).

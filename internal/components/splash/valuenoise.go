@@ -2,8 +2,7 @@ package splash
 
 import "math"
 
-// glowNoise is a compact value-noise sampler.
-// sample(x/20, y/20 + t*speed) mapped to [0,1].
+// glowNoise samples a fixed texture in sphere coordinates, without a longitude seam.
 type glowNoise struct {
 	seed int
 }
@@ -15,14 +14,19 @@ func newGlowNoise(seed int) glowNoise {
 	return glowNoise{seed: seed}
 }
 
-func (g glowNoise) sample(x, y, t, speed float64) float64 {
-	// noise2D(x/20, y/20 + t*speed) → [0,1],
-	// with a light second octave for smoother swirl.
-	const scale = 20.0
-	nx := x / scale
-	ny := y/scale + t*speed
-	n := valueNoise2D(nx, ny, g.seed)*0.7 + valueNoise2D(nx*2.1+3.1, ny*2.1, g.seed+17)*0.3
-	return (n + 1) * 0.5
+func (g glowNoise) sample(x, y, z float64) float64 {
+	broad := valueNoise3D(x*2, y*3, z*2, g.seed)
+	fine := valueNoise3D(x*4, y*6, z*4, g.seed+17)
+	return 0.55 + 0.3*broad + 0.15*fine
+}
+
+func valueNoise3D(x, y, z float64, seed int) float64 {
+	z0 := math.Floor(z)
+	fz := z - z0
+	uz := fz * fz * (3 - 2*fz)
+	front := valueNoise2D(x, y, seed+int(z0))
+	back := valueNoise2D(x, y, seed+int(z0)+1)
+	return front*(1-uz) + back*uz
 }
 
 func valueNoise2D(x, y float64, seed int) float64 {
