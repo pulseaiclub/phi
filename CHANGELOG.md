@@ -28,6 +28,9 @@ This project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.htm
 
 ### Fixed
 
+- Cancelling `agent_wait` now also requests cancellation of the corresponding
+  sub-agent, while explicit wait timeouts still leave the sub-agent running.
+
 ### Security
 
 <!-- Released section -->

@@ -472,8 +472,10 @@ func (m *Manager) Log(ctx context.Context, id string, limit int) ([]Event, error
 	return m.store.ReadEvents(info.ID, limit)
 }
 
-// Cancel requests cancellation of a running/starting job.
-func (m *Manager) Cancel(ctx context.Context, id string) error {
+// RequestCancel requests cancellation of a running/starting job without
+// waiting for the runner to return. Callers that need terminal metadata should
+// use [Manager.Cancel].
+func (m *Manager) RequestCancel(ctx context.Context, id string) error {
 	if err := ctx.Err(); err != nil {
 		return err
 	}
@@ -491,6 +493,20 @@ func (m *Manager) Cancel(ctx context.Context, id string) error {
 		return fmt.Errorf("%w: %s", ErrNotRunning, id)
 	}
 	lj.cancel()
+	return nil
+}
+
+// Cancel requests cancellation of a running/starting job.
+func (m *Manager) Cancel(ctx context.Context, id string) error {
+	if err := m.RequestCancel(ctx, id); err != nil {
+		return err
+	}
+	m.mu.Lock()
+	lj, ok := m.jobs[id]
+	m.mu.Unlock()
+	if !ok {
+		return nil
+	}
 	select {
 	case <-lj.done:
 		return nil
