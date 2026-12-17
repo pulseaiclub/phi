@@ -23,8 +23,9 @@ directly above the previous newest one:
 Leave `## [Unreleased]` in place with its headings emptied. In the footer, `[Unreleased]` now compares from
 `vX.Y.Z` to `HEAD`, and `[X.Y.Z]: …/releases/tag/vX.Y.Z` becomes the first version link.
 
-`internal/version/version.go` — `var Version = "vX.Y.Z"`. Root `go.mod`'s
-`require github.com/pulseaiclub/phi/ext/go` carries the same version.
+`internal/version/version.go` — `var Version = "vX.Y.Z"`. In the root `go.mod`, keep
+`require github.com/pulseaiclub/phi/ext/go` at its previous tagged version unless `ext/go` ships
+in step 3; only then move it to `vX.Y.Z`, matching the tag created there.
 
 Done when `scripts/changelog-extract.sh vX.Y.Z` prints the new section. Commit, then merge to `main` — the
 tag belongs on the merge commit, not on the release branch.
