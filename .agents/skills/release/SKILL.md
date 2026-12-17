@@ -23,9 +23,10 @@ directly above the previous newest one:
 Leave `## [Unreleased]` in place with its headings emptied. In the footer, `[Unreleased]` now compares from
 `vX.Y.Z` to `HEAD`, and `[X.Y.Z]: …/releases/tag/vX.Y.Z` becomes the first version link.
 
-`internal/version/version.go` — `var Version = "vX.Y.Z"`. In the root `go.mod`, keep
-`require github.com/pulseaiclub/phi/ext/go` at its previous tagged version unless `ext/go` ships
-in step 3; only then move it to `vX.Y.Z`, matching the tag created there.
+`internal/version/version.go` — `var Version = "vX.Y.Z"`. In step 1, decide whether `ext/go` ships
+using step 3's functional-change test. If it ships, update the root `go.mod` requirement for
+`github.com/pulseaiclub/phi/ext/go` to `vX.Y.Z` in this release commit, before step 2 creates the root
+tag. If it does not ship, keep the previous tagged requirement.
 
 Done when `scripts/changelog-extract.sh vX.Y.Z` prints the new section. Commit, then merge to `main` — the
 tag belongs on the merge commit, not on the release branch.
@@ -57,7 +58,8 @@ behavior, API, or the wire/ABI contract differs for consumers. Non-functional ch
 internal refactors, doc-only edits, test-only edits) ships nothing: it stays unreleased and gets no tag. When
 unsure whether a commit changes behavior, read the diff before deciding.
 
-For a module that does ship, bump the manifest, commit, then tag and push that module's tag alone:
+For a module that does ship, bump its manifest when applicable, commit, then tag and push that module's tag
+alone. The `ext/go` requirement is handled in the step 1 release commit; `ext/go` has no manifest to bump:
 
 | Module | Manifest version | Tag |
 | --- | --- | --- |
