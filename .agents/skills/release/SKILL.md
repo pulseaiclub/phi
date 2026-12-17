@@ -23,8 +23,10 @@ directly above the previous newest one:
 Leave `## [Unreleased]` in place with its headings emptied. In the footer, `[Unreleased]` now compares from
 `vX.Y.Z` to `HEAD`, and `[X.Y.Z]: …/releases/tag/vX.Y.Z` becomes the first version link.
 
-`internal/version/version.go` — `var Version = "vX.Y.Z"`. Root `go.mod`'s
-`require github.com/pulseaiclub/phi/ext/go` carries the same version.
+`internal/version/version.go` — `var Version = "vX.Y.Z"`. In step 1, decide whether `ext/go` ships
+using step 3's functional-change test. If it ships, update the root `go.mod` requirement for
+`github.com/pulseaiclub/phi/ext/go` to `vX.Y.Z` in this release commit, before step 2 creates the root
+tag. If it does not ship, keep the previous tagged requirement.
 
 Done when `scripts/changelog-extract.sh vX.Y.Z` prints the new section. Commit, then merge to `main` — the
 tag belongs on the merge commit, not on the release branch.
@@ -51,8 +53,13 @@ for m in ext/go ext/rust ext/ts; do
 done
 ```
 
-A module with nothing behind its last tag gets no tag. For the rest, bump the manifest, commit, then tag and
-push that module's tag alone:
+Then read those commits, don't just count them. A module ships only when the change is functional — its
+behavior, API, or the wire/ABI contract differs for consumers. Non-functional churn (comments, formatting,
+internal refactors, doc-only edits, test-only edits) ships nothing: it stays unreleased and gets no tag. When
+unsure whether a commit changes behavior, read the diff before deciding.
+
+For a module that does ship, bump its manifest when applicable, commit, then tag and push that module's tag
+alone. The `ext/go` requirement is handled in the step 1 release commit; `ext/go` has no manifest to bump:
 
 | Module | Manifest version | Tag |
 | --- | --- | --- |
@@ -65,6 +72,7 @@ git tag -a ext/rust/vX.Y.Z -m "Release ext/rust/vX.Y.Z"
 git push origin ext/rust/vX.Y.Z
 ```
 
-Done when every module with commits behind its last tag has a new tag equal to its manifest version. That
-equality is load-bearing: the publish jobs fail on a mismatch, and a version a registry has already accepted
-is burned, so the fix is a new version rather than a retagged one.
+Done when every module with a functional change behind its last tag has a new tag equal to its manifest
+version, and every module with non-functional changes only is left untagged. That equality is load-bearing:
+the publish jobs fail on a mismatch, and a version a registry has already accepted is burned, so the fix is a
+new version rather than a retagged one.
