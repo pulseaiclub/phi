@@ -3,7 +3,6 @@ package bashtool
 import (
 	"context"
 	"errors"
-	"os/exec"
 	"strings"
 )
 
@@ -27,6 +26,16 @@ type ShellExecOptions struct {
 type shellOutputWriter struct {
 	cb      *cappedBuffer
 	onChunk func(chunk string)
+}
+
+func (w *shellOutputWriter) WriteString(s string) {
+	if s == "" {
+		return
+	}
+	_, _ = w.cb.WriteString(s)
+	if w.onChunk != nil {
+		w.onChunk(s)
+	}
 }
 
 func (w *shellOutputWriter) Write(p []byte) (int, error) {
@@ -54,28 +63,20 @@ func ExecShell(ctx context.Context, command string, opts ShellExecOptions) (Shel
 		return ShellExecResult{}, errors.New("empty command")
 	}
 
-	cmd, err := buildShellCommand(ctx, command)
-	if err != nil {
-		return ShellExecResult{}, err
-	}
 	output := &shellOutputWriter{cb: newCappedBuffer(BashMaxCollectBytes), onChunk: opts.OnChunk}
-	cmd.Stdout = output
-	cmd.Stderr = output
-	waitErr := cmd.Run()
+	result, waitErr := runNativeShell(ctx, command, output.WriteString)
 
 	out := formatBashOutput(output.Collected(), output.cb.Truncated())
-
 	res := ShellExecResult{Output: out}
-	if errors.Is(ctx.Err(), context.Canceled) {
+	if errors.Is(ctx.Err(), context.Canceled) || result.Cancelled || result.TimedOut {
 		res.Canceled = true
 		return res, nil
 	}
 	if waitErr != nil {
-		if exitErr, ok := errors.AsType[*exec.ExitError](waitErr); ok {
-			res.ExitCode = exitErr.ExitCode()
-			return res, nil
-		}
 		return res, waitErr
+	}
+	if result.ExitCode != nil {
+		res.ExitCode = *result.ExitCode
 	}
 	return res, nil
 }

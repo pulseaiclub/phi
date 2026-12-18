@@ -72,16 +72,19 @@ func runBash(ctx context.Context, in bashInput) (tooldef.Result, error) {
 	ctx, cancel := context.WithTimeout(ctx, time.Duration(timeout)*time.Second)
 	defer cancel()
 
-	c, err := buildShellCommand(ctx, cmd)
-	if err != nil {
-		return tooldef.Result{}, err
-	}
-	// Bound the shared stdout/stderr collector so runaway output cannot be
-	// buffered unboundedly.
 	cb := newCappedBuffer(BashMaxCollectBytes)
-	c.Stdout = cb
-	c.Stderr = cb
-	err = c.Run()
+	result, err := runNativeShell(ctx, cmd, nil)
+	_, _ = cb.WriteString(result.Output)
+	if result.Cancelled || result.TimedOut {
+		out := "(no output)"
+		if ctx.Err() != nil {
+			return tooldef.Result{
+				Content: out + "\n(command canceled or timed out)",
+				Detail:  cmd,
+				Output:  out + "\n(command canceled or timed out)",
+			}, nil
+		}
+	}
 
 	out := formatBashOutput(cb.String(), cb.Truncated())
 	if strings.TrimSpace(out) == "" {
@@ -95,6 +98,8 @@ func runBash(ctx context.Context, in bashInput) (tooldef.Result, error) {
 		} else {
 			content = fmt.Sprintf("%s\n(exit error: %v)", out, err)
 		}
+	} else if result.ExitCode != nil && *result.ExitCode != 0 {
+		content = fmt.Sprintf("%s\n(exit error: exit status %d)", out, *result.ExitCode)
 	}
 	return tooldef.Result{Content: content, Detail: cmd, Output: content}, nil
 }

@@ -100,6 +100,18 @@ func newCappedBuffer(limit int) *cappedBuffer {
 
 // Write implements io.Writer. It never reports a short write even when bytes
 // are dropped, so os/exec's copy machinery treats it as a plain sink.
+func (c *cappedBuffer) WriteString(s string) (int, error) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	c.buf.WriteString(s)
+	if c.buf.Len() > c.limit {
+		// Drop the oldest bytes to keep a bounded rolling tail.
+		c.buf.Next(c.buf.Len() - c.limit)
+		c.truncated = true
+	}
+	return len(s), nil
+}
+
 func (c *cappedBuffer) Write(p []byte) (int, error) {
 	c.mu.Lock()
 	defer c.mu.Unlock()

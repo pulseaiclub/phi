@@ -14,6 +14,9 @@ This project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.htm
 
 ### Changed
 
+- Bash commands now run through the embedded Rust native shell on macOS/Linux,
+  retaining streaming output, cancellation, cwd, and process-tree cleanup;
+  unsupported platforms keep the existing system-shell fallback.
 - Sub-agent roles now render as capitalized badges with a shaded green
   background and a light-green foreground (≥4.5:1 contrast), so badge text
   stays readable on light terminals; their task labels are unchanged.

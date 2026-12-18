@@ -13,7 +13,7 @@ func TestCappedBufferKeepsNewestTail(t *testing.T) {
 	cb := newCappedBuffer(32)
 	full := strings.Repeat("0123456789", 100)
 	for range 100 {
-		_, err := cb.Write([]byte("0123456789"))
+		_, err := cb.WriteString("0123456789")
 		require.NoError(t, err)
 	}
 	require.Equal(t, full[len(full)-32:], cb.String(), "want the newest 32 bytes")
@@ -39,7 +39,7 @@ func TestBashOutputTailKeepsNewestLinesAndBytes(t *testing.T) {
 func TestCappedBufferNoTruncationUnderLimit(t *testing.T) {
 	cb := newCappedBuffer(64)
 	data := "hello world"
-	_, err := cb.Write([]byte(data))
+	_, err := cb.WriteString(data)
 	require.NoError(t, err)
 	require.Equal(t, data, cb.String())
 	require.False(t, cb.Truncated())
@@ -48,7 +48,7 @@ func TestCappedBufferNoTruncationUnderLimit(t *testing.T) {
 func TestCappedBufferExactLimit(t *testing.T) {
 	cb := newCappedBuffer(10)
 	data := "0123456789"
-	_, err := cb.Write([]byte(data))
+	_, err := cb.WriteString(data)
 	require.NoError(t, err)
 	require.Equal(t, data, cb.String())
 	require.False(t, cb.Truncated())
@@ -64,7 +64,7 @@ func TestCappedBufferConcurrentWrites(t *testing.T) {
 		go func(g string) {
 			defer wg.Done()
 			for range 5000 {
-				_, _ = cb.Write([]byte(g))
+				_, _ = cb.WriteString(g)
 			}
 		}(g)
 	}
