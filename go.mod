@@ -15,11 +15,17 @@ require (
 )
 
 require (
+	github.com/itchyny/gojq v0.12.21 // indirect
+	github.com/itchyny/timefmt-go v0.1.9 // indirect
+	golang.org/x/sys v0.50.0 // indirect
+	golang.org/x/term v0.48.0 // indirect
+	mvdan.cc/sh/v3 v3.15.0 // indirect
+)
+
+require (
 	github.com/dlclark/regexp2/v2 v2.2.1 // indirect
-	github.com/pulseaiclub/gr v0.2.0
+	github.com/pulseaiclub/gr v0.3.0
 	go.yaml.in/yaml/v3 v3.0.5 // indirect
 )
 
 replace github.com/pulseaiclub/phi/ext/go => ./ext/go
-
-replace github.com/pulseaiclub/gr => ../gr
