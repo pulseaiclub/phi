@@ -9,7 +9,7 @@ endif
 
 GO       ?= go
 GOFLAGS  ?= -ldflags="-s -w"
-CGO      ?= 1
+CGO      ?= 0
 
 # Pin digest so CI / local make use the same markdownlint image.
 MARKDOWN_LINT_IMAGE ?= avtodev/markdown-lint:v1@sha256:6aeedc2f49138ce7a1cd0adffc1b1c0321b841dc2102408967d9301c031949ee
