@@ -14,9 +14,9 @@ This project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.htm
 
 ### Changed
 
-- Bash commands now use the embedded Go shell provided by `gr` on macOS and
-  Linux (amd64/arm64), retaining streaming output, cancellation, working
-  directory, and environment handling; other platforms use the system shell.
+- Bash commands now use the embedded Go shell provided by `gr` on all supported
+  platforms, retaining streaming output, cancellation, working directory, and
+  environment handling.
 - Sub-agent roles now render as capitalized badges with a shaded green
   background and a light-green foreground (≥4.5:1 contrast), so badge text
   stays readable on light terminals; their task labels are unchanged.
