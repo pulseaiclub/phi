@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"slices"
 	"strings"
 	"time"
 
@@ -14,11 +15,15 @@ import (
 	"github.com/pulseaiclub/phi/internal/util"
 )
 
+// builtinRoleGuidance covers the compiled-in roles when no catalog is
+// supplied (bare managers in tests).
+const builtinRoleGuidance = `- explore (default): no write/edit; full bash except hard denies. Multi-hop recon / unknown location — keep tool noise out of this context.
+- review: same tools as explore; diffs, checks, quality/security report — do not edit.
+- worker: read/write/edit + bash; implement a scoped, self-contained change and verify. Not for open-ended exploration.`
+
 const agentLaunchGuidance = `Launch a specialized sub-agent. Pick a role:
 
-- explore (default): no write/edit; full bash except hard denies. Multi-hop recon / unknown location — keep tool noise out of this context.
-- review: same tools as explore; diffs, checks, quality/security report — do not edit.
-- worker: read/write/edit + bash; implement a scoped, self-contained change and verify. Not for open-ended exploration.
+%s
 
 When NOT to use any sub-agent:
 - Exact file path already known — use read yourself
@@ -30,12 +35,25 @@ How to use:
 2. Stateless: put a highly detailed, self-contained prompt and say what the final summary must include.
 3. You only receive the final summary. Summarize for the user if needed.
 4. Sub-agents cannot spawn further agents. Do not put secrets in the prompt.
-5. Verify before relying on a worker's edits in follow-up work.`
+5. Verify before relying on a worker's edits in follow-up work.
+
+Starts asynchronously and returns job_id immediately. Use agent_wait with only job_id for the summary. Best for parallel jobs.
+
+Concurrency cap: at most %d sub-agents run concurrently; spawning more fails (jobs are not queued).`
+
+// RoleInfo advertises one sub-agent role in the spawn tool docs and the
+// role enum. It is plain data so callers that own the spec files (the agent
+// package) can pass it in without an import cycle.
+type RoleInfo struct {
+	Name        string
+	Description string
+}
 
 // ParentID stays a callback because the session can change under us (/resume).
 type agentConfig struct {
 	manager  *job.Manager
 	parentID func() string
+	catalog  []RoleInfo
 }
 
 // AgentOption configures [AgentTools].
@@ -50,6 +68,58 @@ func WithManager(manager *job.Manager) AgentOption {
 // WithParentID sets the parent session attributed to spawned jobs.
 func WithParentID(parentID func() string) AgentOption {
 	return func(cfg *agentConfig) { cfg.parentID = parentID }
+}
+
+// WithCatalog sets the sub-agent roles the spawn tool advertises (built-ins
+// plus custom specs). Without it, only the built-in roles are listed.
+func WithCatalog(catalog []RoleInfo) AgentOption {
+	return func(cfg *agentConfig) { cfg.catalog = catalog }
+}
+
+// roleGuidance renders the "Pick a role" block: every catalog role, the first
+// one marked as the default.
+func roleGuidance(catalog []RoleInfo) string {
+	if len(catalog) == 0 {
+		return builtinRoleGuidance
+	}
+	lines := make([]string, 0, len(catalog))
+	for i, r := range catalog {
+		line := "- " + r.Name
+		if i == 0 {
+			line += " (default)"
+		}
+		if r.Description != "" {
+			line += ": " + r.Description
+		}
+		lines = append(lines, line)
+	}
+	return strings.Join(lines, "\n")
+}
+
+// roleNames lists the catalog roles for the enum and error hints.
+func roleNames(catalog []RoleInfo) []string {
+	names := make([]string, 0, len(catalog))
+	for _, r := range catalog {
+		names = append(names, r.Name)
+	}
+	return names
+}
+
+// checkCatalog rejects roles the catalog does not define, so a typo fails at
+// spawn with the available roles instead of silently running as explore.
+func checkCatalog(catalog []RoleInfo, role job.Role) error {
+	if len(catalog) == 0 {
+		return nil
+	}
+	if slices.Contains(roleNames(catalog), string(role)) {
+		return nil
+	}
+	return fmt.Errorf(
+		"%w: unknown role %q (available: %s)",
+		job.ErrInvalid,
+		string(role),
+		strings.Join(roleNames(catalog), ", "),
+	)
 }
 
 // AgentTools returns agent_spawn and agent_wait.
@@ -73,14 +143,14 @@ func AgentTools(opts ...AgentOption) []tooldef.Tool {
 }
 
 func agentSpawnTool(cfg agentConfig) tooldef.Tool {
+	enum := roleNames(cfg.catalog)
+	if len(enum) == 0 {
+		enum = []string{string(job.RoleExplore), string(job.RoleReview), string(job.RoleWorker)}
+	}
 	return tooldef.NewTool(
 		tooldef.WithDefinition(core.ToolDefinition{
-			Name: "agent_spawn",
-			Description: fmt.Sprintf(agentLaunchGuidance+`
-
-Starts asynchronously and returns job_id immediately. Use agent_wait with only job_id for the summary. Best for parallel jobs.
-
-Concurrency cap: at most %d sub-agents run concurrently; spawning more fails (jobs are not queued).`, cfg.manager.MaxConcurrent()),
+			Name:        "agent_spawn",
+			Description: fmt.Sprintf(agentLaunchGuidance, roleGuidance(cfg.catalog), cfg.manager.MaxConcurrent()),
 			Params: &core.FunctionParameters{
 				Type: "object",
 				Properties: core.Object{
@@ -94,8 +164,8 @@ Concurrency cap: at most %d sub-agents run concurrently; spawning more fails (jo
 					},
 					"role": core.Object{
 						"type":        "string",
-						"description": "explore (default) | review | worker. See tool description for when to pick each.",
-						"enum":        []string{"explore", "review", "worker"},
+						"description": "Role name from the list in the tool description. Omit for the default (explore).",
+						"enum":        enum,
 					},
 					"timeout_sec": core.Object{
 						"type":        "integer",
@@ -109,6 +179,9 @@ Concurrency cap: at most %d sub-agents run concurrently; spawning more fails (jo
 		tooldef.WithHandler(func(ctx context.Context, in spawnInput) (tooldef.Result, error) {
 			role, err := job.ParseRole(in.Role)
 			if err != nil {
+				return tooldef.Result{}, err
+			}
+			if err := checkCatalog(cfg.catalog, role); err != nil {
 				return tooldef.Result{}, err
 			}
 			cwd, err := tooldef.Cwd(ctx)

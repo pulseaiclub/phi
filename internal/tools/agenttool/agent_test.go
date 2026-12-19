@@ -26,6 +26,12 @@ func newAgentTestRegistry(t *testing.T, runner job.RunnerFunc) (*job.Manager, to
 	reg := tooldef.NewRegistry(agenttool.AgentTools(
 		agenttool.WithManager(mgr),
 		agenttool.WithParentID(func() string { return "parent-1" }),
+		agenttool.WithCatalog([]agenttool.RoleInfo{
+			{Name: "explore", Description: "recon"},
+			{Name: "review", Description: "checks"},
+			{Name: "worker", Description: "implements"},
+			{Name: "planner", Description: "plans"},
+		}),
 	))
 	return mgr, reg
 }
@@ -284,7 +290,26 @@ func TestAgentToolsSpawnBadRole(t *testing.T) {
 	})
 	raw, _ := json.Marshal(map[string]any{"prompt": "x", "role": "nope"})
 	_, err := reg["agent_spawn"].Run(t.Context(), raw)
-	require.Error(t, err)
+	require.ErrorContains(t, err, "available: explore, review, worker, planner")
+}
+
+func TestAgentToolsSpawnCustomRole(t *testing.T) {
+	_, reg := newAgentTestRegistry(t, func(_ context.Context, env job.RunEnv) (string, error) {
+		assert.Equal(t, job.Role("planner"), env.Job.Role)
+		return "planned", nil
+	})
+	raw, _ := json.Marshal(map[string]any{"prompt": "x", "role": "planner"})
+	res, err := reg["agent_spawn"].Run(t.Context(), raw)
+	require.NoError(t, err)
+	assert.Contains(t, res.Content, `"role": "planner"`)
+
+	var spawned struct {
+		JobID string `json:"job_id"`
+	}
+	require.NoError(t, json.Unmarshal([]byte(res.Content), &spawned))
+	waitArgs, _ := json.Marshal(map[string]any{"job_id": spawned.JobID})
+	_, err = reg["agent_wait"].Run(t.Context(), waitArgs)
+	require.NoError(t, err)
 }
 
 func TestDefaultToolsExcludeAgent(t *testing.T) {
