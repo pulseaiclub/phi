@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"path"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -183,10 +184,13 @@ func mustBuiltinSpecs() []*Spec {
 	}
 	specs := make([]*Spec, 0, len(entries))
 	for _, entry := range entries {
-		if entry.IsDir() || filepath.Ext(entry.Name()) != ".md" {
+		// embed.FS names are always slash-separated regardless of host OS, so
+		// this uses the path package; filepath would produce "agents\explore.md"
+		// on Windows and fail the lookup at init.
+		if entry.IsDir() || path.Ext(entry.Name()) != ".md" {
 			continue
 		}
-		content, err := builtinSpecFS.ReadFile(filepath.Join(builtinSpecDir, entry.Name()))
+		content, err := builtinSpecFS.ReadFile(path.Join(builtinSpecDir, entry.Name()))
 		if err != nil {
 			panic("agent: builtin spec " + entry.Name() + ": " + err.Error())
 		}
