@@ -21,7 +21,6 @@ type managerConfig struct {
 	progressBufferSize int
 	roleModels         map[Role]core.ModelConfig
 	recovery           RecoveryMode
-	onStoreError       func(op, jobID string, err error)
 	onTerminal         func(Progress)
 	store              Store
 }
@@ -46,11 +45,6 @@ func WithRecovery(mode RecoveryMode) Option {
 	return func(c *managerConfig) { c.recovery = mode }
 }
 
-// WithOnStoreError reports store errors that cannot be returned to the caller.
-func WithOnStoreError(fn func(op, jobID string, err error)) Option {
-	return func(c *managerConfig) { c.onStoreError = fn }
-}
-
 // WithOnTerminal registers a reliable terminal-state callback. It runs after
 // the job metadata is terminal and the live job has been removed.
 func WithOnTerminal(fn func(Progress)) Option {
@@ -68,7 +62,6 @@ type Manager struct {
 	runner             Runner
 	maxConcurrent      int
 	progressBufferSize int
-	onStoreError       func(op, jobID string, err error)
 	onTerminal         func(Progress)
 
 	mu         sync.Mutex
@@ -150,7 +143,6 @@ func New(root string, runner Runner, opts ...Option) (*Manager, error) {
 		runner:             runner,
 		maxConcurrent:      cfg.maxConcurrent,
 		progressBufferSize: cfg.progressBufferSize,
-		onStoreError:       cfg.onStoreError,
 		onTerminal:         cfg.onTerminal,
 		roleModels:         maps.Clone(cfg.roleModels),
 		slots:              make(chan struct{}, cfg.maxConcurrent),
@@ -173,7 +165,8 @@ func (m *Manager) recoverStale() error {
 	for _, id := range ids {
 		meta, err := m.store.Load(id)
 		if err != nil {
-			m.reportStore("readMeta", id, err)
+			// Unreadable job dir: skip it; recovery must not fail startup
+			// over one corrupt job.
 			continue
 		}
 		if meta.Status.Terminal() {
@@ -185,30 +178,21 @@ func (m *Manager) recoverStale() error {
 		if err := m.store.Save(meta); err != nil {
 			return fmt.Errorf("job: recover %s: %w", id, err)
 		}
-		if err := m.store.AppendEvent(id, "recovered: marked failed after restart"); err != nil {
-			m.reportStore("appendEvent", id, err)
-		}
+		// Best-effort: the status fix above is already persisted.
+		_ = m.store.AppendEvent(id, "recovered: marked failed after restart")
 	}
 	return nil
 }
 
-func (m *Manager) reportStore(op, jobID string, err error) {
-	if err == nil || m.onStoreError == nil {
-		return
-	}
-	m.onStoreError(op, jobID, err)
-}
-
+// persistMeta is best-effort: live queries read m.jobs first, so a failed
+// save only stales the on-disk audit copy, never the in-process view.
 func (m *Manager) persistMeta(meta Meta) {
-	if err := m.store.Save(meta); err != nil {
-		m.reportStore("writeMeta", meta.ID, err)
-	}
+	_ = m.store.Save(meta)
 }
 
+// persistEvent is best-effort: events.jsonl is a debug audit log.
 func (m *Manager) persistEvent(meta Meta, msg string) {
-	if err := m.store.AppendEvent(meta.ID, msg); err != nil {
-		m.reportStore("appendEvent", meta.ID, err)
-	}
+	_ = m.store.AppendEvent(meta.ID, msg)
 }
 
 // SetRoleModels replaces the models used by future jobs.
@@ -380,7 +364,6 @@ func (m *Manager) run(ctx context.Context, lj *liveJob) {
 
 	if summary != "" {
 		if werr := m.store.WriteResult(meta.ID, summary); werr != nil {
-			m.reportStore("writeResult", meta.ID, werr)
 			// A completed job without a readable result.md is failed; for
 			// already-failed runs the original error matters more.
 			if meta.Status == StatusCompleted {

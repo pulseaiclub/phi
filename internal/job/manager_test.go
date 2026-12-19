@@ -428,33 +428,6 @@ func TestRecoverIgnoreLeavesStale(t *testing.T) {
 	assert.Equal(t, job.StatusRunning, info.Status)
 }
 
-func TestOnStoreErrorCallback(t *testing.T) {
-	var (
-		mu  sync.Mutex
-		ops []string
-	)
-	// Use a root that becomes unusable for append by pointing EventsPath wrong
-	// is hard; instead verify callback wiring via a runner that WriteResult
-	// fails when we force a bad path — simpler: mark zombie recover with bad dir.
-	// Direct unit: call Persist through a completed job with OnStoreError set,
-	// then chmod meta dir read-only after start... platform dependent.
-	//
-	// Smoke: ensure option is accepted and normal path never fires.
-	m := newMgr(t, jobtest.Completed("ok", nil), t.TempDir(), job.WithOnStoreError(func(op, _ string, _ error) {
-		mu.Lock()
-		ops = append(ops, op)
-		mu.Unlock()
-	}))
-
-	info, err := m.Spawn(t.Context(), job.SpawnRequest{Prompt: "x"})
-	require.NoError(t, err)
-	_, err = m.Wait(t.Context(), info.ID)
-	require.NoError(t, err)
-	mu.Lock()
-	defer mu.Unlock()
-	assert.Empty(t, ops)
-}
-
 func TestSubscribeProgress(t *testing.T) {
 	m := newMgr(t, jobtest.Func(func(_ context.Context, _ job.RunEnv) iter.Seq2[job.Event, error] {
 		return func(yield func(job.Event, error) bool) {
