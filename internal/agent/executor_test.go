@@ -322,7 +322,7 @@ func main() {
 		domain.ModelConfig{Name: "test"},
 		childSession,
 		r,
-		SpecForRole(job.RoleExplore).Tools,
+		SpecForRole(job.RoleExplore, nil, nil).Tools,
 	)
 	require.NoError(t, err)
 	assert.Equal(t, parentTools, api.GetAllTools())

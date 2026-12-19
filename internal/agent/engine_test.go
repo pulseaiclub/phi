@@ -1182,7 +1182,7 @@ func main() {
 	assert.Contains(t, eng.executor.registry, "greet")
 
 	// A child runs the role list verbatim: no extension tools, no agent_*.
-	child, err := (Runtime{}).NewEngineWithTools(testModel, sess, r, SpecForRole(job.RoleExplore).Tools)
+	child, err := (Runtime{}).NewEngineWithTools(testModel, sess, r, SpecForRole(job.RoleExplore, nil, nil).Tools)
 	require.NoError(t, err)
 	assert.NotContains(t, child.executor.registry, "greet")
 }
@@ -1196,22 +1196,22 @@ func TestCoreToolsDoesNotMutateBuiltins(t *testing.T) {
 
 	sess, err := NewSession(WithCwd(t.TempDir()))
 	require.NoError(t, err)
-	builtin := SpecForRole(job.RoleExplore).Tools
+	builtin := SpecForRole(job.RoleExplore, nil, nil).Tools
 	rt := Runtime{Jobs: mgr}
 	got := rt.CoreTools(sess, builtin)
-	assert.Len(t, builtin, len(SpecForRole(job.RoleExplore).Tools))
+	assert.Len(t, builtin, len(SpecForRole(job.RoleExplore, nil, nil).Tools))
 	assert.Greater(t, len(got), len(builtin))
 }
 
 func TestChildToolsHaveNoAgent(t *testing.T) {
-	for _, tool := range SpecForRole(job.RoleExplore).Tools {
+	for _, tool := range SpecForRole(job.RoleExplore, nil, nil).Tools {
 		assert.NotContains(t, tool.Definition.Name, "agent_")
 	}
 }
 
 func TestChildToolsAreReadonly(t *testing.T) {
 	names := map[string]bool{}
-	for _, tool := range SpecForRole(job.RoleExplore).Tools {
+	for _, tool := range SpecForRole(job.RoleExplore, nil, nil).Tools {
 		names[tool.Definition.Name] = true
 	}
 	assert.True(t, names["read"])
@@ -1243,7 +1243,7 @@ func TestEngineMCPAddsNoTools(t *testing.T) {
 
 	sess2, err := NewSession(WithCwd(t.TempDir()))
 	require.NoError(t, err)
-	eng2, err := (Runtime{}).NewEngineWithTools(testModel, sess2, nil, SpecForRole(job.RoleExplore).Tools)
+	eng2, err := (Runtime{}).NewEngineWithTools(testModel, sess2, nil, SpecForRole(job.RoleExplore, nil, nil).Tools)
 	require.NoError(t, err)
 	assert.NotContains(t, eng2.executor.registry, "mcp_list")
 }

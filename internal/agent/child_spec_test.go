@@ -15,7 +15,7 @@ import (
 )
 
 func TestSpecForRoleExplore(t *testing.T) {
-	spec := agent.SpecForRole(job.RoleExplore)
+	spec := agent.SpecForRole(job.RoleExplore, nil, nil)
 	assert.Equal(t, job.RoleExplore, spec.Role)
 	assert.Contains(t, spec.Hint, "explore sub-agent")
 	assert.Contains(t, spec.Hint, "cannot modify files")
@@ -28,7 +28,7 @@ func TestSpecForRoleExplore(t *testing.T) {
 }
 
 func TestSpecForRoleWorker(t *testing.T) {
-	spec := agent.SpecForRole(job.RoleWorker)
+	spec := agent.SpecForRole(job.RoleWorker, nil, nil)
 	assert.Equal(t, job.RoleWorker, spec.Role)
 	assert.Contains(t, spec.Hint, "worker sub-agent")
 	assert.Contains(t, spec.Hint, "cannot spawn further agents")
@@ -40,7 +40,7 @@ func TestSpecForRoleWorker(t *testing.T) {
 }
 
 func TestSpecForRoleReview(t *testing.T) {
-	spec := agent.SpecForRole(job.RoleReview)
+	spec := agent.SpecForRole(job.RoleReview, nil, nil)
 	assert.Equal(t, job.RoleReview, spec.Role)
 	assert.Contains(t, spec.Hint, "review sub-agent")
 	assert.NotContains(t, spec.Hint, "allowlisted")
@@ -58,7 +58,7 @@ func TestSpecForRoleReadUsesSessionSkillPaths(t *testing.T) {
 	)
 	for _, role := range []job.Role{job.RoleExplore, job.RoleReview, job.RoleWorker} {
 		t.Run(string(role), func(t *testing.T) {
-			tools := tooldef.NewRegistry(agent.SpecForRole(role, root).Tools)
+			tools := tooldef.NewRegistry(agent.SpecForRole(role, nil, []string{root}).Tools)
 			res, err := tools["read"].Run(t.Context(), json.RawMessage(`{"path":"skills://demo"}`))
 			require.NoError(t, err)
 			assert.Contains(t, res.Content, "child skill")
@@ -67,7 +67,7 @@ func TestSpecForRoleReadUsesSessionSkillPaths(t *testing.T) {
 }
 
 func TestSpecForRoleEmptyDefaultsExplore(t *testing.T) {
-	spec := agent.SpecForRole("")
+	spec := agent.SpecForRole("", nil, nil)
 	assert.Equal(t, job.RoleExplore, spec.Role)
 }
 

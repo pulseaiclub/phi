@@ -1,6 +1,7 @@
 package agent
 
 import (
+	"github.com/pulseaiclub/phi/internal/debuglog"
 	"github.com/pulseaiclub/phi/internal/job"
 	"github.com/pulseaiclub/phi/internal/tools"
 	"github.com/pulseaiclub/phi/internal/tools/tooldef"
@@ -13,51 +14,62 @@ type ChildSpec struct {
 	Hint  string // appended to the child prompt
 }
 
-// SpecForRole returns tools and a closing hint for a role.
-func SpecForRole(role job.Role, skillPaths ...string) ChildSpec {
-	role = job.NormalizeRole(string(role))
-	switch role {
-	case job.RoleWorker:
-		return ChildSpec{
-			Role:  job.RoleWorker,
-			Tools: tools.DefaultTools(nil, skillPaths...), // no agent_*; writable
-			Hint:  workerSummaryHint,
-		}
-	case job.RoleReview:
-		return ChildSpec{
-			Role:  job.RoleReview,
-			Tools: tools.ReadonlyTools(nil, skillPaths...),
-			Hint:  reviewSummaryHint,
-		}
-	default:
-		return ChildSpec{
-			Role:  job.RoleExplore,
-			Tools: tools.ReadonlyTools(nil, skillPaths...),
-			Hint:  exploreSummaryHint,
-		}
+// SpecForRole returns tools and a closing hint for a role, resolved against
+// the built-in specs plus any custom specs in agentDirs.
+func SpecForRole(role job.Role, agentDirs, skillPaths []string) ChildSpec {
+	spec := ResolveSpec(string(role), agentDirs)
+	return ChildSpec{
+		Role:  job.Role(spec.Name),
+		Tools: specTools(spec, skillPaths),
+		Hint:  spec.Body,
 	}
 }
 
-const exploreSummaryHint = `You are an explore sub-agent (no file edits). Recon the codebase and return dense findings the parent can act on without re-reading everything.
+// specTools maps a spec's tool selection tokens onto concrete tools. Tokens
+// are applied in order: "read-only" and "default" select a base set, a tool
+// name adds one tool to it. An unknown token is logged and ignored; with no
+// usable selection the role falls back to the read-only set, so a typo in a
+// custom spec degrades to no write access instead of too much.
+func specTools(spec *Spec, skillPaths []string) []tooldef.Tool {
+	readonly := tools.ReadonlyTools(nil, skillPaths...)
+	full := tools.DefaultTools(nil, skillPaths...)
 
-Notes:
-1. Be direct. Prefer cwd-relative paths. Use bash freely for inspection (git, builds, tests, pipelines) — hard-denied destructive commands still fail.
-2. Structure the final reply roughly as: Files (paths + why), Key findings (types/APIs/snippets only when useful), Start here (what the parent should do next).
-3. The parent sees only this final reply — not your tool transcript.
-4. You cannot modify files; if edits are needed, say what should change and where.`
+	var out []tooldef.Tool
+	for _, tok := range spec.Tools {
+		switch tok {
+		case "read-only":
+			out = mergeTools(out, readonly)
+		case "default":
+			out = mergeTools(out, full)
+		default:
+			if t, ok := findTool(tok, full); ok {
+				out = mergeTools(out, []tooldef.Tool{t})
+			} else {
+				debuglog.Logf("agents: spec %q: unknown tool %q ignored", spec.Name, tok)
+			}
+		}
+	}
+	if out == nil {
+		return readonly
+	}
+	return out
+}
 
-const reviewSummaryHint = `You are a review sub-agent (no file edits). Inspect diffs, run checks, and report findings — do not implement fixes.
+func findTool(name string, list []tooldef.Tool) (tooldef.Tool, bool) {
+	for _, t := range list {
+		if t.Definition.Name == name {
+			return t, true
+		}
+	}
+	return tooldef.Tool{}, false
+}
 
-Notes:
-1. Prefer cwd-relative paths. Cite evidence (commands, failing tests, hunks). Prefer git diff/log/show and targeted tests, but bash is available beyond that.
-2. Separate must-fix issues from nits. Do not edit files; recommend concrete changes for the parent.
-3. Structure roughly as: Files reviewed, Critical, Warnings, Suggestions, Summary.
-4. The parent sees only this final reply — not your tool transcript.`
-
-const workerSummaryHint = `You are a worker sub-agent. Implement the assigned scoped task, verify with bash/tests when useful, then finish with one concise final reply.
-
-Notes:
-1. Stay within the assigned scope; do not expand into unrelated refactors.
-2. Prefer cwd-relative paths. Summarize what you changed and how you verified (Completed / Files changed / Verification).
-3. The parent sees only this final reply — not your tool transcript.
-4. You cannot spawn further agents.`
+// mergeTools appends add that are not already in out, keeping order.
+func mergeTools(out, add []tooldef.Tool) []tooldef.Tool {
+	for _, t := range add {
+		if _, dup := findTool(t.Definition.Name, out); !dup {
+			out = append(out, t)
+		}
+	}
+	return out
+}
