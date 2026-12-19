@@ -161,7 +161,7 @@ func runHeadless(opts runOptions) error {
 		return exitCode(ExitUsage)
 	}
 
-	rt := agent.Runtime{MCP: mcpPool, Jobs: jobs}
+	rt := agent.Runtime{MCP: mcpPool, Jobs: jobs, AgentPaths: primary.AgentPaths}
 	extRunner = loadRunExtensions(ctx, bs, core.HostConfig{
 		Host: ext.HostOpts{
 			Cwd: sess.Cwd(), SessionID: sess.ID(),

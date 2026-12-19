@@ -6,6 +6,7 @@
 | `ext/`                   | Public extension API, PXB protocol (`ext/go/pxb`), and author SDKs (`ext/go`, `ext/rust`, `ext/ts`) — nested Go module `github.com/pulseaiclub/phi/ext/go` |
 | `internal/util/update/`  | Self-update check + GitHub Releases install    |
 | `internal/agent/`        | Agent engine and executor                      |
+| `internal/job/agents/` | Built-in sub-agent role specs (markdown)       |
 | `internal/agent/prompt/` | System prompt templates + Skills/MCP catalogs  |
 | `internal/components/`   | TUI widgets (chat, input, palette, mention, diffview, codeview, …) |
 | `internal/components/app/` | vxfw-style TUI application runtime |

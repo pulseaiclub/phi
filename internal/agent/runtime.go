@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"iter"
+	"strings"
 
 	"github.com/pulseaiclub/phi/ext/go/pxb"
 	"github.com/pulseaiclub/phi/internal/agent/prompt"
@@ -32,6 +33,9 @@ import (
 type Runtime struct {
 	MCP  *mcp.Pool
 	Jobs *job.Manager
+	// AgentPaths are the roots for sub-agent role specs (built-ins plus custom
+	// *.md roles); they feed the agent_spawn catalog and the system prompt.
+	AgentPaths []string
 }
 
 // extOrDisabled returns a non-nil runner. Concrete runners are nil-safe, so
@@ -46,6 +50,7 @@ func extOrDisabled(ext extension.Extensions) extension.Extensions {
 // CoreTools returns the session's base tool list: the default built-in set (or
 // builtin when non-nil, as narrowed by `phi run --tools`) plus agent_* tools
 // when Jobs is set. Extension tools are not part of it; see engineTools.
+// AgentPaths feeds the agent_spawn role catalog.
 //
 // The extension host receives this list as BaseTools, so it must match what the
 // engine starts from — otherwise extensions would see their own tools as base.
@@ -60,10 +65,39 @@ func (rt Runtime) CoreTools(sess *Session, builtin []tooldef.Tool, skillPaths ..
 	agentTools := agenttool.AgentTools(
 		agenttool.WithManager(rt.Jobs),
 		agenttool.WithParentID(sess.ID),
+		agenttool.WithCatalog(roleCatalog(rt.AgentPaths)),
 	)
 	out := make([]tooldef.Tool, 0, len(base)+len(agentTools))
 	out = append(out, base...)
 	return append(out, agentTools...)
+}
+
+// roleCatalog maps the loaded role specs onto what the spawn tool advertises.
+func roleCatalog(paths []string) []agenttool.RoleInfo {
+	specs := job.LoadSpecs(paths)
+	out := make([]agenttool.RoleInfo, 0, len(specs))
+	for _, s := range specs {
+		out = append(out, agenttool.RoleInfo{Name: s.Name, Description: s.Description})
+	}
+	return out
+}
+
+// agentsCatalogLine renders the role specs as the system prompt's one-line
+// catalog: "`explore` (default) — desc, `review` — desc, …".
+func agentsCatalogLine(paths []string) string {
+	specs := job.LoadSpecs(paths)
+	parts := make([]string, 0, len(specs))
+	for i, s := range specs {
+		part := "`" + s.Name + "`"
+		if i == 0 {
+			part += " (default)"
+		}
+		if s.Description != "" {
+			part += " — " + s.Description
+		}
+		parts = append(parts, part)
+	}
+	return strings.Join(parts, ", ")
 }
 
 // engineTools is CoreTools plus the tools extensions registered with
@@ -126,7 +160,11 @@ func (rt Runtime) assemble(
 	if rt.Jobs != nil {
 		maxConcurrent = rt.Jobs.MaxConcurrent()
 	}
-	system := prompt.Build(sess.Cwd(), model.SkillPaths, rt.Jobs != nil, maxConcurrent, mcpServers)
+	agents := ""
+	if rt.Jobs != nil {
+		agents = agentsCatalogLine(rt.AgentPaths)
+	}
+	system := prompt.Build(sess.Cwd(), model.SkillPaths, rt.Jobs != nil, agents, maxConcurrent, mcpServers)
 	defs := tooldef.Definitions(list)
 
 	var client llm.ChatClient

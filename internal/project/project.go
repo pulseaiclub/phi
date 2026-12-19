@@ -48,6 +48,10 @@ func binCandidates(path string) []string {
 // SkillsDir returns the directory for SKILL.md files.
 func (g GlobalLayout) SkillsDir() string { return filepath.Join(g.root, "skills") }
 
+// AgentsDir is the user-level directory holding sub-agent role specs that
+// apply to every project; project roots (.phi/agents) override it.
+func (g GlobalLayout) AgentsDir() string { return filepath.Join(g.root, agentSpecDirName) }
+
 // ShotsFile returns the path to the user's saved prompts.
 func (g GlobalLayout) ShotsFile() string { return filepath.Join(g.root, "shots.md") }
 

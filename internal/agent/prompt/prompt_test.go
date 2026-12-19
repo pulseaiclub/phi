@@ -9,19 +9,27 @@ import (
 )
 
 func TestBuildAgentsEnabledToggle(t *testing.T) {
-	with := Build("", nil, true, 4, nil)
-	without := Build("", nil, false, 0, nil)
+	with := Build("", nil, true, "`explore` (default) — recon", 4, nil)
+	without := Build("", nil, false, "", 0, nil)
 
 	require.Contains(t, with, "agent_spawn")
-	require.Contains(t, with, "Sub-agents:")
+	require.Contains(t, with, "Sub-agents: `explore` (default) — recon.")
 	require.Contains(t, with, "At most 4 sub-agents run concurrently")
+	require.NotContains(t, with, "Sub-agents: .", "an empty catalog must hide the role list, not render a blank")
 	require.NotContains(t, without, "agent_spawn")
 	require.NotContains(t, without, "sub-agents run concurrently")
 	require.Contains(t, without, "`find` / `grep` / `ls` yourself")
 }
 
+func TestBuildAgentsCatalog(t *testing.T) {
+	got := Build("", nil, true, "`explore` (default) — recon, `planner` — plans changes", 4, nil)
+	require.Contains(t, got, "Sub-agents: `explore` (default) — recon, `planner` — plans changes.")
+	require.NotContains(t, got, "may edit a scoped, self-contained task and verify",
+		"the builtin role blurbs are gone; the catalog is data")
+}
+
 func TestBuildEditHashCopyIsUnambiguous(t *testing.T) {
-	got := Build("", nil, false, 0, nil)
+	got := Build("", nil, false, "", 0, nil)
 	require.Contains(t, got, "*** SM:EDIT path")
 	require.Contains(t, got, "*** SM:FIND")
 	require.NotContains(t, got, "Known path or exact symbol")
@@ -32,7 +40,7 @@ func TestBuildEditHashCopyIsUnambiguous(t *testing.T) {
 }
 
 func TestBuildDeclaresInstructionPriority(t *testing.T) {
-	got := Build("", nil, false, 0, nil)
+	got := Build("", nil, false, "", 0, nil)
 
 	require.Contains(t, got, "Instructions can conflict. Priority, highest first:")
 	require.Contains(t, got, "safety constraints (never overridable)")
@@ -41,10 +49,10 @@ func TestBuildDeclaresInstructionPriority(t *testing.T) {
 }
 
 func TestBuildMCPCatalog(t *testing.T) {
-	none := Build("", nil, false, 0, nil)
+	none := Build("", nil, false, "", 0, nil)
 	require.NotContains(t, none, "# MCP")
 	require.NotContains(t, none, "External docs/URLs")
-	got := Build("", nil, false, 0, []string{"browsermcp", "github"})
+	got := Build("", nil, false, "", 0, []string{"browsermcp", "github"})
 	require.Contains(t, got, "# MCP")
 	require.Contains(t, got, "- browsermcp")
 	require.Contains(t, got, "- github")
@@ -65,7 +73,7 @@ func TestBuildUsesGivenCwd(t *testing.T) {
 	nested := filepath.Join(root, "pkg", "deep")
 	mustMkdir(t, nested)
 
-	got := Build(nested, nil, false, 0, nil)
+	got := Build(nested, nil, false, "", 0, nil)
 	require.Contains(t, got, "- Current directory: "+nested)
 	require.Contains(t, got, "- Workspace: "+root)
 	require.Contains(t, got, "workspace-local rule")
@@ -75,7 +83,7 @@ func TestBuildIgnoresProcessCwdWhenGivenACwd(t *testing.T) {
 	processCwd, err := os.Getwd()
 	require.NoError(t, err)
 
-	got := Build(t.TempDir(), nil, false, 0, nil)
+	got := Build(t.TempDir(), nil, false, "", 0, nil)
 	require.NotContains(t, got, "- Current directory: "+processCwd)
 	require.NotContains(t, got, "- Workspace: "+processCwd)
 }
@@ -84,7 +92,7 @@ func TestBuildEmptyCwdFallsBackToProcessCwd(t *testing.T) {
 	processCwd, err := os.Getwd()
 	require.NoError(t, err)
 
-	got := Build("", nil, false, 0, nil)
+	got := Build("", nil, false, "", 0, nil)
 	require.Contains(t, got, "- Current directory: "+processCwd)
 }
 
@@ -109,7 +117,7 @@ func TestBuildSkillCatalogMergesRoots(t *testing.T) {
 	writeSkill(t, second, "alpha", "shadowed by the first root")
 	writeSkill(t, second, "beta", "from the second root")
 
-	got := Build("", []string{first, second}, false, 0, nil)
+	got := Build("", []string{first, second}, false, "", 0, nil)
 
 	require.Contains(t, got, "from the first root")
 	require.Contains(t, got, "from the second root")
@@ -129,7 +137,7 @@ func TestBuildSkillCatalogSkipsDisabledSkills(t *testing.T) {
 		"---\nname: manual-only\ndescription: user-initiated only\ndisable-model-invocation: true\n---\nbody\n",
 	)
 
-	got := Build("", []string{root}, false, 0, nil)
+	got := Build("", []string{root}, false, "", 0, nil)
 	require.Contains(t, got, "always in the catalog")
 	require.NotContains(t, got, "user-initiated only")
 }
@@ -145,7 +153,7 @@ func TestBuildSkillCatalogDropsSectionWhenAllDisabled(t *testing.T) {
 		"---\nname: manual-only\ndescription: user-initiated only\ndisable-model-invocation: true\n---\nbody\n",
 	)
 
-	got := Build("", []string{root}, false, 0, nil)
+	got := Build("", []string{root}, false, "", 0, nil)
 	require.NotContains(t, got, "# Skills")
 }
 
@@ -161,7 +169,7 @@ func TestBuildSkillCatalogHonorsDisabledSkillsUnderAgentsRoot(t *testing.T) {
 		"---\nname: manual-only\ndescription: user-initiated only\ndisable-model-invocation: true\n---\nbody\n",
 	)
 
-	got := Build(cwd, []string{agentsRoot}, false, 0, nil)
+	got := Build(cwd, []string{agentsRoot}, false, "", 0, nil)
 	require.NotContains(t, got, "user-initiated only")
 }
 

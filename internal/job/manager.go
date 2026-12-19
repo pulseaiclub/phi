@@ -239,7 +239,13 @@ func (m *Manager) Spawn(ctx context.Context, req SpawnRequest) (Info, error) {
 		m.mu.Unlock()
 		return Info{}, ErrBusy
 	}
-	model := m.roleModels[NormalizeRole(string(req.Role))]
+	role := NormalizeRole(string(req.Role))
+	model, ok := m.roleModels[role]
+	if !ok {
+		// Custom roles have no configured entry; they run on the explore
+		// slot's model (the parent model unless that role was overridden).
+		model = m.roleModels[RoleExplore]
+	}
 	m.mu.Unlock()
 
 	id, err := newJobID()

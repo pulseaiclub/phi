@@ -21,7 +21,7 @@ func resolveSkillPaths(configured string, global GlobalLayout, cwd string) []str
 	// home is the parent of ~/.phi; a literal ~ never reaches this point.
 	userAgents := filepath.Join(filepath.Dir(global.Root()), agentsDirName, "skills")
 
-	for _, dir := range append([]string{configured, userAgents}, ancestorAgentsSkillDirs(cwd)...) {
+	for _, dir := range append([]string{configured, userAgents}, ancestorRelDirs(cwd, filepath.Join(agentsDirName, "skills"))...) {
 		dir = strings.TrimSpace(dir)
 		if dir == "" {
 			continue
@@ -34,19 +34,19 @@ func resolveSkillPaths(configured string, global GlobalLayout, cwd string) []str
 	return roots
 }
 
-// ancestorAgentsSkillDirs collects <dir>/.agents/skills from cwd upward,
-// stopping at the directory that holds .git so a repository can ship project
-// skills without also inheriting an unrelated ancestor's. Outside a repository
-// the walk ends at the filesystem root; the extra roots are harmless, since a
-// directory that does not exist simply has no skills.
-func ancestorAgentsSkillDirs(cwd string) []string {
+// ancestorRelDirs collects <dir>/<rel> from cwd upward, stopping at the
+// directory that holds .git so a repository ships its own config without also
+// inheriting an unrelated ancestor's. Outside a repository the walk ends at
+// the filesystem root; the extra roots are harmless, since a directory that
+// does not exist simply has no config of this kind.
+func ancestorRelDirs(cwd, rel string) []string {
 	if strings.TrimSpace(cwd) == "" {
 		return nil
 	}
 	dirs := []string{}
 	dir := filepath.Clean(cwd)
 	for {
-		dirs = append(dirs, filepath.Join(dir, agentsDirName, "skills"))
+		dirs = append(dirs, filepath.Join(dir, rel))
 		if isGitRoot(dir) {
 			return dirs
 		}

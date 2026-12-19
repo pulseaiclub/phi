@@ -36,6 +36,7 @@ func extensionModelConfig(route extensioncore.ModelRoute, cfg *project.Config) (
 		return core.ModelConfig{}, err
 	}
 	m.SkillPaths = cfg.SkillPaths
+	m.AgentPaths = cfg.AgentPaths
 	return m, nil
 }
 

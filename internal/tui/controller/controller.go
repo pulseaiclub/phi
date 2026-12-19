@@ -236,7 +236,7 @@ func (c *EngineController) shouldPublishJobProgress(p job.Progress) bool {
 
 func (c *EngineController) SetAgentsEnabled(v bool) error {
 	sess, modelCfg, r := c.sess, c.modelSnapshot(), c.Extensions()
-	rt := agent.Runtime{MCP: c.mcpPool, Jobs: agentsJobs(c.jobs, v)}
+	rt := agent.Runtime{MCP: c.mcpPool, Jobs: agentsJobs(c.jobs, v), AgentPaths: modelCfg.AgentPaths}
 	eng, err := rt.NewEngine(modelCfg, sess, r, nil)
 	if err != nil {
 		return err
@@ -421,7 +421,7 @@ func loadStartupExtensions(
 	bus *Bus,
 	askTimeoutSec int,
 ) *core.Runner {
-	rt := agent.Runtime{MCP: mcpPool, Jobs: agentsJobs(jobs, agentsEnabled)}
+	rt := agent.Runtime{MCP: mcpPool, Jobs: agentsJobs(jobs, agentsEnabled), AgentPaths: proj.Config().AgentPaths}
 	host := ext.HostOpts{
 		UI: ui.Funcs{
 			NotifyFn: func(message, kind string) { publishExtNotify(bus, message, kind) },
@@ -471,7 +471,7 @@ func buildEngine(
 	agentsEnabled bool,
 	mcpPool *mcp.Pool,
 ) (*agent.Engine, error) {
-	rt := agent.Runtime{MCP: mcpPool, Jobs: agentsJobs(jobs, agentsEnabled)}
+	rt := agent.Runtime{MCP: mcpPool, Jobs: agentsJobs(jobs, agentsEnabled), AgentPaths: cfg.AgentPaths}
 	return rt.NewEngine(cfg, sess, extRunner, nil)
 }
 
@@ -978,7 +978,7 @@ func (c *EngineController) newEngine(
 // runtime is the capability set every session of this controller shares: its
 // MCP pool and, while sub-agents are on, the job manager.
 func (c *EngineController) runtime() agent.Runtime {
-	return agent.Runtime{MCP: c.mcpPool, Jobs: c.engineJobs()}
+	return agent.Runtime{MCP: c.mcpPool, Jobs: c.engineJobs(), AgentPaths: c.proj.Config().AgentPaths}
 }
 
 // coreTools is the base tool list for sess. Extensions receive it as BaseTools;

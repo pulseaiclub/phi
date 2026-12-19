@@ -1,6 +1,7 @@
 package agent
 
 import (
+	"github.com/pulseaiclub/phi/internal/debuglog"
 	"github.com/pulseaiclub/phi/internal/job"
 	"github.com/pulseaiclub/phi/internal/tools"
 	"github.com/pulseaiclub/phi/internal/tools/tooldef"
@@ -13,51 +14,65 @@ type ChildSpec struct {
 	Hint  string // appended to the child prompt
 }
 
-// SpecForRole returns tools and a closing hint for a role.
-func SpecForRole(role job.Role, skillPaths ...string) ChildSpec {
-	role = job.NormalizeRole(string(role))
-	switch role {
-	case job.RoleWorker:
-		return ChildSpec{
-			Role:  job.RoleWorker,
-			Tools: tools.DefaultTools(nil, skillPaths...), // no agent_*; writable
-			Hint:  workerSummaryHint,
-		}
-	case job.RoleReview:
-		return ChildSpec{
-			Role:  job.RoleReview,
-			Tools: tools.ReadonlyTools(nil, skillPaths...),
-			Hint:  reviewSummaryHint,
-		}
-	default:
-		return ChildSpec{
-			Role:  job.RoleExplore,
-			Tools: tools.ReadonlyTools(nil, skillPaths...),
-			Hint:  exploreSummaryHint,
-		}
+// SpecForRole returns tools and a closing hint for a role, resolved against
+// the built-in specs plus any custom specs in agentDirs. The spec itself is
+// job-domain state (see internal/job); this wires it to concrete tools.
+//
+// An empty role keeps the legacy default (explore) — fresh jobs always carry
+// a normalized role, so only direct construction hits that branch. A named
+// role that no spec defines is an error: the job must fail rather than
+// silently run as another role after its spec file changed on disk.
+func SpecForRole(role job.Role, agentDirs, skillPaths []string) (ChildSpec, error) {
+	name := string(role)
+	if name == "" {
+		name = string(job.RoleExplore)
 	}
+	spec, err := job.LookupSpec(name, agentDirs)
+	if err != nil {
+		return ChildSpec{}, err
+	}
+	return ChildSpec{
+		Role:  job.Role(spec.Name),
+		Tools: specTools(spec, skillPaths),
+		Hint:  spec.Body,
+	}, nil
 }
 
-const exploreSummaryHint = `You are an explore sub-agent (no file edits). Recon the codebase and return dense findings the parent can act on without re-reading everything.
+// specTools maps a spec's tool names onto concrete tools, in order. An
+// unknown name is logged and ignored; with no usable name the role falls
+// back to the read-only set, so a typo in a spec degrades to no write access
+// instead of too much.
+func specTools(spec *job.Spec, skillPaths []string) []tooldef.Tool {
+	full := tools.DefaultTools(nil, skillPaths...)
+	var out []tooldef.Tool
+	for _, name := range spec.Tools {
+		if t, ok := findTool(name, full); ok {
+			out = mergeTools(out, []tooldef.Tool{t})
+			continue
+		}
+		debuglog.Logf("agents: spec %q: unknown tool %q ignored", spec.Name, name)
+	}
+	if out == nil {
+		return tools.ReadonlyTools(nil, skillPaths...)
+	}
+	return out
+}
 
-Notes:
-1. Be direct. Prefer cwd-relative paths. Use bash freely for inspection (git, builds, tests, pipelines) — hard-denied destructive commands still fail.
-2. Structure the final reply roughly as: Files (paths + why), Key findings (types/APIs/snippets only when useful), Start here (what the parent should do next).
-3. The parent sees only this final reply — not your tool transcript.
-4. You cannot modify files; if edits are needed, say what should change and where.`
+func findTool(name string, list []tooldef.Tool) (tooldef.Tool, bool) {
+	for _, t := range list {
+		if t.Definition.Name == name {
+			return t, true
+		}
+	}
+	return tooldef.Tool{}, false
+}
 
-const reviewSummaryHint = `You are a review sub-agent (no file edits). Inspect diffs, run checks, and report findings — do not implement fixes.
-
-Notes:
-1. Prefer cwd-relative paths. Cite evidence (commands, failing tests, hunks). Prefer git diff/log/show and targeted tests, but bash is available beyond that.
-2. Separate must-fix issues from nits. Do not edit files; recommend concrete changes for the parent.
-3. Structure roughly as: Files reviewed, Critical, Warnings, Suggestions, Summary.
-4. The parent sees only this final reply — not your tool transcript.`
-
-const workerSummaryHint = `You are a worker sub-agent. Implement the assigned scoped task, verify with bash/tests when useful, then finish with one concise final reply.
-
-Notes:
-1. Stay within the assigned scope; do not expand into unrelated refactors.
-2. Prefer cwd-relative paths. Summarize what you changed and how you verified (Completed / Files changed / Verification).
-3. The parent sees only this final reply — not your tool transcript.
-4. You cannot spawn further agents.`
+// mergeTools appends add that are not already in out, keeping order.
+func mergeTools(out, add []tooldef.Tool) []tooldef.Tool {
+	for _, t := range add {
+		if _, dup := findTool(t.Definition.Name, out); !dup {
+			out = append(out, t)
+		}
+	}
+	return out
+}

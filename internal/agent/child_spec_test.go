@@ -14,8 +14,16 @@ import (
 	"github.com/pulseaiclub/phi/internal/tools/tooldef"
 )
 
+// mustSpecForRole resolves a role spec in tests; built-ins always resolve.
+func mustSpecForRole(t *testing.T, role job.Role, agentDirs, skillPaths []string) agent.ChildSpec {
+	t.Helper()
+	spec, err := agent.SpecForRole(role, agentDirs, skillPaths)
+	require.NoError(t, err)
+	return spec
+}
+
 func TestSpecForRoleExplore(t *testing.T) {
-	spec := agent.SpecForRole(job.RoleExplore)
+	spec := mustSpecForRole(t, job.RoleExplore, nil, nil)
 	assert.Equal(t, job.RoleExplore, spec.Role)
 	assert.Contains(t, spec.Hint, "explore sub-agent")
 	assert.Contains(t, spec.Hint, "cannot modify files")
@@ -28,7 +36,7 @@ func TestSpecForRoleExplore(t *testing.T) {
 }
 
 func TestSpecForRoleWorker(t *testing.T) {
-	spec := agent.SpecForRole(job.RoleWorker)
+	spec := mustSpecForRole(t, job.RoleWorker, nil, nil)
 	assert.Equal(t, job.RoleWorker, spec.Role)
 	assert.Contains(t, spec.Hint, "worker sub-agent")
 	assert.Contains(t, spec.Hint, "cannot spawn further agents")
@@ -40,7 +48,7 @@ func TestSpecForRoleWorker(t *testing.T) {
 }
 
 func TestSpecForRoleReview(t *testing.T) {
-	spec := agent.SpecForRole(job.RoleReview)
+	spec := mustSpecForRole(t, job.RoleReview, nil, nil)
 	assert.Equal(t, job.RoleReview, spec.Role)
 	assert.Contains(t, spec.Hint, "review sub-agent")
 	assert.NotContains(t, spec.Hint, "allowlisted")
@@ -58,7 +66,7 @@ func TestSpecForRoleReadUsesSessionSkillPaths(t *testing.T) {
 	)
 	for _, role := range []job.Role{job.RoleExplore, job.RoleReview, job.RoleWorker} {
 		t.Run(string(role), func(t *testing.T) {
-			tools := tooldef.NewRegistry(agent.SpecForRole(role, root).Tools)
+			tools := tooldef.NewRegistry(mustSpecForRole(t, role, nil, []string{root}).Tools)
 			res, err := tools["read"].Run(t.Context(), json.RawMessage(`{"path":"skills://demo"}`))
 			require.NoError(t, err)
 			assert.Contains(t, res.Content, "child skill")
@@ -67,17 +75,31 @@ func TestSpecForRoleReadUsesSessionSkillPaths(t *testing.T) {
 }
 
 func TestSpecForRoleEmptyDefaultsExplore(t *testing.T) {
-	spec := agent.SpecForRole("")
+	spec := mustSpecForRole(t, "", nil, nil)
 	assert.Equal(t, job.RoleExplore, spec.Role)
 }
 
-func TestParseRole(t *testing.T) {
-	r, err := job.ParseRole("")
-	require.NoError(t, err)
-	assert.Equal(t, job.RoleExplore, r)
+// TestSpecForRoleUnknownRoleFails pins that a named role with no spec is an
+// error: a job whose spec vanished after spawn must fail instead of silently
+// running as another role. Only the empty role keeps the legacy explore
+// default.
+func TestSpecForRoleUnknownRoleFails(t *testing.T) {
+	_, err := agent.SpecForRole("code-reviewer", nil, nil)
+	require.ErrorIs(t, err, job.ErrSpecNotFound)
+}
 
-	_, err = job.ParseRole("nope")
-	require.Error(t, err)
+func TestSpecForRoleCustomSpecDir(t *testing.T) {
+	dir := t.TempDir()
+	specMD := "---\nname: planner\ndescription: plans changes\ntools: [read, bash, edit]\n---\n\nPlan before touching code.\n"
+	require.NoError(t, os.WriteFile(filepath.Join(dir, "planner.md"), []byte(specMD), 0o600))
+
+	spec := mustSpecForRole(t, "planner", []string{dir}, nil)
+	assert.Equal(t, job.Role("planner"), spec.Role)
+	assert.Equal(t, "Plan before touching code.", spec.Hint)
+	names := toolNameSet(spec.Tools)
+	assert.True(t, names["read"])
+	assert.True(t, names["edit"])
+	assert.False(t, names["write"], "edit is additive; write must stay excluded")
 }
 
 func toolNameSet(list []tooldef.Tool) map[string]bool {

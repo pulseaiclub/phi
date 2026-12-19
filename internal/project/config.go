@@ -30,6 +30,9 @@ type Config struct {
 	// SkillPaths lists every root the agent reads skills from, in priority
 	// order: SkillPath, then the .agents/skills locations.
 	SkillPaths []string
+	// AgentPaths lists every root the agent reads sub-agent role specs from,
+	// in priority order: project .phi/agents locations, then ~/.phi/agents.
+	AgentPaths []string
 	Agents     AgentsConfig
 }
 
@@ -77,11 +80,12 @@ func (m AgentsRoleModels) RoleOverrides() map[job.Role]string {
 	return overrides
 }
 
-// Model returns the default model config with the skill roots and budget applied, ready
+// Model returns the default model config with the skill/agent roots and budget applied, ready
 // for agent.NewEngine.
 func (c *Config) Model() core.ModelConfig {
 	m := *c.defaultEntry()
 	m.SkillPaths = c.SkillPaths
+	m.AgentPaths = c.AgentPaths
 	return m
 }
 
@@ -103,6 +107,7 @@ func (c *Config) AllModels() []core.ModelConfig {
 	copy(all, c.Models)
 	for i := range all {
 		all[i].SkillPaths = c.SkillPaths
+		all[i].AgentPaths = c.AgentPaths
 	}
 	return all
 }
@@ -162,6 +167,7 @@ func loadConfig(global GlobalLayout, cwd string) (*Config, error) {
 		cfg.SkillPath = global.SkillsDir()
 	}
 	cfg.SkillPaths = resolveSkillPaths(cfg.SkillPath, global, cwd)
+	cfg.AgentPaths = resolveAgentPaths(global, cwd)
 	return cfg, nil
 }
 

@@ -10,9 +10,25 @@ This project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.htm
 
 ### Added
 
+- Sub-agent roles are defined by markdown specs, not hardcoded switch
+  statements. The built-in `explore` / `review` / `worker` prompts live in
+  `internal/job/agents/*.md` (frontmatter: `name`, `description`, `tools`;
+  body: the role prompt), and you can define new roles — or override a
+  built-in by using its name — by dropping `*.md` files into
+  `<project>/.phi/agents/` or `~/.phi/agents/`. Project specs win over user
+  specs, which win over built-ins. `tools:` lists individual tool names
+  (`read`, `grep`, `find`, `ls`, `bash`, `edit`, `write`) applied in order; a
+  spec without `tools:` falls back to the read-only set. Custom roles appear
+  in `agent_spawn`'s role list and the system prompt and inherit the parent
+  model.
+
 ### Removed
 
 ### Changed
+
+- A sub-agent job whose role spec no longer resolves at run time (file
+  deleted or invalid after the role was admitted) now fails with a clear
+  error instead of silently running the `explore` role.
 
 - Sub-agent roles now render as capitalized badges with a shaded green
   background and a light-green foreground (≥4.5:1 contrast), so badge text
