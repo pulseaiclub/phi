@@ -32,6 +32,9 @@ import (
 type Runtime struct {
 	MCP  *mcp.Pool
 	Jobs *job.Manager
+	// AgentPaths are the roots for sub-agent role specs (built-ins plus custom
+	// *.md roles); they feed the agent_spawn catalog and the system prompt.
+	AgentPaths []string
 }
 
 // extOrDisabled returns a non-nil runner. Concrete runners are nil-safe, so
@@ -46,6 +49,7 @@ func extOrDisabled(ext extension.Extensions) extension.Extensions {
 // CoreTools returns the session's base tool list: the default built-in set (or
 // builtin when non-nil, as narrowed by `phi run --tools`) plus agent_* tools
 // when Jobs is set. Extension tools are not part of it; see engineTools.
+// AgentPaths feeds the agent_spawn role catalog.
 //
 // The extension host receives this list as BaseTools, so it must match what the
 // engine starts from — otherwise extensions would see their own tools as base.

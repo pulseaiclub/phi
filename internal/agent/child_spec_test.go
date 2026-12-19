@@ -71,13 +71,26 @@ func TestSpecForRoleEmptyDefaultsExplore(t *testing.T) {
 	assert.Equal(t, job.RoleExplore, spec.Role)
 }
 
-func TestParseRole(t *testing.T) {
-	r, err := job.ParseRole("")
-	require.NoError(t, err)
-	assert.Equal(t, job.RoleExplore, r)
+// TestSpecForRoleCustomRole pins that a role defined only by a custom spec
+// file flows through SpecForRole (parse accepts slugs; the spec supplies the
+// prompt) — here without any spec file, so explore remains the fallback.
+func TestSpecForRoleCustomRoleFallsBackWithoutSpec(t *testing.T) {
+	spec := agent.SpecForRole("code-reviewer", nil, nil)
+	assert.Equal(t, job.RoleExplore, spec.Role)
+}
 
-	_, err = job.ParseRole("nope")
-	require.Error(t, err)
+func TestSpecForRoleCustomSpecDir(t *testing.T) {
+	dir := t.TempDir()
+	specMD := "---\nname: planner\ndescription: plans changes\ntools: [read-only, edit]\n---\n\nPlan before touching code.\n"
+	require.NoError(t, os.WriteFile(filepath.Join(dir, "planner.md"), []byte(specMD), 0o600))
+
+	spec := agent.SpecForRole("planner", []string{dir}, nil)
+	assert.Equal(t, job.Role("planner"), spec.Role)
+	assert.Equal(t, "Plan before touching code.", spec.Hint)
+	names := toolNameSet(spec.Tools)
+	assert.True(t, names["read"])
+	assert.True(t, names["edit"])
+	assert.False(t, names["write"], "edit is additive; write must stay excluded")
 }
 
 func toolNameSet(list []tooldef.Tool) map[string]bool {

@@ -49,6 +49,9 @@ type ModelConfig struct {
 	BaseURL string
 	// SkillPaths lists directories scanned for SKILL.md files, in priority order.
 	SkillPaths []string
+	// AgentPaths lists directories scanned for sub-agent role specs (*.md), in
+	// priority order. Custom specs may override built-in roles by name.
+	AgentPaths []string
 	// ContextWindow is the model's context window in tokens. Zero disables compaction.
 	ContextWindow int
 	// InputLimit is the model's maximum input tokens when lower than ContextWindow.
