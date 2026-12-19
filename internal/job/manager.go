@@ -318,14 +318,25 @@ func (m *Manager) run(ctx context.Context, lj *liveJob) {
 		Log: func(message string) {
 			m.persistEvent(meta, message)
 		},
-		WriteResult: func(summary string) error {
-			err := m.store.WriteResult(meta.ID, summary)
-			if err != nil {
-				m.reportStore("writeResult", meta.ID, err)
+	}
+
+	// Consume the run stream: fan progress out to subscribers, remember the
+	// terminal summary (also the partial snapshot of a failed run).
+	var (
+		summary string
+		runErr  error
+	)
+	for ev, err := range m.runner.Run(ctx, env) {
+		if err != nil {
+			runErr = err
+			if ev.Kind == EventDone {
+				summary = ev.Summary
 			}
-			return err
-		},
-		OnProgress: func(p Progress) {
+			break
+		}
+		switch ev.Kind {
+		case EventProgress:
+			p := ev.Progress
 			p.JobID = meta.ID
 			if p.ParentToolUseID == "" {
 				p.ParentToolUseID = lj.parentToolUseID
@@ -334,47 +345,49 @@ func (m *Manager) run(ctx context.Context, lj *liveJob) {
 				p.Time = time.Now().UTC()
 			}
 			m.emitProgress(p)
-		},
+		case EventDone:
+			summary = ev.Summary
+		}
 	}
-
-	summary, err := m.runner.Run(ctx, env)
 
 	meta.FinishedAt = time.Now().UTC()
 
 	switch {
 	case errors.Is(ctx.Err(), context.DeadlineExceeded):
 		meta.Status = StatusTimedOut
-		if err != nil {
-			meta.Error = err.Error()
+		if runErr != nil {
+			meta.Error = runErr.Error()
 		} else {
 			meta.Error = ctx.Err().Error()
 		}
 		m.persistEvent(meta, "timed_out: "+meta.Error)
 	case errors.Is(ctx.Err(), context.Canceled):
 		meta.Status = StatusCancelled
-		if err != nil {
-			meta.Error = err.Error()
+		if runErr != nil {
+			meta.Error = runErr.Error()
 		} else {
 			meta.Error = ctx.Err().Error()
 		}
 		m.persistEvent(meta, "cancelled: "+meta.Error)
-	case err != nil:
+	case runErr != nil:
 		meta.Status = StatusFailed
-		meta.Error = err.Error()
+		meta.Error = runErr.Error()
 		m.persistEvent(meta, "failed: "+meta.Error)
 	default:
 		meta.Status = StatusCompleted
-		if summary != "" {
-			if werr := m.store.WriteResult(meta.ID, summary); werr != nil {
-				m.reportStore("writeResult", meta.ID, werr)
+		m.persistEvent(meta, "completed")
+	}
+
+	if summary != "" {
+		if werr := m.store.WriteResult(meta.ID, summary); werr != nil {
+			m.reportStore("writeResult", meta.ID, werr)
+			// A completed job without a readable result.md is failed; for
+			// already-failed runs the original error matters more.
+			if meta.Status == StatusCompleted {
 				meta.Status = StatusFailed
 				meta.Error = "failed to write result.md: " + werr.Error()
 				m.persistEvent(meta, "failed: "+meta.Error)
-			} else {
-				m.persistEvent(meta, "completed")
 			}
-		} else {
-			m.persistEvent(meta, "completed")
 		}
 	}
 
@@ -466,8 +479,8 @@ func (m *Manager) Wait(ctx context.Context, id string) (WaitResult, error) {
 	}
 }
 
-// Log returns the last limit events (0 = all).
-func (m *Manager) Log(ctx context.Context, id string, limit int) ([]Event, error) {
+// Log returns the last limit log events (0 = all).
+func (m *Manager) Log(ctx context.Context, id string, limit int) ([]LogEvent, error) {
 	if err := ctx.Err(); err != nil {
 		return nil, err
 	}

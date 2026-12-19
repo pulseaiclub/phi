@@ -5,18 +5,29 @@ package job
 
 import (
 	"context"
+	"iter"
 	"sync"
 	"testing"
 )
 
 func benchManager(b *testing.B) *Manager {
 	b.Helper()
-	m, err := New(b.TempDir(), RunnerFunc(func(context.Context, RunEnv) (string, error) { return "ok", nil }))
+	m, err := New(b.TempDir(), benchRunner{})
 	if err != nil {
 		b.Fatal(err)
 	}
 	b.Cleanup(func() { _ = m.Close(b.Context()) })
 	return m
+}
+
+// benchRunner does nothing and reports success; New requires a Runner. Declared
+// locally because the in-package test cannot import jobtest (import cycle).
+type benchRunner struct{}
+
+func (benchRunner) Run(context.Context, RunEnv) iter.Seq2[Event, error] {
+	return func(yield func(Event, error) bool) {
+		yield(Event{Kind: EventDone, Summary: "ok"}, nil)
+	}
 }
 
 // BenchmarkEmitProgressSingle measures one producer feeding one subscriber:

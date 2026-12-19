@@ -210,7 +210,8 @@ func TestEngineRunnerExplicitPreset(t *testing.T) {
 	defer srv.Close()
 
 	runner := agent.EngineRunner{}
-	text, err := runner.Run(t.Context(), job.RunEnv{
+	var summary string
+	for ev, err := range runner.Run(t.Context(), job.RunEnv{
 		Job: job.Meta{Dir: t.TempDir(), WorkDir: t.TempDir(), Prompt: "Reply OK"},
 		Model: core.ModelConfig{
 			Name: "opaque-route", Preset: "gemini-2.5-pro", API: core.Gemini,
@@ -218,9 +219,13 @@ func TestEngineRunnerExplicitPreset(t *testing.T) {
 			Think: core.ThinkConfig{Enabled: true, Mode: core.Low},
 		},
 		Log: func(string) {},
-	})
-	require.NoError(t, err)
-	assert.Equal(t, "OK", text)
+	}) {
+		require.NoError(t, err)
+		if ev.Kind == job.EventDone {
+			summary = ev.Summary
+		}
+	}
+	assert.Equal(t, "OK", summary)
 	select {
 	case body := <-requests:
 		require.NotNil(t, body.GenerationConfig.ThinkingConfig.ThinkingBudget)

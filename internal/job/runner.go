@@ -2,6 +2,7 @@ package job
 
 import (
 	"context"
+	"iter"
 
 	"github.com/pulseaiclub/phi/internal/core"
 )
@@ -9,31 +10,40 @@ import (
 // RunEnv is the in-memory execution context a [Runner] sees for one job.
 //
 // Log lines are persisted to events.jsonl so [Manager.Log] can stream them.
-// If summary is non-empty when Run returns nil, the manager writes result.md.
-// WriteResult is also available for mid-run snapshots.
-//
-// OnProgress (when non-nil) receives structured tool updates for the parent TUI.
-// It must not block; the manager may drop events if subscribers are slow.
+// Progress and the final summary are not callbacks: the Runner yields them
+// as [Event] values from Run.
 type RunEnv struct {
-	Job         Meta
-	Model       core.ModelConfig // read-only spawn snapshot
-	Log         func(message string)
-	WriteResult func(summary string) error
-	OnProgress  func(Progress)
+	Job   Meta
+	Model core.ModelConfig // read-only spawn snapshot
+	Log   func(message string)
+}
+
+// EventKind classifies an [Event] yielded by a [Runner].
+type EventKind int8
+
+const (
+	// EventProgress is a structured tool update for the parent TUI.
+	EventProgress EventKind = iota
+	// EventDone is the terminal event: exactly one per run, carrying the
+	// final summary (possibly empty). Its paired error, when non-nil, marks
+	// the run failed; Summary may still hold partial text from a failed run.
+	EventDone
+)
+
+// Event is one update a [Runner] yields while a job runs.
+type Event struct {
+	Kind     EventKind
+	Progress Progress // Kind == EventProgress
+	Summary  string   // Kind == EventDone: final result text
 }
 
 // Runner executes job work. Implementations must respect ctx cancellation.
 //
-// Returning a non-nil error marks the job failed, unless ctx was cancelled
-// ([StatusCancelled]) or hit the spawn timeout ([StatusTimedOut]).
+// Run streams [EventProgress] yields while the work runs and ends with one
+// [EventDone] yield carrying the summary; a non-nil paired error marks the
+// run failed. The manager maps ctx cancellation to [StatusCancelled]
+// ([StatusTimedOut] on deadline) and writes the summary to result.md, so
+// runners never touch the store or subscribers directly.
 type Runner interface {
-	Run(ctx context.Context, env RunEnv) (summary string, err error)
-}
-
-// RunnerFunc adapts a function to [Runner].
-type RunnerFunc func(ctx context.Context, env RunEnv) (summary string, err error)
-
-// Run calls f with the given context and environment.
-func (f RunnerFunc) Run(ctx context.Context, env RunEnv) (string, error) {
-	return f(ctx, env)
+	Run(ctx context.Context, env RunEnv) iter.Seq2[Event, error]
 }
