@@ -1,4 +1,4 @@
-package agent
+package job
 
 import (
 	"embed"
@@ -10,7 +10,6 @@ import (
 	"strings"
 
 	"github.com/pulseaiclub/phi/internal/debuglog"
-	"github.com/pulseaiclub/phi/internal/job"
 )
 
 //go:embed agents/*.md
@@ -25,7 +24,7 @@ const builtinSpecDir = "agents"
 type Spec struct {
 	Name        string
 	Description string   // one-liner for the role catalog and the spawn tool docs
-	Tools       []string // selection tokens: "read-only", "default", or tool names
+	Tools       []string // tool names selected by the frontmatter, in order
 	Body        string   // role prompt; every task for this role ends with it
 	Path        string   // source file name; "" for built-ins
 }
@@ -101,11 +100,11 @@ func ParseSpec(name, content string) (*Spec, error) {
 	if spec.Name == "" {
 		return nil, ErrSpecMissingName
 	}
-	// Role names feed job.ParseRole at spawn, which lowercases; a spec name
+	// Role names feed ParseRole at spawn, which lowercases; a spec name
 	// that is not a slug (after the same fold) could never be spawned, so it
 	// is rejected here instead of becoming a dead catalog entry.
 	spec.Name = strings.ToLower(spec.Name)
-	if !job.ValidRoleName(spec.Name) {
+	if !ValidRoleName(spec.Name) {
 		return nil, fmt.Errorf("%w: name %q must be a [a-z][a-z0-9_-]* slug (max 64 chars)", ErrSpecInvalid, spec.Name)
 	}
 	spec.Body = strings.TrimSpace(body)
@@ -155,7 +154,7 @@ func readBlockTokens(lines []string, start int, tokens *[]string) int {
 }
 
 // appendSpecTokens splits a comma-separated token run and drops empties and
-// quotes, so "read-only, bash" and "[read-only, bash]" parse the same.
+// quotes, so "read, bash" and "[read, bash]" parse the same.
 func appendSpecTokens(tokens []string, run string) []string {
 	for tok := range strings.SplitSeq(run, ",") {
 		if tok = unquoteSpec(strings.TrimSpace(tok)); tok != "" {

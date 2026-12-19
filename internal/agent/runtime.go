@@ -74,7 +74,7 @@ func (rt Runtime) CoreTools(sess *Session, builtin []tooldef.Tool, skillPaths ..
 
 // roleCatalog maps the loaded role specs onto what the spawn tool advertises.
 func roleCatalog(paths []string) []agenttool.RoleInfo {
-	specs := LoadSpecs(paths)
+	specs := job.LoadSpecs(paths)
 	out := make([]agenttool.RoleInfo, 0, len(specs))
 	for _, s := range specs {
 		out = append(out, agenttool.RoleInfo{Name: s.Name, Description: s.Description})
@@ -85,7 +85,7 @@ func roleCatalog(paths []string) []agenttool.RoleInfo {
 // agentsCatalogLine renders the role specs as the system prompt's one-line
 // catalog: "`explore` (default) — desc, `review` — desc, …".
 func agentsCatalogLine(paths []string) string {
-	specs := LoadSpecs(paths)
+	specs := job.LoadSpecs(paths)
 	parts := make([]string, 0, len(specs))
 	for i, s := range specs {
 		part := "`" + s.Name + "`"

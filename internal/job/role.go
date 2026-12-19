@@ -8,7 +8,7 @@ import (
 
 // Role selects a sub-agent capability profile: a built-in role (explore,
 // worker, review) or a custom role defined by an agent spec markdown file
-// (see internal/agent/agents and the .phi/agents directories).
+// (see internal/job/agents and the .phi/agents directories).
 type Role string
 
 const (

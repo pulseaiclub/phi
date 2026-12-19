@@ -81,7 +81,7 @@ func TestSpecForRoleCustomRoleFallsBackWithoutSpec(t *testing.T) {
 
 func TestSpecForRoleCustomSpecDir(t *testing.T) {
 	dir := t.TempDir()
-	specMD := "---\nname: planner\ndescription: plans changes\ntools: [read-only, edit]\n---\n\nPlan before touching code.\n"
+	specMD := "---\nname: planner\ndescription: plans changes\ntools: [read, bash, edit]\n---\n\nPlan before touching code.\n"
 	require.NoError(t, os.WriteFile(filepath.Join(dir, "planner.md"), []byte(specMD), 0o600))
 
 	spec := agent.SpecForRole("planner", []string{dir}, nil)

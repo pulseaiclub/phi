@@ -15,9 +15,10 @@ type ChildSpec struct {
 }
 
 // SpecForRole returns tools and a closing hint for a role, resolved against
-// the built-in specs plus any custom specs in agentDirs.
+// the built-in specs plus any custom specs in agentDirs. The spec itself is
+// job-domain state (see internal/job); this wires it to concrete tools.
 func SpecForRole(role job.Role, agentDirs, skillPaths []string) ChildSpec {
-	spec := ResolveSpec(string(role), agentDirs)
+	spec := job.ResolveSpec(string(role), agentDirs)
 	return ChildSpec{
 		Role:  job.Role(spec.Name),
 		Tools: specTools(spec, skillPaths),
@@ -25,44 +26,22 @@ func SpecForRole(role job.Role, agentDirs, skillPaths []string) ChildSpec {
 	}
 }
 
-// specTools maps a spec's tool selection tokens onto concrete tools. Tokens
-// are applied in order: "read-only" and "default" select a base set, a tool
-// name adds one tool to it. An unknown token is logged and ignored; with no
-// usable selection the role falls back to the read-only set, so a typo in a
-// custom spec degrades to no write access instead of too much.
-func specTools(spec *Spec, skillPaths []string) []tooldef.Tool {
-	// Both sets are built lazily: a read-only spec never pays for the full list.
-	var readonly, full []tooldef.Tool
-	readonlySet := func() []tooldef.Tool {
-		if readonly == nil {
-			readonly = tools.ReadonlyTools(nil, skillPaths...)
-		}
-		return readonly
-	}
-	fullSet := func() []tooldef.Tool {
-		if full == nil {
-			full = tools.DefaultTools(nil, skillPaths...)
-		}
-		return full
-	}
-
+// specTools maps a spec's tool names onto concrete tools, in order. An
+// unknown name is logged and ignored; with no usable name the role falls
+// back to the read-only set, so a typo in a spec degrades to no write access
+// instead of too much.
+func specTools(spec *job.Spec, skillPaths []string) []tooldef.Tool {
+	full := tools.DefaultTools(nil, skillPaths...)
 	var out []tooldef.Tool
-	for _, tok := range spec.Tools {
-		switch tok {
-		case "read-only":
-			out = mergeTools(out, readonlySet())
-		case "default":
-			out = mergeTools(out, fullSet())
-		default:
-			if t, ok := findTool(tok, fullSet()); ok {
-				out = mergeTools(out, []tooldef.Tool{t})
-			} else {
-				debuglog.Logf("agents: spec %q: unknown tool %q ignored", spec.Name, tok)
-			}
+	for _, name := range spec.Tools {
+		if t, ok := findTool(name, full); ok {
+			out = mergeTools(out, []tooldef.Tool{t})
+			continue
 		}
+		debuglog.Logf("agents: spec %q: unknown tool %q ignored", spec.Name, name)
 	}
 	if out == nil {
-		return readonlySet()
+		return tools.ReadonlyTools(nil, skillPaths...)
 	}
 	return out
 }
