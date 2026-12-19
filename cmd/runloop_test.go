@@ -18,6 +18,7 @@ import (
 	"github.com/pulseaiclub/phi/internal/agent"
 	domain "github.com/pulseaiclub/phi/internal/core"
 	"github.com/pulseaiclub/phi/internal/job"
+	"github.com/pulseaiclub/phi/internal/job/jobtest"
 	"github.com/pulseaiclub/phi/internal/mcp"
 	"github.com/pulseaiclub/phi/internal/project"
 	"github.com/pulseaiclub/phi/internal/session"
@@ -182,9 +183,7 @@ func TestSelectedBuiltinToolsStillAppendExternalTools(t *testing.T) {
 		"echo": {Command: []string{"true"}},
 	})
 	t.Cleanup(func() { require.NoError(t, pool.Close()) })
-	jobs, err := job.New(t.TempDir(), job.RunnerFunc(func(_ context.Context, _ job.RunEnv) (string, error) {
-		return "ok", nil
-	}))
+	jobs, err := job.New(t.TempDir(), jobtest.Completed("ok", nil))
 	require.NoError(t, err)
 	t.Cleanup(func() { require.NoError(t, jobs.Close(t.Context())) })
 

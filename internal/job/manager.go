@@ -21,7 +21,6 @@ type managerConfig struct {
 	progressBufferSize int
 	roleModels         map[Role]core.ModelConfig
 	recovery           RecoveryMode
-	onStoreError       func(op, jobID string, err error)
 	onTerminal         func(Progress)
 	store              Store
 }
@@ -46,11 +45,6 @@ func WithRecovery(mode RecoveryMode) Option {
 	return func(c *managerConfig) { c.recovery = mode }
 }
 
-// WithOnStoreError reports store errors that cannot be returned to the caller.
-func WithOnStoreError(fn func(op, jobID string, err error)) Option {
-	return func(c *managerConfig) { c.onStoreError = fn }
-}
-
 // WithOnTerminal registers a reliable terminal-state callback. It runs after
 // the job metadata is terminal and the live job has been removed.
 func WithOnTerminal(fn func(Progress)) Option {
@@ -68,7 +62,6 @@ type Manager struct {
 	runner             Runner
 	maxConcurrent      int
 	progressBufferSize int
-	onStoreError       func(op, jobID string, err error)
 	onTerminal         func(Progress)
 
 	mu         sync.Mutex
@@ -150,7 +143,6 @@ func New(root string, runner Runner, opts ...Option) (*Manager, error) {
 		runner:             runner,
 		maxConcurrent:      cfg.maxConcurrent,
 		progressBufferSize: cfg.progressBufferSize,
-		onStoreError:       cfg.onStoreError,
 		onTerminal:         cfg.onTerminal,
 		roleModels:         maps.Clone(cfg.roleModels),
 		slots:              make(chan struct{}, cfg.maxConcurrent),
@@ -173,7 +165,8 @@ func (m *Manager) recoverStale() error {
 	for _, id := range ids {
 		meta, err := m.store.Load(id)
 		if err != nil {
-			m.reportStore("readMeta", id, err)
+			// Unreadable job dir: skip it; recovery must not fail startup
+			// over one corrupt job.
 			continue
 		}
 		if meta.Status.Terminal() {
@@ -185,30 +178,21 @@ func (m *Manager) recoverStale() error {
 		if err := m.store.Save(meta); err != nil {
 			return fmt.Errorf("job: recover %s: %w", id, err)
 		}
-		if err := m.store.AppendEvent(id, "recovered: marked failed after restart"); err != nil {
-			m.reportStore("appendEvent", id, err)
-		}
+		// Best-effort: the status fix above is already persisted.
+		_ = m.store.AppendEvent(id, "recovered: marked failed after restart")
 	}
 	return nil
 }
 
-func (m *Manager) reportStore(op, jobID string, err error) {
-	if err == nil || m.onStoreError == nil {
-		return
-	}
-	m.onStoreError(op, jobID, err)
-}
-
+// persistMeta is best-effort: live queries read m.jobs first, so a failed
+// save only stales the on-disk audit copy, never the in-process view.
 func (m *Manager) persistMeta(meta Meta) {
-	if err := m.store.Save(meta); err != nil {
-		m.reportStore("writeMeta", meta.ID, err)
-	}
+	_ = m.store.Save(meta)
 }
 
+// persistEvent is best-effort: events.jsonl is a debug audit log.
 func (m *Manager) persistEvent(meta Meta, msg string) {
-	if err := m.store.AppendEvent(meta.ID, msg); err != nil {
-		m.reportStore("appendEvent", meta.ID, err)
-	}
+	_ = m.store.AppendEvent(meta.ID, msg)
 }
 
 // SetRoleModels replaces the models used by future jobs.
@@ -318,14 +302,25 @@ func (m *Manager) run(ctx context.Context, lj *liveJob) {
 		Log: func(message string) {
 			m.persistEvent(meta, message)
 		},
-		WriteResult: func(summary string) error {
-			err := m.store.WriteResult(meta.ID, summary)
-			if err != nil {
-				m.reportStore("writeResult", meta.ID, err)
+	}
+
+	// Consume the run stream: fan progress out to subscribers, remember the
+	// terminal summary (also the partial snapshot of a failed run).
+	var (
+		summary string
+		runErr  error
+	)
+	for ev, err := range m.runner.Run(ctx, env) {
+		if err != nil {
+			runErr = err
+			if ev.Kind == EventDone {
+				summary = ev.Summary
 			}
-			return err
-		},
-		OnProgress: func(p Progress) {
+			break
+		}
+		switch ev.Kind {
+		case EventProgress:
+			p := ev.Progress
 			p.JobID = meta.ID
 			if p.ParentToolUseID == "" {
 				p.ParentToolUseID = lj.parentToolUseID
@@ -334,47 +329,48 @@ func (m *Manager) run(ctx context.Context, lj *liveJob) {
 				p.Time = time.Now().UTC()
 			}
 			m.emitProgress(p)
-		},
+		case EventDone:
+			summary = ev.Summary
+		}
 	}
-
-	summary, err := m.runner.Run(ctx, env)
 
 	meta.FinishedAt = time.Now().UTC()
 
 	switch {
 	case errors.Is(ctx.Err(), context.DeadlineExceeded):
 		meta.Status = StatusTimedOut
-		if err != nil {
-			meta.Error = err.Error()
+		if runErr != nil {
+			meta.Error = runErr.Error()
 		} else {
 			meta.Error = ctx.Err().Error()
 		}
 		m.persistEvent(meta, "timed_out: "+meta.Error)
 	case errors.Is(ctx.Err(), context.Canceled):
 		meta.Status = StatusCancelled
-		if err != nil {
-			meta.Error = err.Error()
+		if runErr != nil {
+			meta.Error = runErr.Error()
 		} else {
 			meta.Error = ctx.Err().Error()
 		}
 		m.persistEvent(meta, "cancelled: "+meta.Error)
-	case err != nil:
+	case runErr != nil:
 		meta.Status = StatusFailed
-		meta.Error = err.Error()
+		meta.Error = runErr.Error()
 		m.persistEvent(meta, "failed: "+meta.Error)
 	default:
 		meta.Status = StatusCompleted
-		if summary != "" {
-			if werr := m.store.WriteResult(meta.ID, summary); werr != nil {
-				m.reportStore("writeResult", meta.ID, werr)
+		m.persistEvent(meta, "completed")
+	}
+
+	if summary != "" {
+		if werr := m.store.WriteResult(meta.ID, summary); werr != nil {
+			// A completed job without a readable result.md is failed; for
+			// already-failed runs the original error matters more.
+			if meta.Status == StatusCompleted {
 				meta.Status = StatusFailed
 				meta.Error = "failed to write result.md: " + werr.Error()
 				m.persistEvent(meta, "failed: "+meta.Error)
-			} else {
-				m.persistEvent(meta, "completed")
 			}
-		} else {
-			m.persistEvent(meta, "completed")
 		}
 	}
 
@@ -466,8 +462,8 @@ func (m *Manager) Wait(ctx context.Context, id string) (WaitResult, error) {
 	}
 }
 
-// Log returns the last limit events (0 = all).
-func (m *Manager) Log(ctx context.Context, id string, limit int) ([]Event, error) {
+// Log returns the last limit log events (0 = all).
+func (m *Manager) Log(ctx context.Context, id string, limit int) ([]LogEvent, error) {
 	if err := ctx.Err(); err != nil {
 		return nil, err
 	}

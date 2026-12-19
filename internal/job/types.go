@@ -73,8 +73,9 @@ func (r SpawnRequest) validate() error {
 	return err
 }
 
-// Event is one JSONL log line.
-type Event struct {
+// LogEvent is one JSONL log line in events.jsonl (not to be confused with
+// the streaming [Event] a Runner yields).
+type LogEvent struct {
 	Time    time.Time `json:"time"`
 	Message string    `json:"message"`
 }

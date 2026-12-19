@@ -3,6 +3,7 @@ package job_test
 import (
 	"context"
 	"errors"
+	"iter"
 	"os"
 	"path/filepath"
 	"strconv"
@@ -15,6 +16,7 @@ import (
 
 	"github.com/pulseaiclub/phi/internal/core"
 	"github.com/pulseaiclub/phi/internal/job"
+	"github.com/pulseaiclub/phi/internal/job/jobtest"
 )
 
 func newMgr(t *testing.T, runner job.Runner, root string, opts ...job.Option) *job.Manager {
@@ -69,7 +71,7 @@ func (s *memoryStore) Load(id string) (job.Meta, error) {
 
 func (*memoryStore) AppendEvent(string, string) error { return nil }
 
-func (*memoryStore) ReadEvents(string, int) ([]job.Event, error) { return nil, nil }
+func (*memoryStore) ReadEvents(string, int) ([]job.LogEvent, error) { return nil, nil }
 
 func (s *memoryStore) WriteResult(id, summary string) error {
 	s.mu.Lock()
@@ -88,10 +90,18 @@ func (*memoryStore) ListIDs() ([]string, error) { return nil, nil }
 
 func TestManagerTerminalCallbackSurvivesFullBuffer(t *testing.T) {
 	terminals := make(chan job.Progress, 1)
-	m := newMgr(t, job.RunnerFunc(func(_ context.Context, env job.RunEnv) (string, error) {
-		env.OnProgress(job.Progress{Name: "read", Status: "done", Detail: "first"})
-		env.OnProgress(job.Progress{Name: "read", Status: "done", Detail: "second"})
-		return "", errors.New("LLM API error (401): invalid API key")
+	m := newMgr(t, jobtest.Func(func(_ context.Context, _ job.RunEnv) iter.Seq2[job.Event, error] {
+		return func(yield func(job.Event, error) bool) {
+			progress := func(detail string) job.Event {
+				return job.Event{
+					Kind:     job.EventProgress,
+					Progress: job.Progress{Name: "read", Status: "done", Detail: detail},
+				}
+			}
+			yield(progress("first"), nil)
+			yield(progress("second"), nil)
+			jobtest.Done("", errors.New("LLM API error (401): invalid API key"))(yield)
+		}
 	}), t.TempDir(), job.WithSubscribeBufferSize(1), job.WithOnTerminal(func(p job.Progress) {
 		terminals <- p
 	}))
@@ -115,9 +125,7 @@ func TestManagerTerminalCallbackSurvivesFullBuffer(t *testing.T) {
 
 func TestManagerUsesInjectedStore(t *testing.T) {
 	store := newMemoryStore()
-	m := newMgr(t, job.RunnerFunc(func(_ context.Context, _ job.RunEnv) (string, error) {
-		return "from memory", nil
-	}), "", job.WithStore(store))
+	m := newMgr(t, jobtest.Completed("from memory", nil), "", job.WithStore(store))
 
 	info, err := m.Spawn(t.Context(), job.SpawnRequest{Prompt: "p"})
 	require.NoError(t, err)
@@ -127,9 +135,9 @@ func TestManagerUsesInjectedStore(t *testing.T) {
 }
 
 func TestSpawnWaitResultOnDisk(t *testing.T) {
-	m := newMgr(t, job.RunnerFunc(func(_ context.Context, env job.RunEnv) (string, error) {
+	m := newMgr(t, jobtest.Func(func(_ context.Context, env job.RunEnv) iter.Seq2[job.Event, error] {
 		env.Log("step-1")
-		return "hello from " + env.Job.ID, nil
+		return jobtest.Done("hello from "+env.Job.ID, nil)
 	}), t.TempDir())
 
 	ctx := t.Context()
@@ -162,13 +170,13 @@ func TestRoleModelsAreSpawnSnapshots(t *testing.T) {
 	started := make(chan struct{})
 	release := make(chan struct{})
 	models := make(chan string, 2)
-	m := newMgr(t, job.RunnerFunc(func(_ context.Context, env job.RunEnv) (string, error) {
+	m := newMgr(t, jobtest.Func(func(_ context.Context, env job.RunEnv) iter.Seq2[job.Event, error] {
 		models <- env.Model.Name
 		if env.Job.Description == "first" {
 			close(started)
 			<-release
 		}
-		return "ok", nil
+		return jobtest.Done("ok", nil)
 	}), t.TempDir(), job.WithRoleModels(map[job.Role]core.ModelConfig{
 		job.RoleExplore: {Name: "old"},
 	}))
@@ -191,10 +199,10 @@ func TestRoleModelsAreSpawnSnapshots(t *testing.T) {
 
 func TestCancelStopsRunner(t *testing.T) {
 	started := make(chan struct{})
-	m := newMgr(t, job.RunnerFunc(func(ctx context.Context, _ job.RunEnv) (string, error) {
+	m := newMgr(t, jobtest.Func(func(ctx context.Context, _ job.RunEnv) iter.Seq2[job.Event, error] {
 		close(started)
 		<-ctx.Done()
-		return "", ctx.Err()
+		return jobtest.Done("", ctx.Err())
 	}), t.TempDir())
 
 	ctx := t.Context()
@@ -216,10 +224,10 @@ func TestCancelStopsRunner(t *testing.T) {
 func TestRequestCancelDoesNotWaitForRunner(t *testing.T) {
 	started := make(chan struct{})
 	release := make(chan struct{})
-	m := newMgr(t, job.RunnerFunc(func(_ context.Context, _ job.RunEnv) (string, error) {
+	m := newMgr(t, jobtest.Func(func(_ context.Context, _ job.RunEnv) iter.Seq2[job.Event, error] {
 		close(started)
 		<-release
-		return "done", nil
+		return jobtest.Done("done", nil)
 	}), t.TempDir())
 
 	info, err := m.Spawn(t.Context(), job.SpawnRequest{Prompt: "slow cleanup"})
@@ -248,9 +256,9 @@ func TestRequestCancelDoesNotWaitForRunner(t *testing.T) {
 }
 
 func TestSpawnTimeoutIsTimedOut(t *testing.T) {
-	m := newMgr(t, job.RunnerFunc(func(ctx context.Context, _ job.RunEnv) (string, error) {
+	m := newMgr(t, jobtest.Func(func(ctx context.Context, _ job.RunEnv) iter.Seq2[job.Event, error] {
 		<-ctx.Done()
-		return "", ctx.Err()
+		return jobtest.Done("", ctx.Err())
 	}), t.TempDir())
 
 	info, err := m.Spawn(t.Context(), job.SpawnRequest{
@@ -276,12 +284,12 @@ func TestDefaultConcurrencyLimitForNonpositiveOptions(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			block := make(chan struct{})
-			m := newMgr(t, job.RunnerFunc(func(ctx context.Context, _ job.RunEnv) (string, error) {
+			m := newMgr(t, jobtest.Func(func(ctx context.Context, _ job.RunEnv) iter.Seq2[job.Event, error] {
 				select {
 				case <-block:
-					return "ok", nil
+					return jobtest.Done("ok", nil)
 				case <-ctx.Done():
-					return "", ctx.Err()
+					return jobtest.Done("", ctx.Err())
 				}
 			}), t.TempDir(), tt.opts...)
 			ctx := t.Context()
@@ -313,9 +321,7 @@ func TestSubscribeBufferSizeOption(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			m := newMgr(t, job.RunnerFunc(func(_ context.Context, _ job.RunEnv) (string, error) {
-				return "ok", nil
-			}), t.TempDir(), job.WithSubscribeBufferSize(tt.size))
+			m := newMgr(t, jobtest.Completed("ok", nil), t.TempDir(), job.WithSubscribeBufferSize(tt.size))
 
 			sub := m.Subscribe()
 			defer sub.Cancel()
@@ -330,12 +336,12 @@ func TestSubscribeBufferSizeOption(t *testing.T) {
 
 func TestConcurrencyBusy(t *testing.T) {
 	block := make(chan struct{})
-	m := newMgr(t, job.RunnerFunc(func(ctx context.Context, _ job.RunEnv) (string, error) {
+	m := newMgr(t, jobtest.Func(func(ctx context.Context, _ job.RunEnv) iter.Seq2[job.Event, error] {
 		select {
 		case <-block:
-			return "ok", nil
+			return jobtest.Done("ok", nil)
 		case <-ctx.Done():
-			return "", ctx.Err()
+			return jobtest.Done("", ctx.Err())
 		}
 	}), t.TempDir(), job.WithMaxConcurrent(1))
 
@@ -351,9 +357,7 @@ func TestConcurrencyBusy(t *testing.T) {
 
 func TestMetaPersisted(t *testing.T) {
 	root := t.TempDir()
-	m := newMgr(t, job.RunnerFunc(func(_ context.Context, _ job.RunEnv) (string, error) {
-		return "summary", nil
-	}), root)
+	m := newMgr(t, jobtest.Completed("summary", nil), root)
 
 	info, err := m.Spawn(t.Context(), job.SpawnRequest{
 		Prompt:   "p",
@@ -389,9 +393,7 @@ func TestRecoverStaleJobsOnNew(t *testing.T) {
 	require.NoError(t, os.WriteFile(filepath.Join(dir, "meta.json"), []byte(meta), 0o644))
 	require.NoError(t, os.WriteFile(filepath.Join(dir, "events.jsonl"), nil, 0o644))
 
-	m := newMgr(t, job.RunnerFunc(func(_ context.Context, _ job.RunEnv) (string, error) {
-		return "ok", nil
-	}), root)
+	m := newMgr(t, jobtest.Completed("ok", nil), root)
 
 	info, err := m.Get(t.Context(), "job_zombie")
 	require.NoError(t, err)
@@ -416,9 +418,7 @@ func TestRecoverIgnoreLeavesStale(t *testing.T) {
 }`
 	require.NoError(t, os.WriteFile(filepath.Join(dir, "meta.json"), []byte(meta), 0o644))
 
-	m, err := job.New(root, job.RunnerFunc(func(_ context.Context, _ job.RunEnv) (string, error) {
-		return "ok", nil
-	}), job.WithRecovery(job.RecoverIgnore))
+	m, err := job.New(root, jobtest.Completed("ok", nil), job.WithRecovery(job.RecoverIgnore))
 
 	require.NoError(t, err)
 	t.Cleanup(func() { _ = m.Close(t.Context()) })
@@ -428,50 +428,21 @@ func TestRecoverIgnoreLeavesStale(t *testing.T) {
 	assert.Equal(t, job.StatusRunning, info.Status)
 }
 
-func TestOnStoreErrorCallback(t *testing.T) {
-	var (
-		mu  sync.Mutex
-		ops []string
-	)
-	// Use a root that becomes unusable for append by pointing EventsPath wrong
-	// is hard; instead verify callback wiring via a runner that WriteResult
-	// fails when we force a bad path — simpler: mark zombie recover with bad dir.
-	// Direct unit: call Persist through a completed job with OnStoreError set,
-	// then chmod meta dir read-only after start... platform dependent.
-	//
-	// Smoke: ensure option is accepted and normal path never fires.
-	m := newMgr(t, job.RunnerFunc(func(_ context.Context, _ job.RunEnv) (string, error) {
-		return "ok", nil
-	}), t.TempDir(), job.WithOnStoreError(func(op, _ string, _ error) {
-		mu.Lock()
-		ops = append(ops, op)
-		mu.Unlock()
-	}))
-
-	info, err := m.Spawn(t.Context(), job.SpawnRequest{Prompt: "x"})
-	require.NoError(t, err)
-	_, err = m.Wait(t.Context(), info.ID)
-	require.NoError(t, err)
-	mu.Lock()
-	defer mu.Unlock()
-	assert.Empty(t, ops)
-}
-
 func TestSubscribeProgress(t *testing.T) {
-	m := newMgr(t, job.RunnerFunc(func(_ context.Context, env job.RunEnv) (string, error) {
-		env.OnProgress(job.Progress{
-			ToolUseID: "child-1",
-			Name:      "read",
-			Status:    "in-progress",
-			Detail:    "foo.go",
-		})
-		env.OnProgress(job.Progress{
-			ToolUseID: "child-1",
-			Name:      "read",
-			Status:    "done",
-			Detail:    "foo.go",
-		})
-		return "done", nil
+	m := newMgr(t, jobtest.Func(func(_ context.Context, _ job.RunEnv) iter.Seq2[job.Event, error] {
+		return func(yield func(job.Event, error) bool) {
+			progress := func(status string) job.Event {
+				return job.Event{Kind: job.EventProgress, Progress: job.Progress{
+					ToolUseID: "child-1",
+					Name:      "read",
+					Status:    status,
+					Detail:    "foo.go",
+				}}
+			}
+			yield(progress("in-progress"), nil)
+			yield(progress("done"), nil)
+			jobtest.Done("done", nil)(yield)
+		}
 	}), t.TempDir())
 
 	sub := m.Subscribe()
@@ -506,9 +477,7 @@ func TestSubscribeProgress(t *testing.T) {
 }
 
 func TestSubscribeCancelAfterClose(t *testing.T) {
-	m := newMgr(t, job.RunnerFunc(func(_ context.Context, _ job.RunEnv) (string, error) {
-		return "ok", nil
-	}), t.TempDir())
+	m := newMgr(t, jobtest.Completed("ok", nil), t.TempDir())
 
 	sub := m.Subscribe()
 	require.NoError(t, m.Close(t.Context()))
@@ -523,11 +492,17 @@ func TestSubscribeCancelAfterClose(t *testing.T) {
 // crashes the test binary with "panic: send on closed channel".
 func TestEmitProgressCancelRace(t *testing.T) {
 	for range 200 {
-		m := newMgr(t, job.RunnerFunc(func(ctx context.Context, env job.RunEnv) (string, error) {
-			for ctx.Err() == nil {
-				env.OnProgress(job.Progress{Name: "read", Status: "in-progress", Detail: "x"})
+		m := newMgr(t, jobtest.Func(func(ctx context.Context, _ job.RunEnv) iter.Seq2[job.Event, error] {
+			return func(yield func(job.Event, error) bool) {
+				progress := job.Event{
+					Kind:     job.EventProgress,
+					Progress: job.Progress{Name: "read", Status: "in-progress", Detail: "x"},
+				}
+				for ctx.Err() == nil {
+					yield(progress, nil)
+				}
+				jobtest.Done("", ctx.Err())(yield)
 			}
-			return "", ctx.Err()
 		}), t.TempDir())
 
 		sub := m.Subscribe()

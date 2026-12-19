@@ -21,6 +21,7 @@ import (
 	"github.com/pulseaiclub/phi/internal/core"
 	extcore "github.com/pulseaiclub/phi/internal/extension/core"
 	"github.com/pulseaiclub/phi/internal/job"
+	"github.com/pulseaiclub/phi/internal/job/jobtest"
 	"github.com/pulseaiclub/phi/internal/llm"
 	llmclient "github.com/pulseaiclub/phi/internal/llm/client"
 	"github.com/pulseaiclub/phi/internal/mcp"
@@ -1125,9 +1126,7 @@ func TestLoopStopsToolBatchWithoutRunningTools(t *testing.T) {
 }
 
 func TestNewEngineRegistersJobs(t *testing.T) {
-	mgr, err := job.New(t.TempDir(), job.RunnerFunc(func(_ context.Context, _ job.RunEnv) (string, error) {
-		return "ok", nil
-	}))
+	mgr, err := job.New(t.TempDir(), jobtest.Completed("ok", nil))
 	require.NoError(t, err)
 	t.Cleanup(func() { _ = mgr.Close(t.Context()) })
 
@@ -1188,9 +1187,7 @@ func main() {
 }
 
 func TestCoreToolsDoesNotMutateBuiltins(t *testing.T) {
-	mgr, err := job.New(t.TempDir(), job.RunnerFunc(func(_ context.Context, _ job.RunEnv) (string, error) {
-		return "ok", nil
-	}))
+	mgr, err := job.New(t.TempDir(), jobtest.Completed("ok", nil))
 	require.NoError(t, err)
 	t.Cleanup(func() { _ = mgr.Close(t.Context()) })
 

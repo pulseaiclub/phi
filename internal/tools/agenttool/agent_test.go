@@ -3,6 +3,7 @@ package agenttool_test
 import (
 	"context"
 	"encoding/json"
+	"iter"
 	"strings"
 	"sync"
 	"testing"
@@ -13,12 +14,13 @@ import (
 
 	"github.com/pulseaiclub/phi/internal/agent"
 	"github.com/pulseaiclub/phi/internal/job"
+	"github.com/pulseaiclub/phi/internal/job/jobtest"
 	"github.com/pulseaiclub/phi/internal/tools"
 	"github.com/pulseaiclub/phi/internal/tools/agenttool"
 	"github.com/pulseaiclub/phi/internal/tools/tooldef"
 )
 
-func newAgentTestRegistry(t *testing.T, runner job.RunnerFunc) (*job.Manager, tooldef.Registry) {
+func newAgentTestRegistry(t *testing.T, runner jobtest.Func) (*job.Manager, tooldef.Registry) {
 	t.Helper()
 	mgr, err := job.New(t.TempDir(), runner)
 	require.NoError(t, err)
@@ -38,10 +40,10 @@ func newAgentTestRegistry(t *testing.T, runner job.RunnerFunc) (*job.Manager, to
 
 func TestAgentToolsSpawnUsesConfiguredParent(t *testing.T) {
 	cwd := t.TempDir()
-	_, reg := newAgentTestRegistry(t, func(_ context.Context, env job.RunEnv) (string, error) {
+	_, reg := newAgentTestRegistry(t, func(_ context.Context, env job.RunEnv) iter.Seq2[job.Event, error] {
 		assert.Equal(t, "parent-1", env.Job.ParentID)
 		assert.Equal(t, cwd, env.Job.WorkDir)
-		return "summary-ok", nil
+		return jobtest.Done("summary-ok", nil)
 	})
 	require.Contains(t, reg, "agent_spawn")
 	assert.NotContains(t, reg["agent_spawn"].Definition.Params.Properties, "workdir")
@@ -73,9 +75,9 @@ func TestAgentToolsSpawnUsesConfiguredParent(t *testing.T) {
 }
 
 func TestAgentWaitTimeoutDoesNotCancelJob(t *testing.T) {
-	mgr, reg := newAgentTestRegistry(t, func(ctx context.Context, _ job.RunEnv) (string, error) {
+	mgr, reg := newAgentTestRegistry(t, func(ctx context.Context, _ job.RunEnv) iter.Seq2[job.Event, error] {
 		<-ctx.Done()
-		return "", ctx.Err()
+		return jobtest.Done("", ctx.Err())
 	})
 
 	spawnRes, err := reg["agent_spawn"].Run(t.Context(), json.RawMessage(`{"prompt":"slow"}`))
@@ -108,11 +110,11 @@ func TestAgentWaitCancellationCancelsJob(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			started := make(chan struct{})
 			cancelled := make(chan struct{})
-			mgr, reg := newAgentTestRegistry(t, func(ctx context.Context, _ job.RunEnv) (string, error) {
+			mgr, reg := newAgentTestRegistry(t, func(ctx context.Context, _ job.RunEnv) iter.Seq2[job.Event, error] {
 				close(started)
 				<-ctx.Done()
 				close(cancelled)
-				return "", ctx.Err()
+				return jobtest.Done("", ctx.Err())
 			})
 
 			spawnRes, err := reg["agent_spawn"].Run(t.Context(), json.RawMessage(`{"prompt":"slow"}`))
@@ -164,11 +166,11 @@ func TestAgentWaitCancellationCancelsJob(t *testing.T) {
 func TestAgentWaitParentDeadlineCancelsJob(t *testing.T) {
 	started := make(chan struct{})
 	cancelled := make(chan struct{})
-	mgr, reg := newAgentTestRegistry(t, func(ctx context.Context, _ job.RunEnv) (string, error) {
+	mgr, reg := newAgentTestRegistry(t, func(ctx context.Context, _ job.RunEnv) iter.Seq2[job.Event, error] {
 		close(started)
 		<-ctx.Done()
 		close(cancelled)
-		return "", ctx.Err()
+		return jobtest.Done("", ctx.Err())
 	})
 
 	spawnRes, err := reg["agent_spawn"].Run(t.Context(), json.RawMessage(`{"prompt":"slow"}`))
@@ -211,9 +213,7 @@ func TestAgentWaitParentDeadlineCancelsJob(t *testing.T) {
 func TestAgentWaitPreservesFullSummary(t *testing.T) {
 	// Important conclusions can appear after the former 12,000-byte cutoff.
 	summary := strings.Repeat("分析结果：保留完整上下文。\n", 2000) + "Final conclusion: fix the root cause.\n"
-	_, reg := newAgentTestRegistry(t, func(_ context.Context, _ job.RunEnv) (string, error) {
-		return summary, nil
-	})
+	_, reg := newAgentTestRegistry(t, jobtest.Completed(summary, nil))
 	spawnRes, err := reg["agent_spawn"].Run(t.Context(), json.RawMessage(`{"prompt":"investigate"}`))
 	require.NoError(t, err)
 	var spawned struct {
@@ -236,9 +236,9 @@ func TestAgentWaitPreservesFullSummary(t *testing.T) {
 }
 
 func TestAgentToolsSpawnRoleWorker(t *testing.T) {
-	_, reg := newAgentTestRegistry(t, func(_ context.Context, env job.RunEnv) (string, error) {
+	_, reg := newAgentTestRegistry(t, func(_ context.Context, env job.RunEnv) iter.Seq2[job.Event, error] {
 		assert.Equal(t, job.RoleWorker, env.Job.Role)
-		return "done", nil
+		return jobtest.Done("done", nil)
 	})
 	raw, _ := json.Marshal(map[string]any{
 		"prompt": "implement x",
@@ -270,9 +270,7 @@ func TestAgentToolsSpawnRoleWorker(t *testing.T) {
 }
 
 func TestAgentSpawnDetailAlwaysIncludesRole(t *testing.T) {
-	_, reg := newAgentTestRegistry(t, func(_ context.Context, _ job.RunEnv) (string, error) {
-		return "x", nil
-	})
+	_, reg := newAgentTestRegistry(t, jobtest.Completed("x", nil))
 	detail := reg["agent_spawn"].DetailFromArgs
 	require.NotNil(t, detail)
 
@@ -285,18 +283,16 @@ func TestAgentSpawnDetailAlwaysIncludesRole(t *testing.T) {
 }
 
 func TestAgentToolsSpawnBadRole(t *testing.T) {
-	_, reg := newAgentTestRegistry(t, func(_ context.Context, _ job.RunEnv) (string, error) {
-		return "x", nil
-	})
+	_, reg := newAgentTestRegistry(t, jobtest.Completed("x", nil))
 	raw, _ := json.Marshal(map[string]any{"prompt": "x", "role": "nope"})
 	_, err := reg["agent_spawn"].Run(t.Context(), raw)
 	require.ErrorContains(t, err, "available: explore, review, worker, planner")
 }
 
 func TestAgentToolsSpawnCustomRole(t *testing.T) {
-	_, reg := newAgentTestRegistry(t, func(_ context.Context, env job.RunEnv) (string, error) {
+	_, reg := newAgentTestRegistry(t, func(_ context.Context, env job.RunEnv) iter.Seq2[job.Event, error] {
 		assert.Equal(t, job.Role("planner"), env.Job.Role)
-		return "planned", nil
+		return jobtest.Done("planned", nil)
 	})
 	raw, _ := json.Marshal(map[string]any{"prompt": "x", "role": "planner"})
 	res, err := reg["agent_spawn"].Run(t.Context(), raw)
@@ -321,12 +317,12 @@ func TestDefaultToolsExcludeAgent(t *testing.T) {
 func TestAgentToolsDualSpawnWaitKeepsTranscriptsInJobLog(t *testing.T) {
 	var mu sync.Mutex
 	seen := map[string]bool{}
-	mgr, reg := newAgentTestRegistry(t, func(_ context.Context, env job.RunEnv) (string, error) {
+	mgr, reg := newAgentTestRegistry(t, func(_ context.Context, env job.RunEnv) iter.Seq2[job.Event, error] {
 		mu.Lock()
 		seen[env.Job.Description] = true
 		mu.Unlock()
 		env.Log(strings.Repeat("child-trace-line\n", 200))
-		return "summary:" + env.Job.Description, nil
+		return jobtest.Done("summary:"+env.Job.Description, nil)
 	})
 
 	spawn := func(desc string) string {

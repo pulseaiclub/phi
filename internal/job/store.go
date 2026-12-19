@@ -23,7 +23,7 @@ type Store interface {
 	Save(Meta) error
 	Load(id string) (Meta, error)
 	AppendEvent(id, message string) error
-	ReadEvents(id string, limit int) ([]Event, error)
+	ReadEvents(id string, limit int) ([]LogEvent, error)
 	WriteResult(id, summary string) error
 	ReadResult(id string) (string, error)
 	ListIDs() ([]string, error)
@@ -92,7 +92,7 @@ func (s *fileStore) Load(id string) (Meta, error) {
 }
 
 func (s *fileStore) AppendEvent(id, message string) error {
-	ev := Event{Time: time.Now().UTC(), Message: message}
+	ev := LogEvent{Time: time.Now().UTC(), Message: message}
 	line, err := json.Marshal(ev)
 	if err != nil {
 		return err
@@ -106,7 +106,7 @@ func (s *fileStore) AppendEvent(id, message string) error {
 	return err
 }
 
-func (s *fileStore) ReadEvents(id string, limit int) ([]Event, error) {
+func (s *fileStore) ReadEvents(id string, limit int) ([]LogEvent, error) {
 	data, err := os.ReadFile(filepath.Join(s.root, id, eventsFile))
 	if err != nil {
 		if os.IsNotExist(err) {
@@ -115,12 +115,12 @@ func (s *fileStore) ReadEvents(id string, limit int) ([]Event, error) {
 		return nil, err
 	}
 	lines := strings.Split(strings.TrimRight(string(data), "\n"), "\n")
-	out := make([]Event, 0, len(lines))
+	out := make([]LogEvent, 0, len(lines))
 	for _, line := range lines {
 		if line == "" {
 			continue
 		}
-		var ev Event
+		var ev LogEvent
 		if err := json.Unmarshal([]byte(line), &ev); err != nil {
 			continue
 		}
