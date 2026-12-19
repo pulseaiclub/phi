@@ -66,7 +66,9 @@ Unknown names are logged and ignored. An empty or missing `tools:` means
 
 - Custom roles inherit the parent session's model; the three built-ins also
   accept per-role model overrides (`agents.models` in config.yaml).
-- Roles are resolved at spawn time, so specs added mid-session apply on the
-  next engine rebuild.
+- Child roles resolve at spawn time, so specs added mid-session apply to the
+  next sub-agent immediately; the parent's `agent_spawn` role list and system
+  prompt refresh when the session's engine is rebuilt (e.g. toggling
+  sub-agents or switching sessions).
 - Children never get `agent_*` tools: a sub-agent cannot spawn further
   sub-agents, regardless of its spec.

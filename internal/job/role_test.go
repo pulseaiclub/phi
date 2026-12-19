@@ -1,6 +1,7 @@
 package job_test
 
 import (
+	"strings"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -39,7 +40,8 @@ func TestParseRole(t *testing.T) {
 	})
 
 	t.Run("rejects malformed slugs", func(t *testing.T) {
-		for _, slug := range []string{"-lead", "has space", "ünicode", "toolong-" + string(make([]byte, 0)) + "000000000000000000000000000000000000000000000000000000000000000000000"} {
+		tooLong := strings.Repeat("a", 65)
+		for _, slug := range []string{"-lead", "has space", "ünicode", tooLong} {
 			_, err := job.ParseRole(slug)
 			require.ErrorIs(t, err, job.ErrInvalid, slug)
 		}

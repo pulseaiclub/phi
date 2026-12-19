@@ -8,6 +8,9 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
+
+	"github.com/pulseaiclub/phi/internal/debuglog"
+	"github.com/pulseaiclub/phi/internal/job"
 )
 
 //go:embed agents/*.md
@@ -41,17 +44,15 @@ var (
 // source in errors (file name or "builtin").
 func ParseSpec(name, content string) (*Spec, error) {
 	content = strings.ReplaceAll(content, "\r\n", "\n")
-	if !strings.HasPrefix(content, frontmatterDelim+"\n") && content != frontmatterDelim {
-		return nil, ErrSpecFrontmatter
-	}
-	parts := strings.SplitN(content, frontmatterDelim, 3)
-	if len(parts) < 3 {
-		return nil, ErrSpecFrontmatterOp
+	content = strings.TrimPrefix(content, "\ufeff") // editors love BOMs
+	fm, body, err := splitFrontmatter(content)
+	if err != nil {
+		return nil, err
 	}
 
 	spec := &Spec{Path: name}
 	var tools []string
-	lines := strings.Split(parts[1], "\n")
+	lines := strings.Split(fm, "\n")
 	for i := 0; i < len(lines); i++ {
 		trimmed := strings.TrimSpace(lines[i])
 		if trimmed == "" || strings.HasPrefix(trimmed, "#") {
@@ -100,7 +101,14 @@ func ParseSpec(name, content string) (*Spec, error) {
 	if spec.Name == "" {
 		return nil, ErrSpecMissingName
 	}
-	spec.Body = strings.TrimSpace(parts[2])
+	// Role names feed job.ParseRole at spawn, which lowercases; a spec name
+	// that is not a slug (after the same fold) could never be spawned, so it
+	// is rejected here instead of becoming a dead catalog entry.
+	spec.Name = strings.ToLower(spec.Name)
+	if !job.ValidRoleName(spec.Name) {
+		return nil, fmt.Errorf("%w: name %q must be a [a-z][a-z0-9_-]* slug (max 64 chars)", ErrSpecInvalid, spec.Name)
+	}
+	spec.Body = strings.TrimSpace(body)
 	if spec.Body == "" {
 		return nil, ErrSpecMissingBody
 	}
@@ -108,6 +116,23 @@ func ParseSpec(name, content string) (*Spec, error) {
 }
 
 const frontmatterDelim = "---"
+
+// splitFrontmatter splits content into frontmatter and body on delimiter
+// lines. Splitting on the bare "---" substring would corrupt values that
+// contain it, so only a line that is exactly "---" counts.
+func splitFrontmatter(content string) (fm, body string, err error) {
+	lines := strings.Split(content, "\n")
+	if strings.TrimSpace(lines[0]) != frontmatterDelim {
+		return "", "", ErrSpecFrontmatter
+	}
+	for i := 1; i < len(lines); i++ {
+		if strings.TrimSpace(lines[i]) != frontmatterDelim {
+			continue
+		}
+		return strings.Join(lines[1:i], "\n"), strings.Join(lines[i+1:], "\n"), nil
+	}
+	return "", "", ErrSpecFrontmatterOp
+}
 
 // readBlockTokens collects "- item" entries after a bare "tools:" key and
 // returns the index of the last consumed line. Blank lines are skipped; the
@@ -186,20 +211,26 @@ func LoadSpecs(dirs []string) []*Spec {
 	builtinCount := len(specs)
 	index := make(map[string]int, builtinCount)
 	for i, s := range specs {
-		index[strings.ToLower(s.Name)] = i
+		index[s.Name] = i // names are slugs since ParseSpec
 	}
+	claimed := make(map[string]struct{}) // names already decided by an earlier dir
 	for _, dir := range dirs {
 		dir = strings.TrimSpace(dir)
 		if dir == "" {
 			continue
 		}
 		for _, spec := range loadSpecDir(dir) {
-			key := strings.ToLower(spec.Name)
+			key := spec.Name
 			if i, dup := index[key]; dup {
-				// A built-in is replaced in its canonical position; an earlier
-				// custom spec (higher-priority directory) already won.
+				// First spec to claim a name wins: a built-in is replaced in
+				// its canonical position, and no later directory overwrites an
+				// earlier directory's choice.
 				if i < builtinCount {
+					if _, taken := claimed[key]; taken {
+						continue
+					}
 					specs[i] = spec
+					claimed[key] = struct{}{}
 				}
 				continue
 			}
@@ -224,10 +255,14 @@ func loadSpecDir(dir string) []*Spec {
 		path := filepath.Join(dir, entry.Name())
 		content, err := os.ReadFile(path)
 		if err != nil {
+			debuglog.Logf("agents: spec %s: %v", path, err)
 			continue
 		}
 		spec, err := ParseSpec(path, string(content))
 		if err != nil {
+			// One malformed file must not hide the rest, but it should not
+			// vanish either: a dropped custom role is hard to notice otherwise.
+			debuglog.Logf("agents: spec %s: %v", path, err)
 			continue
 		}
 		specs = append(specs, spec)

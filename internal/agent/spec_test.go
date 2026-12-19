@@ -57,6 +57,7 @@ func TestParseSpecErrors(t *testing.T) {
 		{"missing name", "---\ndescription: d\n---\n\nbody\n", agent.ErrSpecMissingName},
 		{"empty body", "---\nname: x\n---\n", agent.ErrSpecMissingBody},
 		{"bad line", "---\nname\n---\n\nbody\n", agent.ErrSpecInvalid},
+		{"name not a slug", "---\nname: has space\n---\n\nbody\n", agent.ErrSpecInvalid},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
@@ -64,6 +65,38 @@ func TestParseSpecErrors(t *testing.T) {
 			require.ErrorIs(t, err, tc.want)
 		})
 	}
+}
+
+func TestParseSpecFoldedName(t *testing.T) {
+	// job.ParseRole lowercases at spawn, so the spec name folds too —
+	// otherwise a "Planner" spec could be listed but never spawned.
+	spec, err := agent.ParseSpec("x.md", "---\nname: Planner\n---\n\nbody\n")
+	require.NoError(t, err)
+	assert.Equal(t, "planner", spec.Name)
+}
+
+func TestParseSpecFrontmatterValueWithDashes(t *testing.T) {
+	// "---" inside a value must not split the frontmatter.
+	spec, err := agent.ParseSpec("x.md", "---\ndescription: alpha --- beta\nname: x\n---\n\nbody\n")
+	require.NoError(t, err)
+	assert.Equal(t, "alpha --- beta", spec.Description)
+	assert.Equal(t, "body", spec.Body)
+}
+
+func TestParseSpecBodyWithDashes(t *testing.T) {
+	spec, err := agent.ParseSpec("x.md", "---\nname: x\n---\n\nintro\n\n---\n\noutro\n")
+	require.NoError(t, err)
+	assert.Equal(t, "intro\n\n---\n\noutro", spec.Body)
+}
+
+func TestParseSpecKeyAfterBlockList(t *testing.T) {
+	spec, err := agent.ParseSpec(
+		"x.md",
+		"---\nname: x\ntools:\n  - read-only\n\ndescription: after the block\n---\n\nbody\n",
+	)
+	require.NoError(t, err)
+	assert.Equal(t, []string{"read-only"}, spec.Tools)
+	assert.Equal(t, "after the block", spec.Description)
 }
 
 func TestParseSpecCRLF(t *testing.T) {
@@ -124,6 +157,19 @@ func TestLoadSpecsFirstDirWins(t *testing.T) {
 
 	spec := agent.ResolveSpec("planner", []string{proj, user})
 	assert.Equal(t, "project version", spec.Body)
+}
+
+func TestLoadSpecsProjectOverridesUserOverridesBuiltin(t *testing.T) {
+	proj := t.TempDir()
+	user := t.TempDir()
+	spec := func(desc string) []byte {
+		return []byte("---\nname: explore\ndescription: " + desc + "\n---\n\nbody\n")
+	}
+	require.NoError(t, os.WriteFile(filepath.Join(proj, "explore.md"), spec("project"), 0o600))
+	require.NoError(t, os.WriteFile(filepath.Join(user, "explore.md"), spec("user"), 0o600))
+
+	got := agent.ResolveSpec("explore", []string{proj, user})
+	assert.Equal(t, "project", got.Description, "the project dir must win over the user dir")
 }
 
 func TestLoadSpecsSkipsInvalidFiles(t *testing.T) {

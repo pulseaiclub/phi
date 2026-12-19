@@ -9,12 +9,13 @@ import (
 )
 
 func TestBuildAgentsEnabledToggle(t *testing.T) {
-	with := Build("", nil, true, "", 4, nil)
+	with := Build("", nil, true, "`explore` (default) — recon", 4, nil)
 	without := Build("", nil, false, "", 0, nil)
 
 	require.Contains(t, with, "agent_spawn")
-	require.Contains(t, with, "Sub-agents:")
+	require.Contains(t, with, "Sub-agents: `explore` (default) — recon.")
 	require.Contains(t, with, "At most 4 sub-agents run concurrently")
+	require.NotContains(t, with, "Sub-agents: .", "an empty catalog must hide the role list, not render a blank")
 	require.NotContains(t, without, "agent_spawn")
 	require.NotContains(t, without, "sub-agents run concurrently")
 	require.Contains(t, without, "`find` / `grep` / `ls` yourself")

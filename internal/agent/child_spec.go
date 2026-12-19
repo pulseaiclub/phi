@@ -31,18 +31,30 @@ func SpecForRole(role job.Role, agentDirs, skillPaths []string) ChildSpec {
 // usable selection the role falls back to the read-only set, so a typo in a
 // custom spec degrades to no write access instead of too much.
 func specTools(spec *Spec, skillPaths []string) []tooldef.Tool {
-	readonly := tools.ReadonlyTools(nil, skillPaths...)
-	full := tools.DefaultTools(nil, skillPaths...)
+	// Both sets are built lazily: a read-only spec never pays for the full list.
+	var readonly, full []tooldef.Tool
+	readonlySet := func() []tooldef.Tool {
+		if readonly == nil {
+			readonly = tools.ReadonlyTools(nil, skillPaths...)
+		}
+		return readonly
+	}
+	fullSet := func() []tooldef.Tool {
+		if full == nil {
+			full = tools.DefaultTools(nil, skillPaths...)
+		}
+		return full
+	}
 
 	var out []tooldef.Tool
 	for _, tok := range spec.Tools {
 		switch tok {
 		case "read-only":
-			out = mergeTools(out, readonly)
+			out = mergeTools(out, readonlySet())
 		case "default":
-			out = mergeTools(out, full)
+			out = mergeTools(out, fullSet())
 		default:
-			if t, ok := findTool(tok, full); ok {
+			if t, ok := findTool(tok, fullSet()); ok {
 				out = mergeTools(out, []tooldef.Tool{t})
 			} else {
 				debuglog.Logf("agents: spec %q: unknown tool %q ignored", spec.Name, tok)
@@ -50,7 +62,7 @@ func specTools(spec *Spec, skillPaths []string) []tooldef.Tool {
 		}
 	}
 	if out == nil {
-		return readonly
+		return readonlySet()
 	}
 	return out
 }

@@ -1,6 +1,6 @@
 ---
 name: worker
-description: Implement a scoped, self-contained change and verify it with tests.
+description: Implement a scoped, self-contained change — read/write/edit plus bash.
 tools: [default]
 ---
 

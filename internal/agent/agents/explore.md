@@ -1,6 +1,6 @@
 ---
 name: explore
-description: Recon the codebase without edits and return dense findings the parent can act on.
+description: Recon the codebase — read-only tools plus bash, no edits.
 tools: [read-only]
 ---
 

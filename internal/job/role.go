@@ -23,6 +23,13 @@ const (
 // rolePattern limits custom role names to filesystem- and log-friendly slugs.
 var rolePattern = regexp.MustCompile(`^[a-z][a-z0-9_-]{0,63}$`)
 
+// ValidRoleName reports whether s is a well-formed role name: the slug shape
+// agent spec files must use, so parse-time validation and spawn-time
+// normalization agree on what a custom role can be called.
+func ValidRoleName(s string) bool {
+	return rolePattern.MatchString(s)
+}
+
 // ParseRole normalizes a role string: trim and lowercase; empty → explore.
 // Built-in roles pass through, and any slug (see rolePattern) is accepted so
 // agent spec files can define new roles; spec resolution decides later
