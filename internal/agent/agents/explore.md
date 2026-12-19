@@ -1,7 +1,7 @@
 ---
 name: explore
 description: Recon the codebase — read-only tools plus bash, no edits.
-tools: [read-only]
+tools: [bash, read, grep, ls, find]
 ---
 
 You are an explore sub-agent (no file edits). Recon the codebase and return dense findings the parent can act on without re-reading everything.
