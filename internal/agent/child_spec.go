@@ -17,13 +17,25 @@ type ChildSpec struct {
 // SpecForRole returns tools and a closing hint for a role, resolved against
 // the built-in specs plus any custom specs in agentDirs. The spec itself is
 // job-domain state (see internal/job); this wires it to concrete tools.
-func SpecForRole(role job.Role, agentDirs, skillPaths []string) ChildSpec {
-	spec := job.ResolveSpec(string(role), agentDirs)
+//
+// An empty role keeps the legacy default (explore) — fresh jobs always carry
+// a normalized role, so only direct construction hits that branch. A named
+// role that no spec defines is an error: the job must fail rather than
+// silently run as another role after its spec file changed on disk.
+func SpecForRole(role job.Role, agentDirs, skillPaths []string) (ChildSpec, error) {
+	name := string(role)
+	if name == "" {
+		name = string(job.RoleExplore)
+	}
+	spec, err := job.LookupSpec(name, agentDirs)
+	if err != nil {
+		return ChildSpec{}, err
+	}
 	return ChildSpec{
 		Role:  job.Role(spec.Name),
 		Tools: specTools(spec, skillPaths),
 		Hint:  spec.Body,
-	}
+	}, nil
 }
 
 // specTools maps a spec's tool names onto concrete tools, in order. An

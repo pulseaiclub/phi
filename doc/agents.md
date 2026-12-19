@@ -72,3 +72,6 @@ write access instead of too much.
   sub-agents or switching sessions).
 - Children never get `agent_*` tools: a sub-agent cannot spawn further
   sub-agents, regardless of its spec.
+- A child job fails when its role no longer resolves to a spec (for example,
+  the spec file was deleted after the role was listed). It never silently
+  runs as a different role; an unset role still defaults to explore.

@@ -378,7 +378,9 @@ func TestAgentToolsDualSpawnWaitKeepsTranscriptsInJobLog(t *testing.T) {
 }
 
 func TestChildToolsExcludeAgentAndWriteTools(t *testing.T) {
-	for _, tool := range agent.SpecForRole(job.RoleExplore, nil, nil).Tools {
+	exploreSpec, err := agent.SpecForRole(job.RoleExplore, nil, nil)
+	require.NoError(t, err)
+	for _, tool := range exploreSpec.Tools {
 		assert.NotEqual(t, "agent_spawn", tool.Definition.Name)
 		assert.False(t, strings.HasPrefix(tool.Definition.Name, "agent_"))
 		assert.NotEqual(t, "write", tool.Definition.Name)

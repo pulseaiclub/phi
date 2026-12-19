@@ -16,7 +16,6 @@ import (
 	domain "github.com/pulseaiclub/phi/internal/core"
 	"github.com/pulseaiclub/phi/internal/extension"
 	"github.com/pulseaiclub/phi/internal/extension/core"
-	"github.com/pulseaiclub/phi/internal/job"
 	"github.com/pulseaiclub/phi/internal/session"
 	"github.com/pulseaiclub/phi/internal/tools/tooldef"
 )
@@ -322,7 +321,7 @@ func main() {
 		domain.ModelConfig{Name: "test"},
 		childSession,
 		r,
-		SpecForRole(job.RoleExplore, nil, nil).Tools,
+		mustExploreSpec(t).Tools,
 	)
 	require.NoError(t, err)
 	assert.Equal(t, parentTools, api.GetAllTools())

@@ -26,6 +26,10 @@ This project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.htm
 
 ### Changed
 
+- A sub-agent job whose role spec no longer resolves at run time (file
+  deleted or invalid after the role was admitted) now fails with a clear
+  error instead of silently running the `explore` role.
+
 - Sub-agent roles now render as capitalized badges with a shaded green
   background and a light-green foreground (≥4.5:1 contrast), so badge text
   stays readable on light terminals; their task labels are unchanged.

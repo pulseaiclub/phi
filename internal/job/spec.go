@@ -38,6 +38,10 @@ var (
 	ErrSpecInvalid       = errors.New("agent spec frontmatter is invalid")
 	ErrSpecMissingName   = errors.New(`agent spec needs a "name:" field`)
 	ErrSpecMissingBody   = errors.New("agent spec body is empty")
+	// ErrSpecNotFound reports a role name that no spec defines. Fresh jobs
+	// fail on it instead of silently running another role; only the legacy
+	// unset-role path (agent.SpecForRole) falls back to explore.
+	ErrSpecNotFound = errors.New("no agent spec defines role")
 )
 
 // ParseSpec parses one agent spec from markdown content. name labels the
@@ -273,21 +277,31 @@ func loadSpecDir(dir string) []*Spec {
 	return specs
 }
 
-// ResolveSpec returns the spec for a role name, falling back to the explore
-// spec when the name matches nothing (empty or unknown legacy roles). Custom
-// specs from dirs can replace built-ins by name.
-func ResolveSpec(role string, dirs []string) *Spec {
-	specs := LoadSpecs(dirs)
+// LookupSpec returns the spec defining a role name: exact match first, then
+// a case-insensitive fold. Custom specs from dirs can replace built-ins by
+// name. It errors when nothing matches so callers can reject the job instead
+// of silently running it as another role.
+func LookupSpec(role string, dirs []string) (*Spec, error) {
+	spec, ok := findSpec(LoadSpecs(dirs), role)
+	if !ok {
+		return nil, fmt.Errorf("%w %q", ErrSpecNotFound, role)
+	}
+	return spec, nil
+}
+
+// findSpec matches a trimmed role name against specs: exact first, then a
+// case-insensitive fold.
+func findSpec(specs []*Spec, role string) (*Spec, bool) {
 	role = strings.TrimSpace(role)
 	for _, s := range specs {
 		if s.Name == role {
-			return s
+			return s, true
 		}
 	}
 	for _, s := range specs {
 		if strings.EqualFold(s.Name, role) {
-			return s
+			return s, true
 		}
 	}
-	return specs[0] // explore is always first; a builtin parse failure panics at init
+	return nil, false
 }

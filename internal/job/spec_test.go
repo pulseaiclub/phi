@@ -131,8 +131,8 @@ func TestLoadSpecsCustomAddsRole(t *testing.T) {
 
 	assert.Equal(t, []string{"explore", "review", "worker", "planner"}, specNames(job.LoadSpecs([]string{dir})))
 
-	resolved := job.ResolveSpec("planner", []string{dir})
-	require.NotNil(t, resolved)
+	resolved, err := job.LookupSpec("planner", []string{dir})
+	require.NoError(t, err)
 	assert.Equal(t, "planner", resolved.Name)
 }
 
@@ -141,7 +141,8 @@ func TestLoadSpecsCustomOverridesBuiltin(t *testing.T) {
 	require.NoError(t, os.WriteFile(filepath.Join(dir, "explore.md"),
 		[]byte("---\nname: explore\ndescription: custom explore\ntools: [bash]\n---\n\nrewritten body\n"), 0o600))
 
-	spec := job.ResolveSpec("explore", []string{dir})
+	spec, err := job.LookupSpec("explore", []string{dir})
+	require.NoError(t, err)
 	assert.Equal(t, "custom explore", spec.Description)
 	assert.Equal(t, "rewritten body", spec.Body)
 	assert.Equal(t, []string{"bash"}, spec.Tools)
@@ -155,7 +156,8 @@ func TestLoadSpecsFirstDirWins(t *testing.T) {
 	require.NoError(t, os.WriteFile(filepath.Join(user, "planner.md"),
 		[]byte("---\nname: planner\n---\n\nuser version\n"), 0o600))
 
-	spec := job.ResolveSpec("planner", []string{proj, user})
+	spec, err := job.LookupSpec("planner", []string{proj, user})
+	require.NoError(t, err)
 	assert.Equal(t, "project version", spec.Body)
 }
 
@@ -168,7 +170,8 @@ func TestLoadSpecsProjectOverridesUserOverridesBuiltin(t *testing.T) {
 	require.NoError(t, os.WriteFile(filepath.Join(proj, "explore.md"), spec("project"), 0o600))
 	require.NoError(t, os.WriteFile(filepath.Join(user, "explore.md"), spec("user"), 0o600))
 
-	got := job.ResolveSpec("explore", []string{proj, user})
+	got, err := job.LookupSpec("explore", []string{proj, user})
+	require.NoError(t, err)
 	assert.Equal(t, "project", got.Description, "the project dir must win over the user dir")
 }
 
@@ -182,11 +185,15 @@ func TestLoadSpecsSkipsInvalidFiles(t *testing.T) {
 	assert.Equal(t, []string{"explore", "review", "worker"}, specNames(job.LoadSpecs([]string{dir})))
 }
 
-func TestResolveSpecUnknownFallsBackToExplore(t *testing.T) {
-	assert.Equal(t, "explore", job.ResolveSpec("nonexistent", nil).Name)
-	assert.Equal(t, "explore", job.ResolveSpec("", nil).Name)
+func TestLookupSpecUnknownRoleFails(t *testing.T) {
+	_, err := job.LookupSpec("nonexistent", nil)
+	require.ErrorIs(t, err, job.ErrSpecNotFound)
+	_, err = job.LookupSpec("", nil)
+	require.ErrorIs(t, err, job.ErrSpecNotFound)
 }
 
-func TestResolveSpecCaseInsensitive(t *testing.T) {
-	assert.Equal(t, "worker", job.ResolveSpec("WORKER", nil).Name)
+func TestLookupSpecCaseInsensitive(t *testing.T) {
+	spec, err := job.LookupSpec("WORKER", nil)
+	require.NoError(t, err)
+	assert.Equal(t, "worker", spec.Name)
 }

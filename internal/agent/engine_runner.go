@@ -42,7 +42,13 @@ func (r EngineRunner) Run(ctx context.Context, env job.RunEnv) (string, error) {
 		return "", errors.New("agent: EngineRunner requires job Dir")
 	}
 
-	spec := SpecForRole(env.Job.Role, env.Model.AgentPaths, env.Model.SkillPaths)
+	spec, err := SpecForRole(env.Job.Role, env.Model.AgentPaths, env.Model.SkillPaths)
+	if err != nil {
+		// The parent admitted this role from its catalog snapshot; if the
+		// spec is gone by run time, fail the job instead of substituting
+		// another role's definition.
+		return "", fmt.Errorf("%w (spec file deleted or invalid since the session started)", err)
+	}
 	engine, err := r.newEngine(env.Job, env.Model, spec)
 	if err != nil {
 		return "", err
