@@ -54,7 +54,7 @@ make build                     # ./phi
 - Prefer small packages under `internal/`; keep the exported surface small.
 - Tests live beside the code they cover.
 
-1. **No two-phase initialization.** Never create an object and then call mutating methods on it to finish initialization. Pass initial state to the constructor of the object that owns it, via arguments or options. A constructor must not configure an injected dependency through setters. Reserve setters for runtime changes.
+**1. No two-phase initialization.** Never create an object and then call mutating methods on it to finish initialization. Pass initial state to the constructor of the object that owns it, via arguments or options. A constructor must not configure an injected dependency through setters. Reserve setters for runtime changes.
 
 ```go
 func NewObject() *Object {
@@ -65,9 +65,9 @@ func NewObject() *Object {
 }
 ```
 
-2. **One subject, one test file.** Keep all tests for a given function/type/feature in the single `<subject>_test.go` beside it. Never split one subject's tests across multiple files — no "overview" file plus per-area fragments (e.g. editor tests scattered between `editor_test.go` and a separate file). A new test file is only for a new subject; if the subject already has a test file, add tests there.
+**2. One subject, one test file.** Keep all tests for a given function/type/feature in the single `<subject>_test.go` beside it. Never split one subject's tests across multiple files — no "overview" file plus per-area fragments (e.g. editor tests scattered between `editor_test.go` and a separate file). A new test file is only for a new subject; if the subject already has a test file, add tests there.
 
-3. **No test-only API surface.** Never add an option, hook, or exported method whose only caller is a test — production defines the API, tests adapt to it. If a test cannot reach the behavior through the real seams (inject a failing dependency, `t.TempDir()`, drive the public API), the test is telling you the design is wrong, not asking for a backdoor. When a behavior is intentionally sloppy, state that contract in a comment where it lives; don't invent a callback knob to observe it. If a test-only option already slipped in, delete it rather than document it.
+**3. No test-only API surface.** Never add an option, hook, or exported method whose only caller is a test — production defines the API, tests adapt to it. If a test cannot reach the behavior through the real seams (inject a failing dependency, `t.TempDir()`, drive the public API), the test is telling you the design is wrong, not asking for a backdoor. When a behavior is intentionally sloppy, state that contract in a comment where it lives; don't invent a callback knob to observe it. If a test-only option already slipped in, delete it rather than document it.
 
 ```go
 // Bad: no production caller; the only test asserts the callback never fires.
