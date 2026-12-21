@@ -26,36 +26,11 @@ type BranchCommands struct {
 	composer branchComposer
 	// ui gates mutations on the stream guard (HostUI.StreamActive).
 	ui HostUI
-
-	// CurrentBranch reports the checked-out branch name ("" when unavailable).
-	CurrentBranch func(ctx context.Context, dir string) string
-
-	// Git indirections, so tests need no repository.
-	Branches  func(ctx context.Context, dir string) ([]gitx.Branch, error)
-	Recent    func(ctx context.Context, dir string) ([]string, error)
-	Preflight func(ctx context.Context, dir string) (gitx.Status, error)
-	Switch    func(ctx context.Context, dir, ref string) error
-	Create    func(ctx context.Context, dir, name string) error
-	CreateAt  func(ctx context.Context, dir, name, base string) error
-	Remove    func(ctx context.Context, dir, name string) error
 }
 
-// NewBranchCommands builds the /branch handler over the real git.
+// NewBranchCommands builds the /branch handler.
 func NewBranchCommands(bus *controller.Bus, dir string, composer branchComposer, ui HostUI) *BranchCommands {
-	return &BranchCommands{
-		Bus:           bus,
-		Dir:           dir,
-		composer:      composer,
-		ui:            ui,
-		CurrentBranch: pathutil.GitBranch,
-		Branches:      gitx.Branches,
-		Recent:        gitx.Recent,
-		Preflight:     gitx.Preflight,
-		Switch:        gitx.Switch,
-		Create:        gitx.Create,
-		CreateAt:      gitx.CreateAt,
-		Remove:        gitx.Delete,
-	}
+	return &BranchCommands{Bus: bus, Dir: dir, composer: composer, ui: ui}
 }
 
 // Register wires /branch into r.
@@ -80,7 +55,7 @@ func (b *BranchCommands) Show() {
 	}
 	dir := b.dir()
 	ctx := context.Background()
-	branches, err := b.Branches(ctx, dir)
+	branches, err := gitx.Branches(ctx, dir)
 	if err != nil {
 		b.toast(err.Error(), toast.ToastError)
 		return
@@ -90,7 +65,7 @@ func (b *BranchCommands) Show() {
 		return
 	}
 	// Reflog only decides row order; a missing one must not block switching.
-	recent, err := b.Recent(ctx, dir)
+	recent, err := gitx.Recent(ctx, dir)
 	if err != nil {
 		recent = nil
 	}
@@ -122,7 +97,7 @@ func (b *BranchCommands) SwitchOrCreate(name string) {
 		return
 	}
 	dir := b.dir()
-	branches, err := b.Branches(context.Background(), dir)
+	branches, err := gitx.Branches(context.Background(), dir)
 	if err != nil {
 		b.toast(err.Error(), toast.ToastError)
 		return
@@ -143,7 +118,7 @@ func (b *BranchCommands) CreateFrom(name, base string) {
 		return
 	}
 	dir := b.dir()
-	branches, err := b.Branches(context.Background(), dir)
+	branches, err := gitx.Branches(context.Background(), dir)
 	if err != nil {
 		b.toast(err.Error(), toast.ToastError)
 		return
@@ -157,7 +132,7 @@ func (b *BranchCommands) CreateFrom(name, base string) {
 		return
 	}
 	go func() {
-		if err := b.CreateAt(context.Background(), dir, name, ref); err != nil {
+		if err := gitx.CreateAt(context.Background(), dir, name, ref); err != nil {
 			b.toast(err.Error(), toast.ToastError)
 			return
 		}
@@ -218,11 +193,11 @@ func (b *BranchCommands) SwitchTo(name string) {
 	go func() {
 		// git reports "Switched to branch 'main'" even when HEAD is already
 		// there, so answer that case ourselves instead of claiming a move.
-		if b.CurrentBranch != nil && b.CurrentBranch(context.Background(), dir) == name {
+		if pathutil.GitBranch(context.Background(), dir) == name {
 			b.toast("Already on "+name, toast.ToastWarning)
 			return
 		}
-		if err := b.Switch(context.Background(), dir, name); err != nil {
+		if err := gitx.Switch(context.Background(), dir, name); err != nil {
 			b.toast(err.Error(), toast.ToastError)
 			return
 		}
@@ -238,7 +213,7 @@ func (b *BranchCommands) CreateBranch(name string) {
 	}
 	dir := b.dir()
 	go func() {
-		if err := b.Create(context.Background(), dir, name); err != nil {
+		if err := gitx.Create(context.Background(), dir, name); err != nil {
 			b.toast(err.Error(), toast.ToastError)
 			return
 		}
@@ -260,7 +235,7 @@ func (b *BranchCommands) Delete(name string) {
 	}
 	dir := b.dir()
 	ctx := context.Background()
-	branches, err := b.Branches(ctx, dir)
+	branches, err := gitx.Branches(ctx, dir)
 	if err != nil {
 		b.toast(err.Error(), toast.ToastError)
 		return
@@ -281,7 +256,7 @@ func (b *BranchCommands) Delete(name string) {
 		b.toast("Cannot delete "+name+" — switch to another branch first", toast.ToastWarning)
 		return
 	}
-	if err := b.Remove(ctx, dir, name); err != nil {
+	if err := gitx.Delete(ctx, dir, name); err != nil {
 		b.toast(err.Error(), toast.ToastError)
 		return
 	}
@@ -308,11 +283,11 @@ func (b *BranchCommands) refreshOverlay() {
 	}
 	dir := b.dir()
 	ctx := context.Background()
-	branches, err := b.Branches(ctx, dir)
+	branches, err := gitx.Branches(ctx, dir)
 	if err != nil {
 		return
 	}
-	recent, err := b.Recent(ctx, dir)
+	recent, err := gitx.Recent(ctx, dir)
 	if err != nil {
 		recent = nil
 	}
@@ -330,7 +305,7 @@ func (b *BranchCommands) refuse() bool {
 		b.toast("Cannot switch branches while a reply or command is running", toast.ToastWarning)
 		return true
 	}
-	st, err := b.Preflight(context.Background(), b.dir())
+	st, err := gitx.Preflight(context.Background(), b.dir())
 	if err != nil || st.Op == "" {
 		return false
 	}

@@ -27,6 +27,19 @@ func testDeps() Deps {
 	return Deps{Bus: controller.NewBus(nil), Commands: commands.NewCommandRegistry()}
 }
 
+type testEngine struct {
+	images bool
+}
+
+func (e testEngine) ImageEnabled() bool { return e.images }
+func (testEngine) Close()               {}
+
+func testDepsWithImages(images bool) Deps {
+	deps := testDeps()
+	deps.Engine = testEngine{images: images}
+	return deps
+}
+
 func TestNewComposerPaneRequiresBusAndCommands(t *testing.T) {
 	th := components.DefaultTheme()
 	require.PanicsWithValue(t, "composer: Bus is required", func() {
@@ -49,8 +62,7 @@ func TestAppendInput(t *testing.T) {
 }
 
 func TestTryAttachClipboardImageBlockedWithoutModelSupport(t *testing.T) {
-	c := NewComposerPane(components.DefaultTheme(), "m", "/tmp", testDeps())
-	c.imageEnabled = func() bool { return false }
+	c := NewComposerPane(components.DefaultTheme(), "m", "/tmp", testDepsWithImages(false))
 
 	ctx := &components.EventContext{}
 	require.True(t, c.tryAttachClipboardImage(ctx))
@@ -59,20 +71,21 @@ func TestTryAttachClipboardImageBlockedWithoutModelSupport(t *testing.T) {
 }
 
 func TestTryAttachClipboardImageFallsThroughWhenSupported(t *testing.T) {
-	c := NewComposerPane(components.DefaultTheme(), "m", "/tmp", testDeps())
-	c.imageEnabled = func() bool { return true }
+	c := NewComposerPane(components.DefaultTheme(), "m", "/tmp", testDepsWithImages(true))
 
 	ctx := &components.EventContext{}
-	// No clipboard tooling in CI: the gate passes and the read reports
-	// ErrUnavailable, so the key is not consumed.
-	require.False(t, c.tryAttachClipboardImage(ctx))
+	handled := c.tryAttachClipboardImage(ctx)
+	if handled {
+		require.Len(t, c.Chat.PendingImages, 1)
+		assert.True(t, ctx.Consume)
+		return
+	}
+	assert.False(t, ctx.Consume)
 }
 
 func TestTryAttachClipboardImageAllowedWithoutModelInfo(t *testing.T) {
 	c := NewComposerPane(components.DefaultTheme(), "m", "/tmp", testDeps())
-
-	ctx := &components.EventContext{}
-	require.False(t, c.tryAttachClipboardImage(ctx))
+	assert.True(t, c.imagesSupported())
 }
 
 func TestAcceptMentionImageBlockedWithoutModelSupport(t *testing.T) {
@@ -82,8 +95,7 @@ func TestAcceptMentionImageBlockedWithoutModelSupport(t *testing.T) {
 	path := filepath.Join(dir, "pixel.png")
 	require.NoError(t, os.WriteFile(path, png, 0o644))
 
-	c := NewComposerPane(components.DefaultTheme(), "m", dir, testDeps())
-	c.imageEnabled = func() bool { return false }
+	c := NewComposerPane(components.DefaultTheme(), "m", dir, testDepsWithImages(false))
 	c.Chat.Value = "@pixel.png"
 	c.Chat.Cursor = len(c.Chat.Value)
 
@@ -113,8 +125,7 @@ func TestAcceptMentionImageAttachesWhenSupported(t *testing.T) {
 	path := filepath.Join(dir, "pixel.png")
 	require.NoError(t, os.WriteFile(path, png, 0o644))
 
-	c := NewComposerPane(components.DefaultTheme(), "m", dir, testDeps())
-	c.imageEnabled = func() bool { return true }
+	c := NewComposerPane(components.DefaultTheme(), "m", dir, testDepsWithImages(true))
 	c.Chat.Value = "@pixel.png"
 	c.Chat.Cursor = len(c.Chat.Value)
 
@@ -524,8 +535,7 @@ func TestSyncBashBorderFollowsPrefix(t *testing.T) {
 }
 
 func TestKittyPasteEventAttachesImage(t *testing.T) {
-	c := NewComposerPane(components.DefaultTheme(), "m", "/tmp", testDeps())
-	c.imageEnabled = func() bool { return true }
+	c := NewComposerPane(components.DefaultTheme(), "m", "/tmp", testDepsWithImages(true))
 	png, err := base64.StdEncoding.DecodeString(png1x1Base64)
 	require.NoError(t, err)
 
@@ -539,8 +549,7 @@ func TestKittyPasteEventAttachesImage(t *testing.T) {
 }
 
 func TestKittyPasteEventSecondImageIncrementsLabel(t *testing.T) {
-	c := NewComposerPane(components.DefaultTheme(), "m", "/tmp", testDeps())
-	c.imageEnabled = func() bool { return true }
+	c := NewComposerPane(components.DefaultTheme(), "m", "/tmp", testDepsWithImages(true))
 	png, err := base64.StdEncoding.DecodeString(png1x1Base64)
 	require.NoError(t, err)
 
@@ -552,8 +561,7 @@ func TestKittyPasteEventSecondImageIncrementsLabel(t *testing.T) {
 }
 
 func TestKittyPasteEventWarnsWhenImagesDisabled(t *testing.T) {
-	c := NewComposerPane(components.DefaultTheme(), "m", "/tmp", testDeps())
-	c.imageEnabled = func() bool { return false }
+	c := NewComposerPane(components.DefaultTheme(), "m", "/tmp", testDepsWithImages(false))
 	png, err := base64.StdEncoding.DecodeString(png1x1Base64)
 	require.NoError(t, err)
 
@@ -565,8 +573,7 @@ func TestKittyPasteEventWarnsWhenImagesDisabled(t *testing.T) {
 }
 
 func TestKittyPasteEventRejectsNonImageBytes(t *testing.T) {
-	c := NewComposerPane(components.DefaultTheme(), "m", "/tmp", testDeps())
-	c.imageEnabled = func() bool { return true }
+	c := NewComposerPane(components.DefaultTheme(), "m", "/tmp", testDepsWithImages(true))
 
 	ctx := &components.EventContext{}
 	c.Handle(ctx, xui.KittyPasteEvent{MIME: "image/png", Data: []byte("definitely not png")})

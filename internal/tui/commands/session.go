@@ -26,9 +26,6 @@ type SessionCommands struct {
 	Ext      *ExtCommands
 	composer sessionComposer
 	ui       HostUI
-	// SessionDir / SessionID override Ctrl for tests when set.
-	SessionDir func() string
-	SessionID  func() string
 }
 
 // NewSessionCommands builds session command handlers.
@@ -109,17 +106,10 @@ func (s *SessionCommands) Show() {
 }
 
 func (s *SessionCommands) dirAndID() (dir, currentID string) {
-	if s.SessionDir != nil {
-		dir = s.SessionDir()
-	} else if s.Ctrl != nil {
-		dir = s.Ctrl.SessionDir()
+	if s.Ctrl == nil {
+		return "", ""
 	}
-	if s.SessionID != nil {
-		currentID = s.SessionID()
-	} else if s.Ctrl != nil {
-		currentID = s.Ctrl.SessionID()
-	}
-	return dir, currentID
+	return s.Ctrl.SessionDir(), s.Ctrl.SessionID()
 }
 
 // Accept resumes the chosen session (used by the session list overlay).

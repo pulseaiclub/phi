@@ -1,6 +1,7 @@
 package debuglog
 
 import (
+	"errors"
 	"fmt"
 	"os"
 	"strings"
@@ -66,8 +67,11 @@ func openLocked() error {
 	return nil
 }
 
-// Logf writes a timestamped line when PHI_DEBUG is set.
-func Logf(format string, args ...any) {
+// writeError writes a timestamped line when PHI_DEBUG is set.
+func writeError(err error) {
+	if err == nil {
+		return
+	}
 	mu.Lock()
 	defer mu.Unlock()
 	if !enabledLocked() {
@@ -76,23 +80,28 @@ func Logf(format string, args ...any) {
 	if err := openLocked(); err != nil {
 		return
 	}
-	_, _ = fmt.Fprintf(file, "%s ", time.Now().Format("15:04:05.000"))
-	_, _ = fmt.Fprintf(file, format, args...)
-	if !strings.HasSuffix(format, "\n") {
+	_, _ = fmt.Fprintf(file, "%s %v", time.Now().Format("15:04:05.000"), err)
+	if !strings.HasSuffix(err.Error(), "\n") {
 		_, _ = fmt.Fprintln(file)
 	}
 }
 
-// DumpRunes logs each rune with hex and display-oriented notes.
-func DumpRunes(label, s string) {
+// Handle writes an error to the debug log when PHI_DEBUG is set.
+func Handle(err error) {
+	writeError(err)
+}
+
+// DumpRunesError formats each rune with hex and display-oriented notes.
+func DumpRunesError(label, s string) error {
 	if !Enabled() {
-		return
+		return nil
 	}
 	var b strings.Builder
 	fmt.Fprintf(&b, "%s len=%d runes=%d\n", label, len(s), utf8.RuneCountInString(s))
-	i := 0
+	runeIndex := 0
 	for _, r := range s {
-		fmt.Fprintf(&b, "  [%d] U+%04X %q", i, r, string(r))
+		fmt.Fprintf(&b, "  [%d] U+%04X %q", runeIndex, r, string(r))
+		runeIndex++
 		switch {
 		case r == '\n':
 			b.WriteString(" <NL>")
@@ -104,7 +113,6 @@ func DumpRunes(label, s string) {
 			b.WriteString(" <WIDE?>")
 		}
 		b.WriteByte('\n')
-		i++
 	}
-	Logf("%s", b.String())
+	return errors.New(b.String())
 }

@@ -61,8 +61,7 @@ type ComposerPane struct {
 	onRedraw func()
 
 	requestFocus func(components.Widget)
-	ctrlClose    func()
-	imageEnabled func() bool
+	engine       Engine
 
 	// promptHistory is the per-project recall ring behind Up/Down; nil when
 	// the session directory is unavailable.
@@ -135,10 +134,7 @@ func NewComposerPane(theme components.Theme, modelLabel, cwd string, deps Deps) 
 	if deps.Focus != nil {
 		c.requestFocus = deps.Focus.RequestFocus
 	}
-	if deps.Engine != nil {
-		c.imageEnabled = deps.Engine.ImageEnabled
-		c.ctrlClose = deps.Engine.Close
-	}
+	c.engine = deps.Engine
 	c.bash = newBashSuggest(c, theme)
 	c.bash.predictor = deps.Predictor
 	c.usePromptHistory(deps.History)
@@ -343,7 +339,7 @@ func (c *ComposerPane) rememberPrompt(text string) {
 		return
 	}
 	if err := c.promptHistory.Append(text); err != nil {
-		debuglog.Logf("composer: record prompt history: %v", err)
+		debuglog.Handle(fmt.Errorf("composer: record prompt history: %w", err))
 		return
 	}
 	c.Chat.History = c.promptHistory.Entries()
@@ -637,8 +633,8 @@ func (c *ComposerPane) Handle(ctx *components.EventContext, ev xui.Event) {
 		}
 	case xui.KeyEvent:
 		if ev.CtrlC() {
-			if c.ctrlClose != nil {
-				c.ctrlClose()
+			if c.engine != nil {
+				c.engine.Close()
 			}
 			ctx.Quit = true
 			return
@@ -988,7 +984,7 @@ func (c *ComposerPane) acceptMention(item mention.Item) {
 // imagesSupported is true when the active model opts into image attachments,
 // or when no model callback is wired (tests / partial setup).
 func (c *ComposerPane) imagesSupported() bool {
-	return c.imageEnabled == nil || c.imageEnabled()
+	return c.engine == nil || c.engine.ImageEnabled()
 }
 
 func (c *ComposerPane) warnImagesDisabled() {

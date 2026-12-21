@@ -79,7 +79,7 @@ func registerInterceptShims(api *ext.API, name string, tr transport.Transport) {
 			Event: pxb.EvToolCall, ToolName: ev.ToolName, ToolCallID: ev.ToolCallID, Input: ev.Input,
 		})
 		if err != nil {
-			debuglog.Logf("extension %q: tool_call intercept: %v", name, err)
+			debuglog.Handle(fmt.Errorf("extension %q: tool_call intercept: %w", name, err))
 			return nil
 		}
 		return &ext.ToolCallResult{Block: resp.Block, Reason: resp.Reason, Input: resp.Input, Context: resp.Context}
@@ -90,7 +90,7 @@ func registerInterceptShims(api *ext.API, name string, tr transport.Transport) {
 			Input: ev.Input, Content: ev.Content, IsError: ev.IsError, ErrText: ev.Err,
 		})
 		if err != nil {
-			debuglog.Logf("extension %q: tool_result intercept: %v", name, err)
+			debuglog.Handle(fmt.Errorf("extension %q: tool_result intercept: %w", name, err))
 			return nil
 		}
 		return &ext.ToolResultResult{

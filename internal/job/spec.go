@@ -262,14 +262,14 @@ func loadSpecDir(dir string) []*Spec {
 		path := filepath.Join(dir, entry.Name())
 		content, err := os.ReadFile(path)
 		if err != nil {
-			debuglog.Logf("agents: spec %s: %v", path, err)
+			debuglog.Handle(fmt.Errorf("agents: spec %s: %w", path, err))
 			continue
 		}
 		spec, err := ParseSpec(path, string(content))
 		if err != nil {
 			// One malformed file must not hide the rest, but it should not
 			// vanish either: a dropped custom role is hard to notice otherwise.
-			debuglog.Logf("agents: spec %s: %v", path, err)
+			debuglog.Handle(fmt.Errorf("agents: spec %s: %w", path, err))
 			continue
 		}
 		specs = append(specs, spec)

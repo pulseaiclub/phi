@@ -280,13 +280,13 @@ func (*Runner) handleHostRequest(
 		if err := json.Unmarshal([]byte(req.Arg), &pr); err == nil {
 			ui.Progress(pr)
 		} else {
-			debuglog.Logf("extension: malformed progress request: %v", err)
+			debuglog.Handle(fmt.Errorf("extension: malformed progress request: %w", err))
 		}
 		if hasID {
 			tr.ReplyHost(id, pxb.HostResult{OK: true})
 		}
 	default:
-		debuglog.Logf("extension: unknown host request %q", req.Method)
+		debuglog.Handle(fmt.Errorf("extension: unknown host request %q", req.Method))
 		if hasID {
 			tr.ReplyHost(id, pxb.HostResult{OK: false, Error: "unknown method"})
 		}
@@ -687,7 +687,7 @@ func callToolCall(h any, ev ext.ToolCallEvent, ctx *ext.Context) *ext.ToolCallRe
 	case func(ext.ToolCallEvent, *ext.Context) (*ext.ToolCallResult, error):
 		res, err := fn(ev, ctx)
 		if err != nil {
-			debuglog.Logf("extension: tool_call: %v", err)
+			debuglog.Handle(fmt.Errorf("extension: tool_call: %w", err))
 		}
 		return res
 	default:
@@ -751,7 +751,7 @@ func callNotify(h, payload any, ctx *ext.Context) {
 	}
 	defer func() {
 		if rec := recover(); rec != nil {
-			debuglog.Logf("extension: handler panic: %v", rec)
+			debuglog.Handle(fmt.Errorf("extension: handler panic: %v", rec))
 		}
 	}()
 	v.Call(args)
@@ -764,7 +764,7 @@ func callViaReflect[T any](h, payload any, ctx *ext.Context) *T {
 	}
 	defer func() {
 		if rec := recover(); rec != nil {
-			debuglog.Logf("extension: handler panic: %v", rec)
+			debuglog.Handle(fmt.Errorf("extension: handler panic: %v", rec))
 		}
 	}()
 	outs := v.Call([]reflect.Value{reflect.ValueOf(payload), reflect.ValueOf(ctx)})

@@ -2,6 +2,7 @@ package extension
 
 import (
 	"context"
+	"fmt"
 	"os"
 	"path/filepath"
 
@@ -64,7 +65,7 @@ func LoadWithHost(
 		// A failed extension must not prevent the remaining extensions from loading.
 		if err := f.Load(ctx, env); err != nil {
 			warns = append(warns, loader.Warning{Path: d.Path, Message: err.Error()})
-			debuglog.Logf("extension: load %s: %v", d.Path, err)
+			debuglog.Handle(fmt.Errorf("extension: load %s: %w", d.Path, err))
 			continue
 		}
 		r.AddFiberInitial(f)
