@@ -10,6 +10,21 @@ This project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.htm
 
 ### Added
 
+### Removed
+
+### Changed
+
+### Fixed
+
+### Security
+
+<!-- Released section -->
+<!-- Don't change this section unless doing release -->
+
+## [0.30.7] - 2026-12-21
+
+### Added
+
 - Sub-agent roles are defined by markdown specs, not hardcoded switch
   statements. The built-in `explore` / `review` / `worker` prompts live in
   `internal/job/agents/*.md` (frontmatter: `name`, `description`, `tools`;
@@ -53,9 +68,6 @@ This project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.htm
   sub-agent, while explicit wait timeouts still leave the sub-agent running.
 
 ### Security
-
-<!-- Released section -->
-<!-- Don't change this section unless doing release -->
 
 ## [0.30.6] - 2026-12-15
 
@@ -1927,7 +1939,8 @@ Earlier releases are available from GitHub tags only.
 
 <!-- Released section ended -->
 
-[Unreleased]: https://github.com/pulseaiclub/phi/compare/v0.30.6...HEAD
+[Unreleased]: https://github.com/pulseaiclub/phi/compare/v0.30.7...HEAD
+[0.30.7]: https://github.com/pulseaiclub/phi/releases/tag/v0.30.7
 [0.30.6]: https://github.com/pulseaiclub/phi/releases/tag/v0.30.6
 [0.30.5]: https://github.com/pulseaiclub/phi/releases/tag/v0.30.5
 [0.30.4]: https://github.com/pulseaiclub/phi/releases/tag/v0.30.4
