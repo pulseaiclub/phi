@@ -1,8 +1,9 @@
 package commands
 
 import (
-	"context"
-	"errors"
+	"os"
+	"os/exec"
+	"path/filepath"
 	"strings"
 	"testing"
 	"time"
@@ -24,142 +25,102 @@ func TestBranchCommandRegistersSlash(t *testing.T) {
 }
 
 func TestBranchShowOpensOverlayWithRows(t *testing.T) {
-	branches := []gitx.Branch{{Name: "main", Current: true}, {Name: "fix/x"}}
-	b := stubBranchCommands(branches)
+	dir := branchRepo(t)
+	gitRun(t, dir, "branch", "fix/x")
+	gitRun(t, dir, "checkout", "fix/x")
 	comp := &stubBuiltinComposer{}
-	b.composer = comp
+	b := NewBranchCommands(controller.NewBus(nil), dir, comp, nil)
 
 	b.Show()
 
-	names := make([]string, 0, len(comp.branchItems))
-	for _, item := range comp.branchItems {
-		names = append(names, item.Name)
-	}
-	assert.Equal(t, []string{"main", "fix/x"}, names)
+	assert.ElementsMatch(t, []string{"main", "fix/x"}, branchNames(comp.branchItems))
 	assert.Equal(t, []string{"fix/x"}, comp.branchRecent, "reflog order reaches the picker")
 	assert.NotNil(t, comp.branchAccept, "accept must reach the switch path")
 	assert.NotNil(t, comp.branchDelete, "the picker owns the branch delete path")
 }
 
 func TestBranchRefusesOutsideGitWorktree(t *testing.T) {
+	dir := t.TempDir()
 	bus := controller.NewBus(nil)
-	b := stubBranchCommands([]gitx.Branch{{Name: "main", Current: true}})
-	b.Bus = bus
-	b.Dir = t.TempDir()
-	called := false
-	b.Branches = func(context.Context, string) ([]gitx.Branch, error) {
-		called = true
-		return nil, nil
-	}
+	comp := &stubBuiltinComposer{}
+	b := NewBranchCommands(bus, dir, comp, nil)
 
 	b.Run(nil)
 
-	assert.False(t, called, "branch listing must not run outside a Git worktree")
+	assert.Nil(t, comp.branchAccept, "branch listing must not reach the picker outside a Git worktree")
 	assert.Equal(t, "Branch is only available inside a Git repository", drainToast(t, bus))
 }
 
 func TestBranchMutationRefusesOutsideGitWorktree(t *testing.T) {
+	dir := t.TempDir()
 	bus := controller.NewBus(nil)
-	b := stubBranchCommands([]gitx.Branch{{Name: "main", Current: true}})
-	b.Bus = bus
-	b.Dir = t.TempDir()
-	called := false
-	b.Create = func(context.Context, string, string) error {
-		called = true
-		return nil
-	}
+	b := NewBranchCommands(bus, dir, nil, nil)
 
 	b.Run([]string{"new-work"})
 
-	assert.False(t, called, "branch creation must not run outside a Git worktree")
 	assert.Equal(t, "Branch is only available inside a Git repository", drainToast(t, bus))
+	entries, err := os.ReadDir(dir)
+	require.NoError(t, err)
+	assert.Empty(t, entries, "branch creation must not run outside a Git worktree")
 }
 
 func TestRunWithNameCreatesMissingBranch(t *testing.T) {
+	dir := branchRepo(t)
 	bus := controller.NewBus(nil)
-	b := stubBranchCommands([]gitx.Branch{{Name: "main", Current: true}})
-	b.Bus = bus
-	var created []string
-	b.Create = func(_ context.Context, _, name string) error {
-		created = append(created, name)
-		return nil
-	}
+	b := NewBranchCommands(bus, dir, nil, nil)
 
 	b.Run([]string{"new-work"})
 	waitFor(t, bus, "Created new-work")
 
-	assert.Equal(t, []string{"new-work"}, created)
+	branches := repoBranches(t, dir)
+	assert.True(t, branchBy(t, branches, "new-work").Current, "the new branch is checked out")
+	assert.ElementsMatch(t, []string{"main", "new-work"}, branchNames(branches))
 }
 
 func TestRunWithNameSwitchesExistingBranch(t *testing.T) {
+	dir := branchRepo(t)
+	gitRun(t, dir, "branch", "fix/x")
 	bus := controller.NewBus(nil)
-	b := stubBranchCommands([]gitx.Branch{{Name: "main", Current: true}, {Name: "fix/x"}})
-	b.Bus = bus
-	var switched []string
-	b.Switch = func(_ context.Context, _, ref string) error {
-		switched = append(switched, ref)
-		return nil
-	}
-	created := false
-	b.Create = func(context.Context, string, string) error {
-		created = true
-		return nil
-	}
+	b := NewBranchCommands(bus, dir, nil, nil)
 
 	b.Run([]string{"fix/x"})
 	waitFor(t, bus, "Switched to fix/x")
 
-	assert.Equal(t, []string{"fix/x"}, switched)
-	assert.False(t, created)
+	branches := repoBranches(t, dir)
+	assert.True(t, branchBy(t, branches, "fix/x").Current)
+	assert.ElementsMatch(t, []string{"main", "fix/x"}, branchNames(branches), "no branch was created")
 }
 
 func TestRunWithRemoteNameChecksOutItsLocalBranch(t *testing.T) {
+	dir := branchRepo(t)
+	gitRun(t, dir, "update-ref", "refs/remotes/origin/feat", "HEAD")
 	bus := controller.NewBus(nil)
-	b := stubBranchCommands([]gitx.Branch{
-		{Name: "main", Current: true},
-		{Name: "origin/feat", Remote: true},
-	})
-	b.Bus = bus
-	var switched []string
-	b.Switch = func(_ context.Context, _, ref string) error {
-		switched = append(switched, ref)
-		return nil
-	}
+	b := NewBranchCommands(bus, dir, nil, nil)
 
-	// Both the row id and a typed origin/feat land on the local "feat", which is
-	// what git creates as a tracking branch.
+	// The row id lands on the local "feat", which is what git creates as a
+	// tracking branch.
 	b.Run([]string{"origin/feat"})
 	waitFor(t, bus, "Switched to feat")
-	b.Run([]string{"feat"})
-	waitFor(t, bus, "Switched to feat")
+	assert.True(t, branchBy(t, repoBranches(t, dir), "feat").Current)
 
-	assert.Equal(t, []string{"feat", "feat"}, switched)
+	b.Run([]string{"feat"})
+	waitFor(t, bus, "Already on feat")
 }
 
 func TestRunRejectsOptionLikeNames(t *testing.T) {
+	dir := branchRepo(t)
 	bus := controller.NewBus(nil)
-	b := stubBranchCommands([]gitx.Branch{{Name: "main", Current: true}})
-	b.Bus = bus
-	called := false
-	b.Switch = func(context.Context, string, string) error {
-		called = true
-		return nil
-	}
-	b.Create = func(context.Context, string, string) error {
-		called = true
-		return nil
-	}
+	b := NewBranchCommands(bus, dir, nil, nil)
 
 	b.Run([]string{"--detach"})
 
-	assert.False(t, called)
 	assert.Contains(t, drainToast(t, bus), "Not a branch name")
+	assert.ElementsMatch(t, []string{"main"}, branchNames(repoBranches(t, dir)))
 }
 
 func TestRunWithTooManyArgumentsToastsUsage(t *testing.T) {
 	bus := controller.NewBus(nil)
-	b := stubBranchCommands(nil)
-	b.Bus = bus
+	b := NewBranchCommands(bus, "", nil, nil)
 
 	b.Run([]string{"a", "b", "c"})
 
@@ -167,149 +128,124 @@ func TestRunWithTooManyArgumentsToastsUsage(t *testing.T) {
 }
 
 func TestRunWithBaseCreatesFromIt(t *testing.T) {
+	dir := branchRepo(t)
+	gitRun(t, dir, "branch", "release-2.4")
+	gitRun(t, dir, "checkout", "release-2.4")
+	gitRun(t, dir, "commit", "--allow-empty", "-m", "release work")
+	gitRun(t, dir, "checkout", "main")
 	bus := controller.NewBus(nil)
-	b := stubBranchCommands([]gitx.Branch{{Name: "main", Current: true}, {Name: "release-2.4"}})
-	b.Bus = bus
-	var name, base string
-	b.CreateAt = func(_ context.Context, _, n, from string) error {
-		name, base = n, from
-		return nil
-	}
+	b := NewBranchCommands(bus, dir, nil, nil)
 
 	b.Run([]string{"fix-token", "release-2.4"})
 	waitFor(t, bus, "Created fix-token from release-2.4")
 
-	assert.Equal(t, "fix-token", name)
-	assert.Equal(t, "release-2.4", base)
+	created := branchBy(t, repoBranches(t, dir), "fix-token")
+	assert.True(t, created.Current)
+	assert.Equal(t, "release work", created.Subject, "created at base, not HEAD")
 }
 
 func TestRunWithLocalOnlyBaseStaysRemote(t *testing.T) {
+	dir := branchRepo(t)
+	gitRun(t, dir, "checkout", "-b", "base-work")
+	gitRun(t, dir, "commit", "--allow-empty", "-m", "remote work")
+	gitRun(t, dir, "update-ref", "refs/remotes/origin/release-2.4", "HEAD")
+	gitRun(t, dir, "checkout", "main")
+	gitRun(t, dir, "branch", "-D", "base-work")
 	bus := controller.NewBus(nil)
-	b := stubBranchCommands([]gitx.Branch{
-		{Name: "main", Current: true},
-		{Name: "origin/release-2.4", Remote: true},
-	})
-	b.Bus = bus
-	var bases []string
-	b.CreateAt = func(_ context.Context, _, _, from string) error {
-		bases = append(bases, from)
-		return nil
-	}
+	b := NewBranchCommands(bus, dir, nil, nil)
 
 	// A short name resolves to the only side that has it; the exact remote row
 	// already names the ref git needs.
-	b.Run([]string{"fix-token", "release-2.4"})
-	waitFor(t, bus, "Created fix-token")
-	b.Run([]string{"fix-token", "origin/release-2.4"})
-	waitFor(t, bus, "Created fix-token")
+	b.Run([]string{"one", "release-2.4"})
+	waitFor(t, bus, "Created one")
+	b.Run([]string{"two", "origin/release-2.4"})
+	waitFor(t, bus, "Created two")
 
-	assert.Equal(t, []string{"origin/release-2.4", "origin/release-2.4"}, bases)
+	branches := repoBranches(t, dir)
+	assert.Equal(t, "remote work", branchBy(t, branches, "one").Subject)
+	assert.Equal(t, "remote work", branchBy(t, branches, "two").Subject)
 }
 
 func TestRunWithUnknownBaseToastsInstead(t *testing.T) {
+	dir := branchRepo(t)
 	bus := controller.NewBus(nil)
-	b := stubBranchCommands([]gitx.Branch{{Name: "main", Current: true}})
-	b.Bus = bus
-	called := false
-	b.CreateAt = func(context.Context, string, string, string) error {
-		called = true
-		return nil
-	}
+	b := NewBranchCommands(bus, dir, nil, nil)
 
 	b.Run([]string{"fix-token", "relase-2.4"})
 
-	assert.False(t, called, "a typo must not branch off HEAD by accident")
 	assert.Contains(t, drainToast(t, bus), `No branch "relase-2.4"`)
+	assert.ElementsMatch(t, []string{"main"}, branchNames(repoBranches(t, dir)),
+		"a typo must not branch off HEAD by accident")
 }
 
 func TestCreateFromRejectsOptionLikeNames(t *testing.T) {
+	dir := branchRepo(t)
 	bus := controller.NewBus(nil)
-	b := stubBranchCommands([]gitx.Branch{{Name: "main", Current: true}})
-	b.Bus = bus
-	called := false
-	b.CreateAt = func(context.Context, string, string, string) error {
-		called = true
-		return nil
-	}
+	b := NewBranchCommands(bus, dir, nil, nil)
 
 	b.Run([]string{"--detach", "main"})
-	assert.False(t, called)
 	assert.Contains(t, drainToast(t, bus), "Not a branch name")
 
 	b.Run([]string{"fix-token", "--force"})
-	assert.False(t, called)
 	assert.Contains(t, drainToast(t, bus), "Not a branch name")
+	assert.ElementsMatch(t, []string{"main"}, branchNames(repoBranches(t, dir)))
 }
 
 func TestCreateFromRefusedWhileStreaming(t *testing.T) {
+	dir := branchRepo(t)
+	gitRun(t, dir, "branch", "release-2.4")
 	bus := controller.NewBus(nil)
-	b := stubBranchCommands([]gitx.Branch{{Name: "main", Current: true}, {Name: "release-2.4"}})
-	b.Bus = bus
-	b.ui = &stubHost{stream: true}
-	called := false
-	b.CreateAt = func(context.Context, string, string, string) error {
-		called = true
-		return nil
-	}
+	b := NewBranchCommands(bus, dir, nil, &stubHost{stream: true})
 
 	b.Run([]string{"fix-token", "release-2.4"})
 
-	assert.False(t, called, "a running reply must not be repointed at another branch")
 	assert.Contains(t, drainToast(t, bus), "Cannot switch branches")
+	assert.ElementsMatch(t, []string{"main", "release-2.4"}, branchNames(repoBranches(t, dir)),
+		"a running reply must not be repointed at another branch")
 }
 
 func TestRunWithExistingNameLetsGitRefuse(t *testing.T) {
+	dir := branchRepo(t)
+	gitRun(t, dir, "branch", "release-2.4")
 	bus := controller.NewBus(nil)
-	b := stubBranchCommands([]gitx.Branch{{Name: "main", Current: true}, {Name: "release-2.4"}})
-	b.Bus = bus
-	called := false
-	b.CreateAt = func(context.Context, string, string, string) error {
-		called = true
-		return errors.New("git switch -c main: a branch named 'main' already exists")
-	}
+	b := NewBranchCommands(bus, dir, nil, nil)
 
 	b.Run([]string{"main", "release-2.4"})
-	waitFor(t, bus, "already exists")
 
-	assert.True(t, called, "no silent fallback to a plain switch")
+	// The error toast is what tells this apart from a plain switch to main.
+	waitFor(t, bus, "already exists")
+	assert.ElementsMatch(t, []string{"main", "release-2.4"}, branchNames(repoBranches(t, dir)))
 }
 
 func TestSwitchToRefusedDuringMergeOrRebase(t *testing.T) {
+	dir := branchRepo(t)
+	gitRun(t, dir, "branch", "other")
+	require.NoError(t, os.MkdirAll(filepath.Join(dir, ".git", "rebase-merge"), 0o755))
 	bus := controller.NewBus(nil)
-	b := stubBranchCommands([]gitx.Branch{{Name: "main", Current: true}})
-	b.Bus = bus
-	b.Preflight = func(context.Context, string) (gitx.Status, error) {
-		return gitx.Status{Dirty: 3, Op: "rebase"}, nil
-	}
-	called := false
-	b.Switch = func(context.Context, string, string) error {
-		called = true
-		return nil
-	}
+	b := NewBranchCommands(bus, dir, nil, nil)
 
 	b.SwitchTo("other")
 
-	assert.False(t, called, "git will not let an unfinished rebase switch")
 	assert.Contains(t, drainToast(t, bus), "in-progress rebase")
+	assert.True(t, branchBy(t, repoBranches(t, dir), "main").Current,
+		"git will not let an unfinished rebase switch")
 }
 
 func TestBranchShowReportsGitFailure(t *testing.T) {
+	dir := branchRepo(t)
+	require.NoError(t, os.WriteFile(filepath.Join(dir, ".git", "packed-refs"), []byte("garbage\n"), 0o600))
 	bus := controller.NewBus(nil)
-	b := stubBranchCommands(nil)
-	b.Bus = bus
-	b.Branches = func(context.Context, string) ([]gitx.Branch, error) {
-		return nil, errors.New("git for-each-ref: not a git repository")
-	}
+	b := NewBranchCommands(bus, dir, nil, nil)
 
 	b.Show()
 
-	assert.Contains(t, drainToast(t, bus), "not a git repository")
+	assert.Contains(t, drainToast(t, bus), "packed-refs")
 }
 
 func TestBranchShowWithoutBranchesToasts(t *testing.T) {
+	dir := emptyRepo(t)
 	bus := controller.NewBus(nil)
-	b := stubBranchCommands(nil)
-	b.Bus = bus
+	b := NewBranchCommands(bus, dir, nil, nil)
 
 	b.Show()
 
@@ -317,178 +253,207 @@ func TestBranchShowWithoutBranchesToasts(t *testing.T) {
 }
 
 func TestBranchShowIgnoresMissingReflog(t *testing.T) {
-	b := stubBranchCommands([]gitx.Branch{{Name: "main", Current: true}})
-	b.Recent = func(context.Context, string) ([]string, error) {
-		return nil, errors.New("fatal: your current branch does not have any commits yet")
-	}
+	dir := branchRepo(t)
+	// An unborn HEAD lists the other branches but leaves git reflog with
+	// nothing to read.
+	gitRun(t, dir, "checkout", "--orphan", "fresh")
 	comp := &stubBuiltinComposer{}
-	b.composer = comp
+	b := NewBranchCommands(controller.NewBus(nil), dir, comp, nil)
 
 	b.Show()
 
 	assert.NotNil(t, comp.branchAccept, "row order must not gate switching")
+	assert.ElementsMatch(t, []string{"main"}, branchNames(comp.branchItems))
 	assert.Empty(t, comp.branchRecent)
 }
 
 func TestSwitchToReportsFailureAndSuccess(t *testing.T) {
-	bus := controller.NewBus(nil)
-	b := stubBranchCommands(nil)
-	b.Bus = bus
+	dir := branchRepo(t)
+	writeBranchFile(t, dir, "conflict.txt", "base\n")
+	gitRun(t, dir, "add", "conflict.txt")
+	gitRun(t, dir, "commit", "-m", "base")
+	gitRun(t, dir, "checkout", "-b", "target")
+	writeBranchFile(t, dir, "conflict.txt", "target\n")
+	gitRun(t, dir, "commit", "-am", "target side")
+	gitRun(t, dir, "checkout", "main")
+	writeBranchFile(t, dir, "conflict.txt", "dirty\n")
 
-	var switched []string
-	b.Switch = func(_ context.Context, _, ref string) error {
-		switched = append(switched, ref)
-		return errors.New("git switch target: your local changes would be overwritten — commit or stash first")
-	}
+	bus := controller.NewBus(nil)
+	b := NewBranchCommands(bus, dir, nil, nil)
 
 	b.SwitchTo("target")
-	waitFor(t, bus, "your local changes")
+	waitFor(t, bus, "commit or stash first")
+	assert.True(t, branchBy(t, repoBranches(t, dir), "main").Current, "a failed switch stays put")
 
-	b.Switch = func(_ context.Context, _, ref string) error {
-		switched = append(switched, ref)
-		return nil
-	}
+	gitRun(t, dir, "restore", "conflict.txt")
 	b.SwitchTo("target")
 	waitFor(t, bus, "Switched to target")
-	assert.Equal(t, []string{"target", "target"}, switched)
+	assert.True(t, branchBy(t, repoBranches(t, dir), "target").Current)
 }
 
 func TestSwitchToRefusesToClaimAMoveWhenAlreadyThere(t *testing.T) {
+	dir := branchRepo(t)
 	bus := controller.NewBus(nil)
-	b := stubBranchCommands(nil)
-	b.Bus = bus
-	b.CurrentBranch = func(context.Context, string) string { return "main" }
-	called := false
-	b.Switch = func(context.Context, string, string) error {
-		called = true
-		return nil
-	}
+	b := NewBranchCommands(bus, dir, nil, nil)
 
 	b.SwitchTo("main")
-	waitFor(t, bus, "Already on main")
 
-	assert.False(t, called, "git would answer 'Switched to branch' for a no-op")
+	// A real switch would answer "Switched to main", which would be a lie here.
+	waitFor(t, bus, "Already on main")
 }
 
 func TestSwitchToRefusedWhileStreaming(t *testing.T) {
+	dir := branchRepo(t)
+	gitRun(t, dir, "branch", "target")
 	bus := controller.NewBus(nil)
-	b := stubBranchCommands(nil)
-	b.Bus = bus
-	b.ui = &stubHost{stream: true}
-	called := false
-	b.Switch = func(context.Context, string, string) error {
-		called = true
-		return nil
-	}
+	b := NewBranchCommands(bus, dir, nil, &stubHost{stream: true})
 
 	b.SwitchTo("target")
 
-	assert.False(t, called, "a running reply must not be repointed at another branch")
 	assert.Contains(t, drainToast(t, bus), "Cannot switch branches")
+	assert.True(t, branchBy(t, repoBranches(t, dir), "main").Current,
+		"a running reply must not be repointed at another branch")
 }
 
 func TestDeleteRemovesTheChosenBranchAndRefreshesRows(t *testing.T) {
+	dir := branchRepo(t)
+	gitRun(t, dir, "branch", "fix/x")
 	bus := controller.NewBus(nil)
-	b := stubBranchCommands([]gitx.Branch{{Name: "main", Current: true}, {Name: "fix/x"}})
-	b.Bus = bus
-	var removed []string
-	b.Remove = func(_ context.Context, _, name string) error {
-		removed = append(removed, name)
-		return nil
-	}
-	b.Branches = func(context.Context, string) ([]gitx.Branch, error) {
-		if len(removed) == 0 {
-			return []gitx.Branch{{Name: "main", Current: true}, {Name: "fix/x"}}, nil
-		}
-		return []gitx.Branch{{Name: "main", Current: true}}, nil
-	}
 	comp := &stubBuiltinComposer{}
-	b.composer = comp
+	b := NewBranchCommands(bus, dir, comp, nil)
 
 	b.Delete("fix/x")
 
-	assert.Equal(t, []string{"fix/x"}, removed)
-	names := make([]string, 0, len(comp.refreshedBranches))
-	for _, item := range comp.refreshedBranches {
-		names = append(names, item.Name)
-	}
-	assert.Equal(t, []string{"main"}, names, "the row is gone without reopening the picker")
 	assert.Contains(t, drainToast(t, bus), "Deleted fix/x")
+	assert.ElementsMatch(t, []string{"main"}, branchNames(comp.refreshedBranches),
+		"the row is gone without reopening the picker")
+	assert.ElementsMatch(t, []string{"main"}, branchNames(repoBranches(t, dir)))
 }
 
 func TestDeleteRefusesTheCheckedOutBranch(t *testing.T) {
+	dir := branchRepo(t)
 	bus := controller.NewBus(nil)
-	b := stubBranchCommands([]gitx.Branch{{Name: "main", Current: true}})
-	b.Bus = bus
-	called := false
-	b.Remove = func(context.Context, string, string) error {
-		called = true
-		return nil
-	}
+	b := NewBranchCommands(bus, dir, nil, nil)
 
 	b.Delete("main")
 
-	assert.False(t, called, "git would refuse with a path-laden error")
 	assert.Contains(t, drainToast(t, bus), "switch to another branch first")
+	assert.Contains(t, branchNames(repoBranches(t, dir)), "main")
 }
 
 func TestDeleteRefusesRemoteTrackingBranches(t *testing.T) {
+	dir := branchRepo(t)
+	gitRun(t, dir, "branch", "feat")
+	gitRun(t, dir, "update-ref", "refs/remotes/origin/feat", "HEAD")
 	bus := controller.NewBus(nil)
-	b := stubBranchCommands([]gitx.Branch{{Name: "feat"}, {Name: "origin/feat", Remote: true}})
-	b.Bus = bus
-	called := false
-	b.Remove = func(context.Context, string, string) error {
-		called = true
-		return nil
-	}
+	b := NewBranchCommands(bus, dir, nil, nil)
 
 	b.Delete("origin/feat")
 
-	assert.False(t, called, "the local feat is a different branch")
 	assert.Contains(t, drainToast(t, bus), "Cannot delete remote-tracking origin/feat")
+	assert.ElementsMatch(t, []string{"feat", "main", "origin/feat"}, branchNames(repoBranches(t, dir)),
+		"the local feat is a different branch")
 }
 
 func TestDeleteReportsGitRefusal(t *testing.T) {
+	dir := branchRepo(t)
+	worktree := filepath.Join(t.TempDir(), "other")
+	gitRun(t, dir, "worktree", "add", "-b", "occupied", worktree)
 	bus := controller.NewBus(nil)
-	b := stubBranchCommands([]gitx.Branch{{Name: "fix/x"}})
-	b.Bus = bus
-	b.Remove = func(context.Context, string, string) error {
-		return errors.New("git branch -d fix/x: the branch 'fix/x' is not fully merged — merge or rebase it first")
-	}
+	b := NewBranchCommands(bus, dir, nil, nil)
 
-	b.Delete("fix/x")
+	b.Delete("occupied")
 
-	assert.Contains(t, drainToast(t, bus), "not fully merged")
+	assert.Contains(t, drainToast(t, bus), "used by worktree")
+	assert.Contains(t, branchNames(repoBranches(t, dir)), "occupied")
 }
 
 func TestDeleteRefusedWhileStreaming(t *testing.T) {
+	dir := branchRepo(t)
+	gitRun(t, dir, "branch", "fix/x")
 	bus := controller.NewBus(nil)
-	b := stubBranchCommands([]gitx.Branch{{Name: "fix/x"}})
-	b.Bus = bus
-	b.ui = &stubHost{stream: true}
-	called := false
-	b.Remove = func(context.Context, string, string) error {
-		called = true
-		return nil
-	}
+	b := NewBranchCommands(bus, dir, nil, &stubHost{stream: true})
 
 	b.Delete("fix/x")
 
-	assert.False(t, called)
 	assert.Contains(t, drainToast(t, bus), "Cannot delete a branch")
+	assert.Contains(t, branchNames(repoBranches(t, dir)), "fix/x")
 }
 
-func stubBranchCommands(branches []gitx.Branch) *BranchCommands {
-	b := NewBranchCommands(nil, ".", nil, nil)
-	b.CurrentBranch = func(context.Context, string) string { return "" }
-	b.Branches = func(context.Context, string) ([]gitx.Branch, error) { return branches, nil }
-	b.Recent = func(context.Context, string) ([]string, error) { return []string{"fix/x"}, nil }
-	b.Preflight = func(context.Context, string) (gitx.Status, error) { return gitx.Status{}, nil }
-	b.Switch = func(context.Context, string, string) error { return nil }
-	b.Create = func(context.Context, string, string) error { return nil }
-	b.CreateAt = func(context.Context, string, string, string) error { return nil }
-	b.Remove = func(context.Context, string, string) error { return nil }
-	return b
+// branchRepo builds a throwaway repo with one commit on main. The
+// remote.origin refspec is declared up front so remote-tracking refs resolve
+// as they do after a fetch.
+func branchRepo(t *testing.T) string {
+	t.Helper()
+	requireGit(t)
+	dir := t.TempDir()
+	gitRun(t, dir, "init", "-b", "main")
+	gitRun(t, dir, "config", "user.email", "phi@example.com")
+	gitRun(t, dir, "config", "user.name", "phi tests")
+	gitRun(t, dir, "config", "commit.gpgsign", "false")
+	gitRun(t, dir, "config", "remote.origin.fetch", "+refs/heads/*:refs/remotes/origin/*")
+	gitRun(t, dir, "commit", "--allow-empty", "-m", "init")
+	return dir
+}
+
+// emptyRepo has no commits, so it lists no branches at all.
+func emptyRepo(t *testing.T) string {
+	t.Helper()
+	requireGit(t)
+	dir := t.TempDir()
+	gitRun(t, dir, "init", "-b", "main")
+	return dir
+}
+
+func requireGit(t *testing.T) {
+	t.Helper()
+	if _, err := exec.LookPath("git"); err != nil {
+		t.Skip("git not on PATH")
+	}
+}
+
+func gitRun(t *testing.T, dir string, args ...string) {
+	t.Helper()
+	cmd := exec.CommandContext(t.Context(), "git", args...)
+	cmd.Dir = dir
+	cmd.Env = append(os.Environ(),
+		"GIT_AUTHOR_NAME=phi tests", "GIT_AUTHOR_EMAIL=phi@example.com",
+		"GIT_COMMITTER_NAME=phi tests", "GIT_COMMITTER_EMAIL=phi@example.com",
+		"GIT_CONFIG_GLOBAL=/dev/null", "GIT_CONFIG_SYSTEM=/dev/null",
+	)
+	out, err := cmd.CombinedOutput()
+	require.NoError(t, err, "git %v: %s", args, out)
+}
+
+func repoBranches(t *testing.T, dir string) []gitx.Branch {
+	t.Helper()
+	branches, err := gitx.Branches(t.Context(), dir)
+	require.NoError(t, err)
+	return branches
+}
+
+func branchBy(t *testing.T, branches []gitx.Branch, name string) gitx.Branch {
+	t.Helper()
+	for _, b := range branches {
+		if b.Name == name {
+			return b
+		}
+	}
+	require.FailNow(t, "branch not listed", name)
+	return gitx.Branch{}
+}
+
+func writeBranchFile(t *testing.T, dir, name, content string) {
+	t.Helper()
+	require.NoError(t, os.WriteFile(filepath.Join(dir, name), []byte(content), 0o600))
+}
+
+func branchNames(branches []gitx.Branch) []string {
+	names := make([]string, 0, len(branches))
+	for _, b := range branches {
+		names = append(names, b.Name)
+	}
+	return names
 }
 
 // waitFor drains the bus until a toast containing want shows up. The checkout
