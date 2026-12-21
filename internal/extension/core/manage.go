@@ -46,7 +46,7 @@ func (r *Runner) LoadExtension(ctx context.Context, extension loader.Extension) 
 
 	r.wire(f, r.hostOpts())
 	r.topologyChanged()
-	debuglog.Logf("runner: loaded extension %q", name)
+	debuglog.Handle(fmt.Errorf("runner: loaded extension %q", name))
 	return nil
 }
 
@@ -69,7 +69,7 @@ func (r *Runner) UnloadExtension(name string) error {
 	if err != nil {
 		return fmt.Errorf("unload %q: %w", name, err)
 	}
-	debuglog.Logf("runner: unloaded extension %q", name)
+	debuglog.Handle(fmt.Errorf("runner: unloaded extension %q", name))
 	return nil
 }
 
@@ -90,7 +90,7 @@ func (r *Runner) ReloadExtension(name string) error {
 
 	r.wire(f, r.hostOpts())
 	r.topologyChanged()
-	debuglog.Logf("runner: reloaded extension %q", name)
+	debuglog.Handle(fmt.Errorf("runner: reloaded extension %q", name))
 	return nil
 }
 

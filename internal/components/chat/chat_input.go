@@ -1,6 +1,8 @@
 package chat
 
 import (
+	"errors"
+	"fmt"
 	"slices"
 	"strings"
 	"unicode/utf8"
@@ -323,16 +325,16 @@ func (c *ChatInput) Handle(ctx *components.EventContext, ev xui.Event) {
 				c.Value = c.Value[:c.Cursor-size] + c.Value[c.Cursor:]
 				c.Cursor -= size
 				c.notifyChange()
-				debuglog.Logf("chat backspace deleted=%q cursor=%d value_len=%d", deleted, c.Cursor, len(c.Value))
+				debuglog.Handle(fmt.Errorf("chat backspace deleted=%q cursor=%d value_len=%d", deleted, c.Cursor, len(c.Value)))
 				if debuglog.Enabled() {
 					c.dumpNextDraw = true
 				}
 			} else if c.PopPendingImage() {
-				debuglog.Logf("chat backspace popped pending image remaining=%d", len(c.PendingImages))
+				debuglog.Handle(fmt.Errorf("chat backspace popped pending image remaining=%d", len(c.PendingImages)))
 			} else if c.PopPendingSkill() {
-				debuglog.Logf("chat backspace popped pending skill remaining=%d", len(c.PendingSkills))
+				debuglog.Handle(fmt.Errorf("chat backspace popped pending skill remaining=%d", len(c.PendingSkills)))
 			} else if c.PopPendingRef() {
-				debuglog.Logf("chat backspace popped pending ref remaining=%d", len(c.PendingRefs))
+				debuglog.Handle(fmt.Errorf("chat backspace popped pending ref remaining=%d", len(c.PendingRefs)))
 			}
 			ctx.ConsumeAndRedraw()
 			return
@@ -342,7 +344,7 @@ func (c *ChatInput) Handle(ctx *components.EventContext, ev xui.Event) {
 				deleted := c.Value[c.Cursor : c.Cursor+size]
 				c.Value = c.Value[:c.Cursor] + c.Value[c.Cursor+size:]
 				c.notifyChange()
-				debuglog.Logf("chat delete deleted=%q cursor=%d value_len=%d", deleted, c.Cursor, len(c.Value))
+				debuglog.Handle(fmt.Errorf("chat delete deleted=%q cursor=%d value_len=%d", deleted, c.Cursor, len(c.Value)))
 				if debuglog.Enabled() {
 					c.dumpNextDraw = true
 				}
@@ -441,11 +443,11 @@ func (c *ChatInput) Handle(ctx *components.EventContext, ev xui.Event) {
 			return
 		}
 	case xui.PasteEvent:
-		debuglog.Logf("chat paste raw bytes=%d", len(e.Text))
-		debuglog.DumpRunes("chat paste raw", e.Text)
+		debuglog.Handle(fmt.Errorf("chat paste raw bytes=%d", len(e.Text)))
+		debuglog.Handle(debuglog.DumpRunesError("chat paste raw", e.Text))
 		c.insert(e.Text)
-		debuglog.DumpRunes("chat value after paste", c.Value)
-		debuglog.Logf("chat cursor=%d", c.Cursor)
+		debuglog.Handle(debuglog.DumpRunesError("chat value after paste", c.Value))
+		debuglog.Handle(fmt.Errorf("chat cursor=%d", c.Cursor))
 		ctx.ConsumeAndRedraw()
 	}
 }
@@ -454,7 +456,7 @@ func (c *ChatInput) insert(s string) {
 	before := s
 	s = sanitizeComposerText(s)
 	if s != before {
-		debuglog.Logf("chat sanitize changed text bytes %d -> %d", len(before), len(s))
+		debuglog.Handle(fmt.Errorf("chat sanitize changed text bytes %d -> %d", len(before), len(s)))
 	}
 	if s == "" {
 		return
@@ -760,7 +762,7 @@ func (c *ChatInput) Draw(ctx components.DrawContext) components.Surface {
 
 	if debuglog.Enabled() && c.dumpNextDraw {
 		c.dumpNextDraw = false
-		debuglog.Logf(
+		debuglog.Handle(fmt.Errorf(
 			"chat draw w=%d innerW=%d body=%d editorRows=%d pending=%d lines=%d curLine=%d curCol=%d scroll=%d cx=%d cy=%d",
 			w,
 			innerW,
@@ -773,13 +775,13 @@ func (c *ChatInput) Draw(ctx components.DrawContext) components.Surface {
 			scroll,
 			cx,
 			cy,
-		)
+		))
 		if visLine >= 0 && curLine-scroll < len(lines) && curLine-scroll >= 0 {
 			li := curLine - scroll
-			debuglog.Logf("chat draw focus line %q width=%d", lines[li], xui.StringWidth(lines[li], ctx.Method))
+			debuglog.Handle(fmt.Errorf("chat draw focus line %q width=%d", lines[li], xui.StringWidth(lines[li], ctx.Method)))
 		}
 		cell := s.Buffer[cy*w+cx]
-		debuglog.Logf("chat cursor cell char=%q width=%d reverse=%v", cell.Char, cell.Width, cell.Style.Reverse)
+		debuglog.Handle(fmt.Errorf("chat cursor cell char=%q width=%d reverse=%v", cell.Char, cell.Width, cell.Style.Reverse))
 		dumpSurfaceRow("chat row", s.Buffer, w, cy)
 	}
 	return s
@@ -926,5 +928,5 @@ func dumpSurfaceRow(label string, buf []xui.Cell, rowW, row int) {
 		}
 		x += step
 	}
-	debuglog.Logf("%s", b.String())
+	debuglog.Handle(errors.New(b.String()))
 }

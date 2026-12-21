@@ -343,7 +343,7 @@ func (c *ComposerPane) rememberPrompt(text string) {
 		return
 	}
 	if err := c.promptHistory.Append(text); err != nil {
-		debuglog.Logf("composer: record prompt history: %v", err)
+		debuglog.Handle(fmt.Errorf("composer: record prompt history: %w", err))
 		return
 	}
 	c.Chat.History = c.promptHistory.Entries()

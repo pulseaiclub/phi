@@ -55,7 +55,7 @@ func (h *ExtCommands) Sync() {
 			desc = "extension command"
 		}
 		if !h.Registry.registerExt(h.slashCommand(name, desc, entry.NeedsArgs)) {
-			debuglog.Logf("extension: command %q skipped (name already registered)", name)
+			debuglog.Handle(fmt.Errorf("extension: command %q skipped (name already registered)", name))
 		}
 	}
 	h.RefreshPalette()
