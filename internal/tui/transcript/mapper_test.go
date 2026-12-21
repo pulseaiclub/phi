@@ -27,9 +27,7 @@ func TestMapperAgentBlockSummaryAndChildren(t *testing.T) {
 		Detail:          "x.go",
 	})
 
-	m := transcript.NewMapper(components.DefaultTheme(), nil, nil)
-	m.Children = store.Children
-	m.ChildrenByJob = store.ChildrenByJob
+	m := transcript.NewMapper(components.DefaultTheme(), nil, store, nil)
 
 	snap := session.Snapshot{
 		Messages: []session.Message{{
@@ -79,8 +77,7 @@ func TestMapperAgentBlockSummaryAndChildren(t *testing.T) {
 // agent_wait's payload and showing both would duplicate it.
 func TestMapperAgentSpawnRowHidesCompletedSummary(t *testing.T) {
 	store := transcript.NewSubagentStore()
-	m := transcript.NewMapper(components.DefaultTheme(), nil, nil)
-	m.ResultByJob = store.Result
+	m := transcript.NewMapper(components.DefaultTheme(), nil, store, nil)
 	snap := session.Snapshot{
 		Messages: []session.Message{{
 			ID: "m1", Role: session.RoleAssistant, State: session.StateComplete,
@@ -113,8 +110,7 @@ func TestMapperAgentSpawnRowHidesCompletedSummary(t *testing.T) {
 
 func TestMapperAgentFailureUsesTerminalProgress(t *testing.T) {
 	store := transcript.NewSubagentStore()
-	m := transcript.NewMapper(components.DefaultTheme(), nil, nil)
-	m.ResultByJob = store.Result
+	m := transcript.NewMapper(components.DefaultTheme(), nil, store, nil)
 	snap := session.Snapshot{
 		Messages: []session.Message{{
 			ID: "m1", Role: session.RoleAssistant, State: session.StateComplete,
@@ -160,9 +156,7 @@ func TestMapperAgentWaitSummaryOnly(t *testing.T) {
 		Detail:          "Tree",
 	})
 
-	m := transcript.NewMapper(components.DefaultTheme(), nil, nil)
-	m.Children = store.Children
-	m.ChildrenByJob = store.ChildrenByJob
+	m := transcript.NewMapper(components.DefaultTheme(), nil, store, nil)
 
 	// In-progress wait: title only, no duplicated child tree.
 	snap := session.Snapshot{
@@ -222,10 +216,7 @@ func TestMapperAgentWaitRowShowsJobLabel(t *testing.T) {
 		"job_id":"job_w","status":"running","label":"explore: find auth"
 	}`))
 
-	m := transcript.NewMapper(components.DefaultTheme(), nil, nil)
-	m.Children = store.Children
-	m.ChildrenByJob = store.ChildrenByJob
-	m.LabelByJob = store.Label
+	m := transcript.NewMapper(components.DefaultTheme(), nil, store, nil)
 
 	snap := session.Snapshot{
 		Messages: []session.Message{{
@@ -270,7 +261,7 @@ func TestMapperAgentWaitRowShowsJobLabel(t *testing.T) {
 }
 
 func TestMapperSyncDirtyOnlyChangedRows(t *testing.T) {
-	m := transcript.NewMapper(components.DefaultTheme(), nil, nil)
+	m := transcript.NewMapper(components.DefaultTheme(), nil, nil, nil)
 	snap := session.Snapshot{
 		Messages: []session.Message{
 			{
@@ -316,7 +307,7 @@ func TestMapperSyncDirtyOnlyChangedRows(t *testing.T) {
 }
 
 func TestMapperToolExpandedFromRun(t *testing.T) {
-	m := transcript.NewMapper(components.DefaultTheme(), nil, nil)
+	m := transcript.NewMapper(components.DefaultTheme(), nil, nil, nil)
 	snap := session.Snapshot{
 		Messages: []session.Message{{
 			ID: "a1", Role: session.RoleAssistant, State: session.StateComplete,
@@ -341,7 +332,7 @@ func TestMapperToolExpandedFromRun(t *testing.T) {
 // output (a diff is for /diff to view), and a run that changes in place
 // (streaming, then done) patches the same block.
 func TestMapperEditToolRendersPlainRow(t *testing.T) {
-	m := transcript.NewMapper(components.DefaultTheme(), nil, nil)
+	m := transcript.NewMapper(components.DefaultTheme(), nil, nil, nil)
 	patch := "x.go\n--- a/x.go\n+++ b/x.go\n@@ -1 +1 @@\n-a\n+b\n"
 	snap := session.Snapshot{
 		Messages: []session.Message{{
@@ -375,7 +366,7 @@ func TestMapperEditToolRendersPlainRow(t *testing.T) {
 
 	// A completed edit on a reloaded session starts collapsed — no diff block
 	// opens itself anymore.
-	entries, ids, _ = transcript.NewMapper(components.DefaultTheme(), nil, nil).Sync(nil, nil, snap)
+	entries, ids, _ = transcript.NewMapper(components.DefaultTheme(), nil, nil, nil).Sync(nil, nil, snap)
 	require.Len(t, entries, 1)
 	tb, ok = entries[0].(*block.ToolBlock)
 	require.True(t, ok)
