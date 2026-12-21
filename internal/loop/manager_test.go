@@ -18,6 +18,7 @@ type fakeHost struct {
 	lastWake  int
 	submitted []string
 	toasts    []string
+	warns     []string
 	busy      bool
 	now       time.Time
 }
@@ -43,6 +44,21 @@ func (f *fakeHost) Toast(text string) {
 	f.toasts = append(f.toasts, text)
 }
 
+func (f *fakeHost) Warn(text string) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.warns = append(f.warns, text)
+}
+
+func (f *fakeHost) lastWarn() string {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if len(f.warns) == 0 {
+		return ""
+	}
+	return f.warns[len(f.warns)-1]
+}
+
 func (f *fakeHost) Now() time.Time { return f.now }
 
 func (f *fakeHost) lastToast() string {
@@ -65,7 +81,7 @@ func newTestManager(now time.Time) (*Manager, *fakeHost) {
 // bind, run finish. gen must be unique per run, mirroring controller gens.
 func fireAndFinish(t *testing.T, m *Manager, h *fakeHost, gen int, final string, failed bool) {
 	t.Helper()
-	m.handleTick(m.seq)
+	m.HandleTick(m.seq)
 	require.NotEmpty(t, h.submitted, "tick should fire the due loop")
 	m.RunStarted(gen)
 	m.RunFinished(gen, final, failed, false)
@@ -85,7 +101,7 @@ func TestStartNoticesAndFiresImmediately(t *testing.T) {
 	assert.Contains(t, h.lastToast(), "Loop L1 started — every 30m")
 	assert.Contains(t, h.lastToast(), "/loop stop L1")
 
-	m.handleTick(m.seq)
+	m.HandleTick(m.seq)
 	require.Len(t, h.submitted, 1)
 	assert.Equal(t, "fix the CI", h.submitted[0])
 	assert.True(t, m.loops[0].NextRunAt.IsZero(), "a fired loop is marked running")
@@ -102,11 +118,11 @@ func TestStartValidation(t *testing.T) {
 	m, h := newTestManager(baseTime)
 
 	m.Handle(Command{Action: ActionStart, Mode: SelfPaced, Prompt: "  "})
-	assert.Contains(t, h.lastToast(), "nothing to loop")
+	assert.Contains(t, h.lastWarn(), "nothing to loop")
 
 	m.Handle(Command{Action: ActionStart, Mode: SelfPaced, Prompt: "/deploy"})
-	assert.Contains(t, h.lastToast(), "needs an interval")
-	assert.Contains(t, h.lastToast(), "/loop 5m /deploy")
+	assert.Contains(t, h.lastWarn(), "needs an interval")
+	assert.Contains(t, h.lastWarn(), "/loop 5m /deploy")
 	assert.Empty(t, m.loops)
 
 	// A fixed-interval /command is fine.
@@ -132,11 +148,11 @@ func TestBusyDefersWithoutDropping(t *testing.T) {
 	startFixed(t, m)
 
 	h.busy = true
-	m.handleTick(m.seq)
+	m.HandleTick(m.seq)
 	assert.Empty(t, h.submitted, "a busy session must not fire")
 
 	h.busy = false
-	m.handleTick(m.seq)
+	m.HandleTick(m.seq)
 	require.Len(t, h.submitted, 1)
 	assert.True(t, m.loops[0].NextRunAt.IsZero())
 }
@@ -145,9 +161,9 @@ func TestPendingLaunchDefersTheNextFire(t *testing.T) {
 	m, h := newTestManager(baseTime)
 	startFixed(t, m)
 
-	m.handleTick(m.seq) // fires; run in flight, NextRunAt zero
+	m.HandleTick(m.seq) // fires; run in flight, NextRunAt zero
 	h.now = baseTime.Add(time.Hour)
-	m.handleTick(m.seq) // due again only after the run finishes, not before
+	m.HandleTick(m.seq) // due again only after the run finishes, not before
 	assert.Len(t, h.submitted, 1, "a mid-run tick must not double-fire")
 }
 
@@ -157,7 +173,7 @@ func TestStaleTickIgnored(t *testing.T) {
 	stale := m.seq
 
 	m.stopAll()
-	m.handleTick(stale)
+	m.HandleTick(stale)
 	assert.Empty(t, h.submitted, "a tick from before the set changed must not fire")
 }
 
@@ -165,7 +181,7 @@ func TestRunBindingTellsLoopRunsFromUserRuns(t *testing.T) {
 	m, h := newTestManager(baseTime)
 	startFixed(t, m)
 
-	m.handleTick(m.seq)
+	m.HandleTick(m.seq)
 	m.RunStarted(7)
 
 	// A user-launched run binds nothing and finishes untracked.
@@ -183,7 +199,7 @@ func TestCancelledRunStopsTheLoop(t *testing.T) {
 	m, h := newTestManager(baseTime)
 	startFixed(t, m)
 
-	m.handleTick(m.seq)
+	m.HandleTick(m.seq)
 	m.RunStarted(7)
 	m.RunFinished(7, "partial", false, true)
 
@@ -263,7 +279,7 @@ func TestSelfPacedLifecycle(t *testing.T) {
 	require.Len(t, m.loops, 1)
 
 	// First fire carries the playbook, not the bare goal.
-	m.handleTick(m.seq)
+	m.HandleTick(m.seq)
 	require.Len(t, h.submitted, 1)
 	assert.Contains(t, h.submitted[0], "LOOP: DONE")
 	assert.Contains(t, h.submitted[0], "keep the docs tidy")
@@ -305,7 +321,7 @@ func TestStopSemantics(t *testing.T) {
 
 	m.Handle(ParseArgs("stop L9"))
 	assert.Len(t, m.loops, 2)
-	assert.Contains(t, h.lastToast(), "No loop L9")
+	assert.Contains(t, h.lastWarn(), "No loop L9")
 
 	m.Handle(ParseArgs("stop L2"))
 	require.Len(t, m.loops, 1)
@@ -326,7 +342,7 @@ func TestUsageShowsListWhenLoopsRun(t *testing.T) {
 	assert.Contains(t, h.lastToast(), "Repeat a prompt")
 
 	startFixed(t, m)
-	m.handleTick(m.seq) // mark running so the list shows the running state
+	m.HandleTick(m.seq) // mark running so the list shows the running state
 	m.Handle(ParseArgs(""))
 	assert.Contains(t, h.lastToast(), "Active loops:")
 	assert.Contains(t, h.lastToast(), "running")
@@ -344,7 +360,7 @@ func TestSessionSwitchClearsLoops(t *testing.T) {
 	assert.Nil(t, m.pending)
 	assert.Contains(t, h.lastToast(), "Stopped 2 loop(s) tied to the previous session.")
 
-	m.handleTick(stale)
+	m.HandleTick(stale)
 	assert.Empty(t, h.submitted, "a tick from the dropped session must not fire")
 }
 
@@ -360,7 +376,7 @@ func TestRemainingLoopKeepsFiringAfterOneStops(t *testing.T) {
 	assert.Equal(t, "L2", m.loops[0].ID)
 
 	h.now = baseTime.Add(time.Hour)
-	m.handleTick(m.seq)
+	m.HandleTick(m.seq)
 	require.Len(t, h.submitted, 1)
 	assert.Equal(t, "second", h.submitted[0])
 }
@@ -379,7 +395,7 @@ func TestTimerActuallyWakes(t *testing.T) {
 		h.mu.Unlock()
 		if n > 0 {
 			require.Equal(t, m.seq, last)
-			m.handleTick(last)
+			m.HandleTick(last)
 			require.Len(t, h.submitted, 1)
 			assert.Equal(t, "fast", h.submitted[0])
 			return

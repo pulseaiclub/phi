@@ -10,6 +10,15 @@ This project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.htm
 
 ### Added
 
+- **Loop**: new `/loop` command repeats a prompt on an interval
+  (`/loop 5m check the CI`) or runs self-paced — the model does one increment
+  per wake and ends its reply with `LOOP: DONE` / `LOOP: CONTINUE [interval]`
+  to stop or pick the next delay. Loops fire only while the session is idle,
+  stop on Esc, a session switch (`/new`, `/sessions`, `/fork`), or the guard
+  rails (30s–24h interval band, 500-iteration and 24h caps, three consecutive
+  failures, five identical replies), and `!shell` or builtin commands cannot
+  be looped.
+
 ### Removed
 
 ### Changed

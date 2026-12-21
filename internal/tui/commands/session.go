@@ -23,7 +23,10 @@ type SessionCommands struct {
 	Bus        *controller.Bus
 	// Ext re-registers extension commands after a resume or fork rebinds the
 	// engine to another session file.
-	Ext      *ExtCommands
+	Ext *ExtCommands
+	// Loops tears down /loop state on a session switch: loops belong to the
+	// session that created them.
+	Loops    *LoopCommands
 	composer sessionComposer
 	ui       HostUI
 }
@@ -34,6 +37,7 @@ func NewSessionCommands(
 	tr *transcript.TranscriptPane,
 	bus *controller.Bus,
 	ext *ExtCommands,
+	loops *LoopCommands,
 	composer sessionComposer,
 	ui HostUI,
 ) *SessionCommands {
@@ -42,6 +46,7 @@ func NewSessionCommands(
 		Transcript: tr,
 		Bus:        bus,
 		Ext:        ext,
+		Loops:      loops,
 		composer:   composer,
 		ui:         ui,
 	}
@@ -129,6 +134,9 @@ func (s *SessionCommands) resume(id string) {
 	}
 	if s.Ext != nil {
 		s.Ext.Sync()
+	}
+	if s.Loops != nil {
+		s.Loops.StopForSessionSwitch()
 	}
 	snap := s.Ctrl.ReplaySnapshot()
 	s.Transcript.LoadReplay(snap)
@@ -248,6 +256,9 @@ func (s *SessionCommands) blocked(action string) bool {
 
 // resetSessionView clears transient UI state when starting a new or forked session.
 func (s *SessionCommands) resetSessionView() {
+	if s.Loops != nil {
+		s.Loops.StopForSessionSwitch() // loops belong to the outgoing session
+	}
 	s.Transcript.LoadReplay(s.Ctrl.ReplaySnapshot())
 	s.Transcript.ResetSubagents()
 	s.refreshModel()

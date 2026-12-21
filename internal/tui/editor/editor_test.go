@@ -631,6 +631,7 @@ func branchEditor(t *testing.T) *Editor {
 		"",
 		e,
 		nil,
+		nil,
 	)
 	e.commands = builtins.Registry
 
@@ -1373,6 +1374,7 @@ Remove unnecessary code.
 		"",
 		e,
 		nil,
+		nil,
 	)
 	e.commands = builtins.Registry
 	e.submitter = submit.NewSubmitter(nil, e.commands, nil, nil, e.composer, e.bus,
@@ -1469,6 +1471,7 @@ Do the work.
 		"",
 		"",
 		e,
+		nil,
 		nil,
 	)
 	e.commands = builtins.Registry

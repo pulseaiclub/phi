@@ -289,6 +289,27 @@ extension commands re-register, the transcript is rebuilt from replay (sub-agent
 rows dropped), the model label and activity state reset. The source session is
 untouched and stays in the picker.
 
+### 5.5 `/loop`
+
+`/loop` repeats a prompt or extension `/command` while the session is idle: at
+a fixed interval, or self-paced (the model ends each reply with a `LOOP: DONE`
+/ `LOOP: CONTINUE [interval]` control line that stops the loop or picks the
+next wake). The state machine and scheduling live in `internal/loop`; the TUI
+side is wiring only:
+
+- `commands.LoopCommands` implements `loop.Host` (Wake/Submit/Busy/Toast/Warn/
+  Now as direct passes into the composer stack), registers the `/loop` command,
+  and validates the target against the registry — builtins and `!shell` are
+  refused at start time, so a bad target never becomes a loop that resends it.
+- The scheduler arms `time.AfterFunc` timers whose wake publishes
+  `controller.LoopTickMsg{Seq}`; `Seq` invalidates ticks armed before the loop
+  set changed. A due fire publishes `SubmitMsg` like a user turn, first marking
+  the loop pending so `RunStarted`/`RunFinished` can bind `LoopStartedMsg` /
+  `LoopFinishedMsg` generations to it — user-initiated runs bind nothing.
+- `SessionCommands` calls `StopForSessionSwitch` on `/new`, `/sessions` resume,
+  and `/fork`: loops belong to the session that created them. A cancelled run
+  (Esc) stops its loop outright.
+
 The `/sessions` overlay follows this wiring: `SessionCommands.Show` lists the
 project's sessions and opens the shared `listpicker` through the
 constructor-injected composer surface (`sessionComposer`). Enter resumes the

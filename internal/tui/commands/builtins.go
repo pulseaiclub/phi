@@ -67,6 +67,7 @@ func NewBuiltinRegistry(
 	themeName string,
 	ui HostUI,
 	submitter extSubmitter,
+	loops *LoopCommands,
 ) *Builtin {
 	ext := &ExtCommands{
 		Registry:   r,
@@ -77,7 +78,7 @@ func NewBuiltinRegistry(
 		Submitter:  submitter,
 		ui:         ui,
 	}
-	sessions := NewSessionCommands(ctrl, tr, bus, ext, composer, ui)
+	sessions := NewSessionCommands(ctrl, tr, bus, ext, loops, composer, ui)
 	branches := NewBranchCommands(bus, cwd, composer, ui)
 	settings := &SettingsCommands{
 		Ctrl:         ctrl,

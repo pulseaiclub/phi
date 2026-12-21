@@ -21,6 +21,9 @@ type Host interface {
 	Busy() bool
 	// Toast shows a transient status line for start/stop notices.
 	Toast(text string)
+	// Warn surfaces refused /loop usage (a bad target or id). Distinct from
+	// Toast so the host can render it with a warning style.
+	Warn(text string)
 	// Now is the injectable clock.
 	Now() time.Time
 }
@@ -73,7 +76,7 @@ func (m *Manager) Handle(c Command) {
 	case ActionStart:
 		id, err := m.start(c)
 		if err != nil {
-			m.host.Toast(err.Error())
+			m.host.Warn(err.Error())
 			return
 		}
 		l := m.find(id)
@@ -134,7 +137,7 @@ func (m *Manager) stop(id string) {
 	}
 	l := m.find(id)
 	if l == nil {
-		m.host.Toast("No loop " + id + ". " + m.listText())
+		m.host.Warn("No loop " + id + ". " + m.listText())
 		return
 	}
 	m.removeLoop(l, "Loop "+id+" stopped.")
@@ -209,8 +212,9 @@ func (m *Manager) RunFinished(gen int, finalAnswer string, failed, cancelled boo
 	m.removeLoop(l, fmt.Sprintf("Loop %s stopped — %s.", l.ID, l.stopReason(outcome)))
 }
 
-// handleTick checks for a due loop. Called on the UI goroutine after Wake.
-func (m *Manager) handleTick(seq int) {
+// HandleTick checks for a due loop. Called on the UI goroutine after the host
+// delivers a Wake as its event-loop message.
+func (m *Manager) HandleTick(seq int) {
 	if seq != m.seq || len(m.loops) == 0 {
 		return
 	}
