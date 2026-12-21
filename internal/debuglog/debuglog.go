@@ -86,12 +86,22 @@ func writeError(err error) {
 	}
 }
 
+// Handle writes an error to the debug log when PHI_DEBUG is set.
+func Handle(err error) {
+	writeError(err)
+}
+
 // DumpRunesError formats each rune with hex and display-oriented notes.
 func DumpRunesError(label, s string) error {
+	if !Enabled() {
+		return nil
+	}
 	var b strings.Builder
 	fmt.Fprintf(&b, "%s len=%d runes=%d\n", label, len(s), utf8.RuneCountInString(s))
-	for i, r := range s {
-		fmt.Fprintf(&b, "  [%d] U+%04X %q", i, r, string(r))
+	runeIndex := 0
+	for _, r := range s {
+		fmt.Fprintf(&b, "  [%d] U+%04X %q", runeIndex, r, string(r))
+		runeIndex++
 		switch {
 		case r == '\n':
 			b.WriteString(" <NL>")

@@ -325,7 +325,9 @@ func (c *ChatInput) Handle(ctx *components.EventContext, ev xui.Event) {
 				c.Value = c.Value[:c.Cursor-size] + c.Value[c.Cursor:]
 				c.Cursor -= size
 				c.notifyChange()
-				debuglog.Handle(fmt.Errorf("chat backspace deleted=%q cursor=%d value_len=%d", deleted, c.Cursor, len(c.Value)))
+				debuglog.Handle(
+					fmt.Errorf("chat backspace deleted=%q cursor=%d value_len=%d", deleted, c.Cursor, len(c.Value)),
+				)
 				if debuglog.Enabled() {
 					c.dumpNextDraw = true
 				}
@@ -344,7 +346,9 @@ func (c *ChatInput) Handle(ctx *components.EventContext, ev xui.Event) {
 				deleted := c.Value[c.Cursor : c.Cursor+size]
 				c.Value = c.Value[:c.Cursor] + c.Value[c.Cursor+size:]
 				c.notifyChange()
-				debuglog.Handle(fmt.Errorf("chat delete deleted=%q cursor=%d value_len=%d", deleted, c.Cursor, len(c.Value)))
+				debuglog.Handle(
+					fmt.Errorf("chat delete deleted=%q cursor=%d value_len=%d", deleted, c.Cursor, len(c.Value)),
+				)
 				if debuglog.Enabled() {
 					c.dumpNextDraw = true
 				}
@@ -778,10 +782,14 @@ func (c *ChatInput) Draw(ctx components.DrawContext) components.Surface {
 		))
 		if visLine >= 0 && curLine-scroll < len(lines) && curLine-scroll >= 0 {
 			li := curLine - scroll
-			debuglog.Handle(fmt.Errorf("chat draw focus line %q width=%d", lines[li], xui.StringWidth(lines[li], ctx.Method)))
+			debuglog.Handle(
+				fmt.Errorf("chat draw focus line %q width=%d", lines[li], xui.StringWidth(lines[li], ctx.Method)),
+			)
 		}
 		cell := s.Buffer[cy*w+cx]
-		debuglog.Handle(fmt.Errorf("chat cursor cell char=%q width=%d reverse=%v", cell.Char, cell.Width, cell.Style.Reverse))
+		debuglog.Handle(
+			fmt.Errorf("chat cursor cell char=%q width=%d reverse=%v", cell.Char, cell.Width, cell.Style.Reverse),
+		)
 		dumpSurfaceRow("chat row", s.Buffer, w, cy)
 	}
 	return s
