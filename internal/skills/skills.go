@@ -262,7 +262,7 @@ func LoadAll(dirs []string) []*Skill {
 		if err != nil {
 			// A root can exist but be unreadable; that is worth one debug
 			// line, not a failed session.
-			debuglog.Logf("skills: skipping root %q: %v", dir, err)
+			debuglog.Handle(fmt.Errorf("skills: skipping root %q: %w", dir, err))
 			continue
 		}
 		for _, s := range list {

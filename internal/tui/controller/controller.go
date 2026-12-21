@@ -150,7 +150,7 @@ func NewController(bus *Bus, proj *project.Project) (controller *EngineControlle
 
 	var mcpPool *mcp.Pool
 	if pool, loadErr := mcp.LoadPool(proj.MCPConfigFile()); loadErr != nil {
-		debuglog.Logf("mcp: load: %v", loadErr)
+		debuglog.Handle(fmt.Errorf("mcp: load: %w", loadErr))
 	} else {
 		mcpPool = pool
 		c.mcpPool = pool
@@ -275,12 +275,12 @@ func roleModelConfigs(
 				models[role] = m
 				continue
 			}
-			debuglog.Logf("agents: extension role model %q: %v; using parent", name, err)
+			debuglog.Handle(fmt.Errorf("agents: extension role model %q: %w; using parent", name, err))
 		} else if m, ok := config.FindModel(name); ok {
 			models[role] = m
 			continue
 		} else {
-			debuglog.Logf("agents: unknown role model %q for %s; using parent", name, role)
+			debuglog.Handle(fmt.Errorf("agents: unknown role model %q for %s; using parent", name, role))
 		}
 	}
 	return models
@@ -455,10 +455,10 @@ func loadStartupExtensions(
 		},
 	)
 	for _, w := range warns {
-		debuglog.Logf("extension: %s", w.String())
+		debuglog.Handle(fmt.Errorf("extension: %s", w.String()))
 	}
 	if err != nil {
-		debuglog.Logf("extension: load failed: %v", err)
+		debuglog.Handle(fmt.Errorf("extension: load failed: %w", err))
 	}
 	return r
 }
@@ -488,7 +488,7 @@ func agentsJobs(jobs *job.Manager, enabled bool) *job.Manager {
 func (c *EngineController) loadSessionExtensions(sess *agent.Session) *core.Runner {
 	r, _, err := c.loadExtensions(sess)
 	if err != nil {
-		debuglog.Logf("extension: load failed: %v", err)
+		debuglog.Handle(fmt.Errorf("extension: load failed: %w", err))
 	}
 	return r
 }
@@ -517,7 +517,7 @@ func (c *EngineController) loadExtensions(sess *agent.Session) (*core.Runner, []
 		},
 	)
 	for _, w := range warns {
-		debuglog.Logf("extension: %s", w.String())
+		debuglog.Handle(fmt.Errorf("extension: %s", w.String()))
 	}
 	return r, warns, err
 }
@@ -679,7 +679,7 @@ func (c *EngineController) setModel(name string) (cancelled bool, err error) {
 	sess := c.sess
 	r, _, loadErr := c.loadExtensions(sess)
 	if loadErr != nil {
-		debuglog.Logf("extension: reload on SetModel: %v", loadErr)
+		debuglog.Handle(fmt.Errorf("extension: reload on SetModel: %w", loadErr))
 		r = c.extRunner.Load()
 	}
 	cfg, err := resolveModelConfig(c.proj.Config(), r, name)
@@ -917,7 +917,7 @@ func (c *EngineController) installEngine(eng *agent.Engine, sess *agent.Session,
 // does not leave an unreachable session in the session list.
 func (c *EngineController) discardFork(id string) {
 	if _, err := session.DeleteSession(c.proj.SessionDir(), id); err != nil {
-		debuglog.Logf("session: drop unused fork %s: %v", id, err)
+		debuglog.Handle(fmt.Errorf("session: drop unused fork %s: %w", id, err))
 	}
 }
 

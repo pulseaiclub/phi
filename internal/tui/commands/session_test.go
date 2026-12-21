@@ -1,18 +1,24 @@
 package commands
 
 import (
+	"fmt"
+	"os"
+	"path/filepath"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
 	"github.com/pulseaiclub/phi/internal/core"
+	"github.com/pulseaiclub/phi/internal/extension/loader"
+	"github.com/pulseaiclub/phi/internal/project"
 	"github.com/pulseaiclub/phi/internal/session"
 	"github.com/pulseaiclub/phi/internal/tui/controller"
 )
 
 func TestSessionCommands_ShowOpensPicker(t *testing.T) {
-	dir := t.TempDir()
+	ctrl := newSessionCommandController(t)
+	dir := ctrl.SessionDir()
 	m, err := session.NewSessionManager(dir, session.WithSessionDir(dir), session.WithShouldFlush(true))
 	require.NoError(t, err)
 	_, err = m.Append(core.Message{Role: core.RoleUser, Content: "hello world"})
@@ -22,12 +28,7 @@ func TestSessionCommands_ShowOpensPicker(t *testing.T) {
 
 	bus := controller.NewBus(nil)
 	comp := &stubBuiltinComposer{}
-	s := &SessionCommands{
-		Bus:        bus,
-		SessionDir: func() string { return dir },
-		SessionID:  func() string { return m.ID() },
-		composer:   comp,
-	}
+	s := &SessionCommands{Ctrl: ctrl, Bus: bus, composer: comp}
 	s.Show()
 	require.Len(t, comp.sessionItems, 1)
 	assert.Equal(t, m.ID(), comp.sessionItems[0].ID)
@@ -36,13 +37,10 @@ func TestSessionCommands_ShowOpensPicker(t *testing.T) {
 }
 
 func TestSessionCommands_ShowEmptyToasts(t *testing.T) {
+	ctrl := newSessionCommandController(t)
 	bus := controller.NewBus(nil)
 	comp := &stubBuiltinComposer{}
-	s := &SessionCommands{
-		Bus:        bus,
-		SessionDir: func() string { return t.TempDir() },
-		composer:   comp,
-	}
+	s := &SessionCommands{Ctrl: ctrl, Bus: bus, composer: comp}
 	s.Show()
 	assert.Contains(t, drainToast(t, bus), "No sessions")
 	assert.Nil(t, comp.sessionAccept, "empty listing must not arm an accept path")
@@ -82,7 +80,8 @@ func TestSessionCommands_ForkRejectsArguments(t *testing.T) {
 }
 
 func TestSessionCommands_DeleteRemovesAndRefreshes(t *testing.T) {
-	dir := t.TempDir()
+	ctrl := newSessionCommandController(t)
+	dir := ctrl.SessionDir()
 	// Managers only persist once an assistant message exists (hasAssistantMsg
 	// gates flushing), so each fixture needs both roles to hit the disk.
 	current, err := session.NewSessionManager(dir, session.WithSessionDir(dir), session.WithShouldFlush(true))
@@ -100,12 +99,7 @@ func TestSessionCommands_DeleteRemovesAndRefreshes(t *testing.T) {
 
 	bus := controller.NewBus(nil)
 	comp := &stubBuiltinComposer{}
-	s := &SessionCommands{
-		Bus:        bus,
-		SessionDir: func() string { return dir },
-		SessionID:  func() string { return current.ID() },
-		composer:   comp,
-	}
+	s := &SessionCommands{Ctrl: ctrl, Bus: bus, composer: comp}
 	s.Delete(other.ID())
 
 	assert.Contains(t, drainToast(t, bus), "Deleted")
@@ -119,17 +113,14 @@ func TestSessionCommands_DeleteRemovesAndRefreshes(t *testing.T) {
 
 func TestSessionCommands_DeleteBlocksWhenBusy(t *testing.T) {
 	bus := controller.NewBus(nil)
-	s := &SessionCommands{
-		Bus:        bus,
-		SessionDir: func() string { return t.TempDir() },
-		ui:         &stubHost{stream: true},
-	}
+	s := &SessionCommands{Bus: bus, ui: &stubHost{stream: true}}
 	s.Delete("abc")
 	assert.Contains(t, drainToast(t, bus), "Cannot delete")
 }
 
 func TestSessionCommands_DeleteUnknownIdToastsAndKeepsList(t *testing.T) {
-	dir := t.TempDir()
+	ctrl := newSessionCommandController(t)
+	dir := ctrl.SessionDir()
 	m, err := session.NewSessionManager(dir, session.WithSessionDir(dir), session.WithShouldFlush(true))
 	require.NoError(t, err)
 	_, err = m.Append(core.Message{Role: core.RoleUser, Content: "hi"})
@@ -139,12 +130,7 @@ func TestSessionCommands_DeleteUnknownIdToastsAndKeepsList(t *testing.T) {
 
 	bus := controller.NewBus(nil)
 	comp := &stubBuiltinComposer{}
-	s := &SessionCommands{
-		Bus:        bus,
-		SessionDir: func() string { return dir },
-		SessionID:  func() string { return m.ID() },
-		composer:   comp,
-	}
+	s := &SessionCommands{Ctrl: ctrl, Bus: bus, composer: comp}
 	s.Delete("nosuchsession")
 	assert.Contains(t, drainToast(t, bus), "not found")
 	assert.Nil(t, comp.refreshedSessions, "failed delete must not touch the picker")
@@ -162,4 +148,27 @@ func TestSessionCommands_CompactBlocksWhenBusy(t *testing.T) {
 	s := &SessionCommands{Bus: bus, ui: &stubHost{stream: true}}
 	s.Compact(nil)
 	assert.Contains(t, drainToast(t, bus), "Cannot compact")
+}
+
+func newSessionCommandController(t *testing.T) *controller.EngineController {
+	t.Helper()
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	t.Setenv("USERPROFILE", home)
+	t.Setenv("PHI_MODEL", "primary")
+	t.Setenv("PHI_API_KEY", "test-key")
+	t.Setenv("PHI_BASE_URL", "http://127.0.0.1:9")
+	t.Setenv(loader.EnvExtensions, "off")
+	require.NoError(t, os.MkdirAll(filepath.Join(home, ".phi"), 0o700))
+	config := fmt.Sprintf(
+		"models:\n  - name: primary\n    api: OpenAI\n    api_key: test-key\n    base_url: %q\n",
+		"http://127.0.0.1:9",
+	)
+	require.NoError(t, os.WriteFile(filepath.Join(home, ".phi", "config.yaml"), []byte(config), 0o600))
+	proj, err := project.Discover(t.TempDir())
+	require.NoError(t, err)
+	ctrl, err := controller.NewController(controller.NewBus(nil), proj)
+	require.NoError(t, err)
+	t.Cleanup(ctrl.Close)
+	return ctrl
 }

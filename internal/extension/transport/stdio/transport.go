@@ -225,7 +225,7 @@ func (t *Transport) handshake(ctx context.Context, cwd, sessionID string) error 
 		return fmt.Errorf("extension %q: decode hello: %w", t.Manifest.Name, err)
 	}
 	if hello.Name != "" && hello.Name != t.Manifest.Name {
-		debuglog.Logf("extension: manifest name %q != hello name %q", t.Manifest.Name, hello.Name)
+		debuglog.Handle(fmt.Errorf("extension: manifest name %q != hello name %q", t.Manifest.Name, hello.Name))
 	}
 	if hello.Protocol != 0 && hello.Protocol != pxb.ProtocolVersion {
 		return fmt.Errorf(
@@ -355,7 +355,7 @@ func (t *Transport) readLoop() {
 		case pxb.TypeNotify:
 			n, err := pxb.DecodeNotify(f.Body)
 			if err != nil {
-				debuglog.Logf("extension %q: notify decode: %v", t.Manifest.Name, err)
+				debuglog.Handle(fmt.Errorf("extension %q: notify decode: %w", t.Manifest.Name, err))
 				continue
 			}
 			if sink, ok := t.hostSink(); ok {
@@ -364,7 +364,7 @@ func (t *Transport) readLoop() {
 		case pxb.TypeHostRequest:
 			req, err := pxb.DecodeHostRequest(f.Body)
 			if err != nil {
-				debuglog.Logf("extension %q: host request decode: %v", t.Manifest.Name, err)
+				debuglog.Handle(fmt.Errorf("extension %q: host request decode: %w", t.Manifest.Name, err))
 				continue
 			}
 			if sink, ok := t.hostSink(); ok {
@@ -373,7 +373,7 @@ func (t *Transport) readLoop() {
 		case pxb.TypeShutdownAck:
 			return
 		default:
-			debuglog.Logf("extension %q: unsolicited frame type %d", t.Manifest.Name, f.Type)
+			debuglog.Handle(fmt.Errorf("extension %q: unsolicited frame type %d", t.Manifest.Name, f.Type))
 		}
 	}
 }
@@ -408,7 +408,7 @@ func (t *Transport) failStreams() {
 // invoke frame ID is the correlation key; done/error end the stream.
 func (t *Transport) deliverStream(f pxb.Frame) {
 	if f.Flags&pxb.FlagHasID == 0 {
-		debuglog.Logf("extension %q: model stream frame without id", t.Manifest.Name)
+		debuglog.Handle(fmt.Errorf("extension %q: model stream frame without id", t.Manifest.Name))
 		return
 	}
 	t.mu.Lock()
@@ -454,7 +454,7 @@ func (t *Transport) deregStream(id uint32) {
 func (t *Transport) cancelModel(id uint32) {
 	t.deregStream(id)
 	if err := t.write(context.Background(), pxb.TypeModelCancel, pxb.FlagHasID, id, nil); err != nil {
-		debuglog.Logf("extension %q: model cancel: %v", t.Manifest.Name, err)
+		debuglog.Handle(fmt.Errorf("extension %q: model cancel: %w", t.Manifest.Name, err))
 	}
 }
 
@@ -727,7 +727,7 @@ func (t *Transport) Emit(ev pxb.EventNotify) {
 	}
 	body := pxb.EncodeEventNotify(ev)
 	if err := t.write(context.Background(), pxb.TypeEvent, 0, 0, body); err != nil {
-		debuglog.Logf("extension %q: emit: %v", t.Manifest.Name, err)
+		debuglog.Handle(fmt.Errorf("extension %q: emit: %w", t.Manifest.Name, err))
 	}
 }
 
@@ -738,7 +738,7 @@ func (t *Transport) PushSessionMeta(sessionID, cwd string) {
 	}
 	body := pxb.EncodeSessionMeta(pxb.SessionMeta{SessionID: sessionID, Cwd: cwd})
 	if err := t.write(context.Background(), pxb.TypeSessionMeta, 0, 0, body); err != nil {
-		debuglog.Logf("extension %q: session meta: %v", t.Manifest.Name, err)
+		debuglog.Handle(fmt.Errorf("extension %q: session meta: %w", t.Manifest.Name, err))
 	}
 }
 
@@ -754,7 +754,7 @@ func (t *Transport) ReplyHost(id uint32, res pxb.HostResult) {
 		id,
 		pxb.EncodeHostResult(res),
 	); err != nil {
-		debuglog.Logf("extension %q: host result: %v", t.Manifest.Name, err)
+		debuglog.Handle(fmt.Errorf("extension %q: host result: %w", t.Manifest.Name, err))
 	}
 }
 
@@ -765,7 +765,7 @@ func (t *Transport) PushEvent(ev pxb.EventNotify) {
 	}
 	body := pxb.EncodeEventNotify(ev)
 	if err := t.write(context.Background(), pxb.TypeEvent, 0, 0, body); err != nil {
-		debuglog.Logf("extension %q: push event: %v", t.Manifest.Name, err)
+		debuglog.Handle(fmt.Errorf("extension %q: push event: %w", t.Manifest.Name, err))
 	}
 }
 

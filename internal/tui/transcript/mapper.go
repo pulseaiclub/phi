@@ -18,22 +18,16 @@ type Mapper struct {
 	spinner      *status.Spinner
 	expanded     map[string]bool
 	onInvalidate func() // e.g. MessageList.InvalidateHeights
-	// Children returns nested sub-agent tool rows for a parent tool_use id.
-	Children func(parentToolUseID string) []block.ChildTool
-	// ChildrenByJob returns nested rows keyed by job id (fallback for spawn/task).
-	ChildrenByJob func(jobID string) []block.ChildTool
-	// LabelByJob returns the human label of a job id ("explore: find auth").
-	LabelByJob func(jobID string) string
-	// ResultByJob returns a terminal update received independently of agent_wait.
-	ResultByJob func(jobID string) agenttool.AgentResult
+	subagents    *SubagentStore
 }
 
-// NewMapper builds a Mapper with the given theme, spinner, and invalidation callback.
-func NewMapper(theme components.Theme, spinner *status.Spinner, onInvalidate func()) *Mapper {
+// NewMapper builds a Mapper with the given theme, spinner, subagent store, and invalidation callback.
+func NewMapper(theme components.Theme, spinner *status.Spinner, subagents *SubagentStore, onInvalidate func()) *Mapper {
 	return &Mapper{
 		theme:        theme,
 		spinner:      spinner,
 		expanded:     make(map[string]bool),
+		subagents:    subagents,
 		onInvalidate: onInvalidate,
 	}
 }
@@ -384,10 +378,10 @@ func (m *Mapper) fillAgentBlock(a *block.AgentBlock, it session.Item) {
 	a.Error = run.Error
 
 	parsed := agenttool.ParseAgentResult(run.Output)
-	if a.HideName && m.ResultByJob != nil && parsed.JobID != "" {
+	if a.HideName && m.subagents != nil && parsed.JobID != "" {
 		// The spawn row mirrors only job failures; a completed job's summary
 		// belongs to its agent_wait row and would just duplicate it here.
-		if latest := m.ResultByJob(parsed.JobID); latest.OK && job.Status(latest.Status) != job.StatusCompleted {
+		if latest := m.subagents.Result(parsed.JobID); latest.OK && job.Status(latest.Status) != job.StatusCompleted {
 			parsed = latest
 		}
 	}
@@ -413,10 +407,10 @@ func (m *Mapper) fillAgentBlock(a *block.AgentBlock, it session.Item) {
 	// agent_wait: summary only — the live tree already lives on agent_spawn.
 	// agent_spawn: nested child tools from SubagentStore.
 	a.Children = nil
-	if !strings.EqualFold(run.Name, "agent_wait") && m.Children != nil {
-		a.Children = m.Children(run.ToolUseID)
-		if len(a.Children) == 0 && parsed.JobID != "" && m.ChildrenByJob != nil {
-			a.Children = m.ChildrenByJob(parsed.JobID)
+	if !strings.EqualFold(run.Name, "agent_wait") && m.subagents != nil {
+		a.Children = m.subagents.Children(run.ToolUseID)
+		if len(a.Children) == 0 && parsed.JobID != "" {
+			a.Children = m.subagents.ChildrenByJob(parsed.JobID)
 		}
 	}
 
@@ -432,10 +426,10 @@ func (m *Mapper) fillAgentBlock(a *block.AgentBlock, it session.Item) {
 // their rows would read "explore: job_20261013T015507_bd2745fd354abd4b".
 // Unknown details (a label already, or a job the store never saw) pass through.
 func (m *Mapper) agentRowDetail(detail string) string {
-	if m.LabelByJob == nil || strings.TrimSpace(detail) == "" {
+	if m.subagents == nil || strings.TrimSpace(detail) == "" {
 		return detail
 	}
-	if label := m.LabelByJob(strings.TrimSpace(detail)); label != "" {
+	if label := m.subagents.Label(strings.TrimSpace(detail)); label != "" {
 		return label
 	}
 	return detail

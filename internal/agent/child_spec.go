@@ -1,6 +1,8 @@
 package agent
 
 import (
+	"fmt"
+
 	"github.com/pulseaiclub/phi/internal/debuglog"
 	"github.com/pulseaiclub/phi/internal/job"
 	"github.com/pulseaiclub/phi/internal/tools"
@@ -50,7 +52,7 @@ func specTools(spec *job.Spec, skillPaths []string) []tooldef.Tool {
 			out = mergeTools(out, []tooldef.Tool{t})
 			continue
 		}
-		debuglog.Logf("agents: spec %q: unknown tool %q ignored", spec.Name, name)
+		debuglog.Handle(fmt.Errorf("agents: spec %q: unknown tool %q ignored", spec.Name, name))
 	}
 	if out == nil {
 		return tools.ReadonlyTools(nil, skillPaths...)

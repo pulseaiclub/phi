@@ -160,7 +160,7 @@ func (f *Fiber) Load(ctx context.Context, env StartEnv) error {
 	f.state = FiberActive
 	f.mu.Unlock()
 
-	debuglog.Logf("fiber %q: active", f.ID)
+	debuglog.Handle(fmt.Errorf("fiber %q: active", f.ID))
 	return nil
 }
 
@@ -205,12 +205,12 @@ func (f *Fiber) Reload(ctx context.Context, env StartEnv) error {
 		// every reload as slow as the slowest child shutdown.
 		go func() {
 			if err := old.Close(); err != nil {
-				debuglog.Logf("fiber %q: closing replaced transport: %v", f.ID, err)
+				debuglog.Handle(fmt.Errorf("fiber %q: closing replaced transport: %w", f.ID, err))
 			}
 		}()
 	}
 
-	debuglog.Logf("fiber %q: reloaded", f.ID)
+	debuglog.Handle(fmt.Errorf("fiber %q: reloaded", f.ID))
 	return nil
 }
 
@@ -243,7 +243,7 @@ func (f *Fiber) Unload() error {
 		}
 	}
 
-	debuglog.Logf("fiber %q: disposed", f.ID)
+	debuglog.Handle(fmt.Errorf("fiber %q: disposed", f.ID))
 	return err
 }
 

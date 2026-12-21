@@ -74,13 +74,9 @@ func NewTranscriptPane(theme components.Theme, spin *status.Spinner, brand strin
 		startedAt: time.Now(),
 		subagents: NewSubagentStore(),
 	}
-	t.mapper = NewMapper(theme, spin, func() {
+	t.mapper = NewMapper(theme, spin, t.subagents, func() {
 		t.list.InvalidateHeights()
 	})
-	t.mapper.Children = t.subagents.Children
-	t.mapper.ChildrenByJob = t.subagents.ChildrenByJob
-	t.mapper.LabelByJob = t.subagents.Label
-	t.mapper.ResultByJob = t.subagents.Result
 	return t
 }
 
@@ -180,10 +176,7 @@ func (t *TranscriptPane) LoadReplay(snap session.Snapshot) {
 // ResetSubagents clears nested job UI state (e.g. after /new).
 func (t *TranscriptPane) ResetSubagents() {
 	t.subagents = NewSubagentStore()
-	t.mapper.Children = t.subagents.Children
-	t.mapper.ChildrenByJob = t.subagents.ChildrenByJob
-	t.mapper.LabelByJob = t.subagents.Label
-	t.mapper.ResultByJob = t.subagents.Result
+	t.mapper.subagents = t.subagents
 }
 
 // SetTheme updates transcript chrome and existing widgets.
