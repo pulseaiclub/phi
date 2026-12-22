@@ -4,7 +4,7 @@ go 1.26.3
 
 require (
 	github.com/alecthomas/chroma/v2 v2.27.0
-	github.com/pulseaiclub/lug v0.1.0
+	github.com/pulseaiclub/lug v0.2.0
 	github.com/pulseaiclub/pli v0.1.0
 	github.com/pulseaiclub/sev v0.2.0
 	github.com/pulseaiclub/termaidgo v0.1.0
