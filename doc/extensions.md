@@ -20,7 +20,8 @@ commands, lifecycle interceptors, and extension UI are not supported.
 | `<cwd>/.phi/extensions/<name>/phi.yaml` | Project-local |
 
 Project extensions replace global extensions with the same name. Disable all
-extensions with `PHI_EXTENSIONS=off`.
+extensions with `PHI_EXTENSIONS=off`. `.phi/` is gitignored, so project
+extensions stay local to the checkout.
 
 ```yaml
 name: proxy
@@ -134,23 +135,6 @@ phi.register_model{
 SSE events support `event`, multi-line `data`, and `id`. Comments and `retry`
 are ignored. An event is dispatched on a blank line and once at EOF when data
 is pending. Individual SSE fields are limited to 16 MiB.
-
-A complete plugin lives at `.phi/extensions/openai-proxy/`. It registers
-`openai-proxy` and translates Phi requests to an OpenAI-compatible
-`/chat/completions` endpoint: system prompt, images as `image_url` parts, tool
-definitions, tool-call fragments, `reasoning_content`, and usage. Configure it
-with `PHI_OPENAI_MODEL` (required upstream model id), `PHI_OPENAI_BASE_URL`, and
-`PHI_OPENAI_API_KEY`. A missing `PHI_OPENAI_MODEL` fails the load, so the
-extension is listed as `failed` with that message and the model is not
-registered. Set `PHI_OPENAI_MOCK=1` to skip the network and stream a canned
-echo reply, which is enough to try the plugin in the TUI:
-
-```bash
-export PHI_OPENAI_MODEL=gpt-4o-mini PHI_OPENAI_API_KEY=sk-...
-```
-
-Other `.phi/` state stays gitignored; this plugin is tracked so the TUI can pick
-it up in a fresh checkout.
 
 Cancellation propagates through `phi.sse` and `emit`: cancelling the turn aborts
 the HTTP request, and the next `emit` raises an error. A handler blocked in a
