@@ -9,4 +9,7 @@ phi-debug.log
 
 # local lint report, not committed
 lint-report.md
-.phi/
+
+# project-local phi state; the shared example plugin under extensions/ is tracked
+.phi/*
+!.phi/extensions/

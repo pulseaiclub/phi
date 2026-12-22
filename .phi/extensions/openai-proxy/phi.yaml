@@ -1,0 +1,5 @@
+name: openai-proxy
+version: "0.1.0"
+entry: index.lua
+description: OpenAI-compatible streaming chat-completions proxy
+enabled: true

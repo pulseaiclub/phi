@@ -149,7 +149,8 @@ echo reply, which is enough to try the plugin in the TUI:
 export PHI_OPENAI_MODEL=gpt-4o-mini PHI_OPENAI_API_KEY=sk-...
 ```
 
-`.phi/` is gitignored, so project extensions there stay local to the checkout.
+Other `.phi/` state stays gitignored; this plugin is tracked so the TUI can pick
+it up in a fresh checkout.
 
 Cancellation propagates through `phi.sse` and `emit`: cancelling the turn aborts
 the HTTP request, and the next `emit` raises an error. A handler blocked in a
