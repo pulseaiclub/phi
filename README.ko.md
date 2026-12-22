@@ -77,7 +77,7 @@ phi
   컨텍스트에 들어가지 않습니다.
 - **컨텍스트를 망가뜨리지 않는 MCP** — 서버 100개를 설정해도 실제로 호출하기 전까지
   schema 토큰을 거의 쓰지 않습니다.
-- **PXB 확장 기능** — Go, Rust, TypeScript로 작성하는 네이티브 바이너리.
+- **Lua 모델 확장** — 프로세스 내 Lua 모델 제공자 및 SSE 스트리밍.
 - **TUI 내 리뷰** — `/diff`로 git을 리뷰하고 줄 단위 메모를 남기며, `/code`로 소스와
   Mermaid를 보고 `path:12-18` 참조를 만듭니다.
 
@@ -95,7 +95,7 @@ phi
 | 내장 도구 집합 | [도구](https://usephiagent.com/docs/tools/) |
 | 격리된 `explore` / `review` / `worker` 작업 | [서브 에이전트](https://usephiagent.com/docs/subagents/) |
 | 재사용 가능한 `SKILL.md` 절차 | [스킬](https://usephiagent.com/docs/skills/) |
-| PXB 네이티브 바이너리 (Go / Rust / TypeScript) | [확장 기능](https://usephiagent.com/docs/extensions/) |
+| Lua 모델 확장 | [확장 기능](https://usephiagent.com/docs/extensions/) |
 | `mcp://` URL로 쓰는 MCP 서버 | [MCP](https://usephiagent.com/docs/mcp/) |
 | 크기, 빌드, 캐시 수치 | [성능 기록](https://usephiagent.com/docs/performance/) |
 

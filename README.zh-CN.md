@@ -72,7 +72,7 @@ phi
   MCP server 与 Skills 以 `mcp://`、`skills://` URL 叠加其上，模型的工具列表因此始终很短。见[工具](https://usephiagent.com/docs/tools/)。
 - **子代理**——隔离的 `explore` / `review` / `worker` 任务，其记录不会进入父上下文。
 - **不会撑爆上下文的 MCP**——配置 100 个 server，在真正调用之前几乎不消耗 schema token。
-- **PXB 插件**——Go、Rust、TypeScript 编写的原生二进制。
+- **Lua 模型插件**——进程内 Lua 模型提供方，支持 SSE 流式输出。
 - **TUI 内审阅**——`/diff` 做 git 审阅并留行内批注，`/code` 查看源码与 Mermaid 并生成 `path:12-18` 引用。
 
 ### 文档
@@ -89,7 +89,7 @@ phi
 | 内置工具集 | [工具](https://usephiagent.com/docs/tools/) |
 | 隔离的 `explore` / `review` / `worker` 任务 | [子代理](https://usephiagent.com/docs/subagents/) |
 | 可复用的 `SKILL.md` 流程 | [Skills（技能）](https://usephiagent.com/docs/skills/) |
-| PXB 原生二进制（Go / Rust / TypeScript） | [Extensions（扩展）](https://usephiagent.com/docs/extensions/) |
+| Lua 模型插件 | [Extensions（扩展）](https://usephiagent.com/docs/extensions/) |
 | 通过 `mcp://` URL 使用 MCP server | [MCP](https://usephiagent.com/docs/mcp/) |
 | 体积、构建与缓存数据 | [性能记录](https://usephiagent.com/docs/performance/) |
 

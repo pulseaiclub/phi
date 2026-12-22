@@ -10,9 +10,23 @@ This project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.htm
 
 ### Added
 
+- Lua model extensions now load in-process through lug. `phi.register_model`
+  supports direct and extension-served models, while `phi.sse` forwards
+  upstream Server-Sent Events with cancellation.
+
 ### Removed
 
+- Native PXB subprocess extensions and their Go, Rust, and Node SDKs are
+  removed. Extension tools, slash commands, lifecycle interceptors, and
+  extension UI are no longer supported.
+
 ### Changed
+
+- Extension manifests now use `entry: index.lua` instead of `exec`. GitHub
+  release plugins use portable `{repo}_{version}.tar.gz` source archives.
+- Extension load failures are surfaced to the user: the extensions palette
+  marks the extension `failed` with its error, `reload all` names the first
+  warning, and startup shows a warning toast.
 
 ### Fixed
 

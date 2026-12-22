@@ -79,7 +79,7 @@ phi
   журналы которых не попадают в родительский контекст.
 - **MCP без смерти контекста** — настройте 100 серверов и почти не тратьте
   токены на схемы, пока не вызовете инструмент.
-- **Расширения PXB** — нативные бинарники на Go, Rust или TypeScript.
+- **Lua-расширения моделей** — провайдеры моделей на Lua в процессе Phi с SSE.
 - **Разбор прямо в TUI** — `/diff` для git-ревью с построчными заметками,
   `/code` для просмотра исходников и Mermaid со ссылками `path:12-18`.
 
@@ -97,7 +97,7 @@ phi
 | Встроенный набор инструментов | [Инструменты](https://usephiagent.com/docs/tools/) |
 | Изолированные задачи `explore` / `review` / `worker` | [Дочерние агенты](https://usephiagent.com/docs/subagents/) |
 | Переиспользуемые процедуры `SKILL.md` | [Навыки](https://usephiagent.com/docs/skills/) |
-| Нативные бинарники PXB (Go / Rust / TypeScript) | [Расширения](https://usephiagent.com/docs/extensions/) |
+| Модельные расширения Lua | [Расширения](https://usephiagent.com/docs/extensions/) |
 | Серверы MCP через URL `mcp://` | [MCP](https://usephiagent.com/docs/mcp/) |
 | Размер, сборка и кэш | [Журнал производительности](https://usephiagent.com/docs/performance/) |
 

@@ -3,8 +3,7 @@
 | Path                     | Purpose                                        |
 | ------------------------ | ---------------------------------------------- |
 | `cmd/`                   | Entry points (`main.go` via `phi`: `phi run`, `phi update`, `phi sessions`, …) |
-| `ext/`                   | Public extension API, PXB protocol (`ext/go/pxb`), and author SDKs (`ext/go`, `ext/rust`, `ext/ts`) — nested Go module `github.com/pulseaiclub/phi/ext/go` |
-| `internal/util/update/`  | Self-update check + GitHub Releases install    |
+| | `internal/util/update/`  | Self-update check + GitHub Releases install    |
 | `internal/agent/`        | Agent engine and executor                      |
 | `internal/job/agents/` | Built-in sub-agent role specs (markdown)       |
 | `internal/agent/prompt/` | System prompt templates + Skills/MCP catalogs  |
@@ -65,8 +64,8 @@
 | `internal/tui/transcript/` | Session→widget projection (Mapper, Pane) |
 | `internal/tui/composer/` | Chat input, `/` `?` `@` `!` pickers, palette, frame status readout |
 | `internal/tui/configui/` | Full-screen keyboard form editor behind `phi config` over `~/.phi/config.yaml` |
-| `internal/tui/footer/`   | Bottom row: extension status + update hint |
-| `internal/tui/overlays/` | Extension confirmation / error panels |
+| `internal/tui/footer/`   | Bottom row: update hint |
+| `internal/tui/overlays/` | Model picker / error panels |
 | `internal/tui/submit/`   | Submit, cancel, slash dispatch, bash runner |
 | `internal/tui/commands/` | Slash/palette registry, session/extension commands |
 | `internal/tui/pathutil/` | Cwd + git branch path labels |
@@ -82,11 +81,11 @@
 | `internal/util/gitx/` | Runs `git` for TUI overlays that need repo state |
 | `internal/util/image/` | Loads image files from disk as raw bytes plus a content-sniffed MIME type |
 | `internal/util/platform/` | Small operating-system adaptations shared across packages |
-| `internal/extension/`    | PXB extension host: runner + layers (`core`/`loader`/`install`) and test extension scaffolding |
-| `internal/extension/core/` | Extension kernel handling PXB transport, subprocess lifecycle, and aggregation |
+| `internal/extension/`    | Lua model extension host |
+| `internal/extension/core/` | Lua runtime lifecycle and model route aggregation |
 | `internal/extension/install/` | On-disk extension store (`~/.phi/extensions`): install, refresh, and removal |
-| `internal/extension/loader/` | Extension config discovery (`phi.yaml` manifests) without spawning processes |
-| `internal/extension/ui/` | Composable host UI for extension effects: `Funcs` / `Interceptor` / `Chain` / `Multi`, severity and confirm policies (notify, confirm, status) |
+| `internal/extension/loader/` | Extension config discovery (`phi.yaml` manifests) |
+| `internal/extension/lua/` | lug environment, bridge bindings, model streams, and SSE |
 | `internal/mcp/`          | MCP config + stdio client + pool (mcp:// URL route) |
 | `internal/urls/`         | Internal URL parsing that preserves authority and path spelling |
 | `internal/debuglog/`     | Opt-in diagnostics log file (`PHI_DEBUG=1`) keeping the TUI clean |
@@ -95,7 +94,7 @@
 
 | Path | Purpose |
 | ---- | ------- |
-| [`extensions.md`](extensions.md) | Extensions: discover, API, events, migration from hooks |
+| [`extensions.md`](extensions.md) | Extensions: model registration, streaming, SSE, installation |
 | [`mcp.md`](mcp.md) | MCP: zero schema pollution, mcp:// URLs, config, CLI |
 | [`models.md`](models.md) | Supported models, presets, explicit `api`, thinking config |
 | [`tui.md`](tui.md) | TUI: package layout, aggregation, interaction flows |

@@ -77,7 +77,7 @@ phi
   transcripts never enter the parent context.
 - **MCP without context death** — configure 100 servers and pay ~0 schema
   tokens until you call one.
-- **PXB extensions** — native binaries in Go, Rust, or TypeScript.
+- **Lua model extensions** — in-process Lua model providers with SSE streaming.
 - **In-TUI review** — `/diff` for git review with line notes, `/code` for
   source and Mermaid viewing with `path:12-18` references.
 
@@ -95,7 +95,7 @@ Full docs live at **[usephiagent.com](https://usephiagent.com/docs/getting-start
 | The built-in toolset | [Tools](https://usephiagent.com/docs/tools/) |
 | Isolated `explore` / `review` / `worker` jobs | [Sub-agents](https://usephiagent.com/docs/subagents/) |
 | Reusable `SKILL.md` procedures | [Skills](https://usephiagent.com/docs/skills/) |
-| Native PXB binaries (Go / Rust / TypeScript) | [Extensions](https://usephiagent.com/docs/extensions/) |
+| Lua model extensions | [Extensions](https://usephiagent.com/docs/extensions/) |
 | MCP servers via `mcp://` URLs | [MCP](https://usephiagent.com/docs/mcp/) |
 | Footprint, build, and cache numbers | [Performance log](https://usephiagent.com/docs/performance/) |
 
