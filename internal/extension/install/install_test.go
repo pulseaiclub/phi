@@ -39,9 +39,9 @@ func TestInstallClonesWhenReleaseUnavailable(t *testing.T) {
 			require.NoError(t, os.MkdirAll(dest, 0o755))
 			require.NoError(
 				t,
-				os.WriteFile(filepath.Join(dest, "phi.yaml"), []byte("name: greet\nexec: ./greet\n"), 0o644),
+				os.WriteFile(filepath.Join(dest, "phi.yaml"), []byte("name: greet\nentry: index.lua\n"), 0o644),
 			)
-			return os.WriteFile(filepath.Join(dest, "greet"), []byte("#!/bin/true\n"), 0o755)
+			return os.WriteFile(filepath.Join(dest, "index.lua"), []byte("-- greet"), 0o644)
 		},
 	})
 	require.NoError(t, err)
@@ -67,11 +67,11 @@ func TestInstallFromReleaseArchive(t *testing.T) {
 		t.Skip("tar.gz release path covered on unix CI")
 	}
 	dir := t.TempDir()
-	assetName := fmt.Sprintf("greet_1.2.3_%s_%s.tar.gz", runtime.GOOS, runtime.GOARCH)
+	assetName := "greet_1.2.3.tar.gz"
 	archivePath := filepath.Join(t.TempDir(), assetName)
 	require.NoError(t, writePluginTarGz(archivePath, map[string]string{
-		"phi.yaml": "name: greet\nexec: ./greet\n",
-		"greet":    "#!/bin/true\n",
+		"phi.yaml":  "name: greet\nentry: index.lua\n",
+		"index.lua": "-- greet",
 	}))
 	sum := mustSHA256(t, archivePath)
 	sumsBody := sum + "  " + assetName + "\n"
@@ -115,7 +115,7 @@ func TestInstallFromReleaseArchive(t *testing.T) {
 	require.NoError(t, err)
 	require.Len(t, found, 1)
 	assert.Equal(t, "greet", found[0].ID)
-	assert.FileExists(t, filepath.Join(dir, "greet", "greet"))
+	assert.FileExists(t, filepath.Join(dir, "greet", "index.lua"))
 }
 
 func TestInstallRejectsMissingEntry(t *testing.T) {

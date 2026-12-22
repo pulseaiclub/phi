@@ -8,25 +8,17 @@ import (
 	"gopkg.in/yaml.v3"
 )
 
-// Manifest describes one extension (phi.yaml): the carrier it runs on and,
-// for the PXB subprocess carrier, the binary to exec.
+// Manifest describes one Lua model extension (phi.yaml).
 type Manifest struct {
-	Name    string   `yaml:"name"              json:"name"`
-	Version string   `yaml:"version,omitempty" json:"version,omitempty"`
-	Exec    string   `yaml:"exec"              json:"exec"`
-	Args    []string `yaml:"args,omitempty"    json:"args,omitempty"`
-	// Transport selects the carrier: empty or "pxb" is a subprocess speaking
-	// PXB over stdio. The host resolves the name (transport.Set); the
-	// loader only carries it.
-	Transport   string `yaml:"transport,omitempty"   json:"transport,omitempty"`
+	Name        string `yaml:"name"                  json:"name"`
+	Version     string `yaml:"version,omitempty"     json:"version,omitempty"`
+	Entry       string `yaml:"entry"                 json:"entry"`
 	Description string `yaml:"description,omitempty" json:"description,omitempty"`
 	Enabled     *bool  `yaml:"enabled,omitempty"     json:"enabled,omitempty"`
 }
 
 // IsEnabled defaults to true.
-func (m Manifest) IsEnabled() bool {
-	return m.Enabled == nil || *m.Enabled
-}
+func (m Manifest) IsEnabled() bool { return m.Enabled == nil || *m.Enabled }
 
 // ReadManifest loads phi.yaml or phi.yml from dir.
 func ReadManifest(dir string) (Manifest, error) {
@@ -46,8 +38,14 @@ func ReadManifest(dir string) (Manifest, error) {
 		if m.Name == "" {
 			m.Name = filepath.Base(dir)
 		}
-		if m.Exec == "" {
-			return Manifest{}, fmt.Errorf("%s: exec is required", path)
+		if m.Entry == "" {
+			return Manifest{}, fmt.Errorf(
+				"%s: entry is required; native PXB extensions were removed (use entry: index.lua)",
+				path,
+			)
+		}
+		if filepath.Ext(m.Entry) != ".lua" {
+			return Manifest{}, fmt.Errorf("%s: entry %q must be a Lua file (.lua)", path, m.Entry)
 		}
 		return m, nil
 	}

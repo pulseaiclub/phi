@@ -5,33 +5,32 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"strings"
 
 	"github.com/pulseaiclub/phi/internal/extension/loader"
 )
 
-// findInstallEntry verifies a cloned plugin looks like a PXB extension.
+// findInstallEntry verifies that a cloned plugin has a loadable source entry.
 func findInstallEntry(dir string) (string, error) {
 	m, err := loader.ReadManifest(dir)
 	if err != nil {
 		if os.IsNotExist(err) {
-			return "", errors.New(
-				"cloned repo has no phi.yaml (PXB extensions need phi.yaml + a compiled binary)",
-			)
+			return "", errors.New("cloned repo has no phi.yaml (Lua extensions need phi.yaml + entry)")
 		}
 		return "", err
 	}
-	execPath := m.Exec
-	if !filepath.IsAbs(execPath) {
-		execPath = filepath.Join(dir, execPath)
+	if filepath.IsAbs(m.Entry) {
+		return "", fmt.Errorf("phi.yaml entry %q must be relative to the extension directory", m.Entry)
 	}
-	if st, err := os.Stat(execPath); err != nil {
-		return "", fmt.Errorf(
-			"phi.yaml exec %q not found (ship a release archive or include the binary in the repo): %w",
-			m.Exec,
-			err,
-		)
-	} else if st.IsDir() {
-		return "", fmt.Errorf("phi.yaml exec %q is a directory", m.Exec)
+	entry := filepath.Join(dir, filepath.Clean(m.Entry))
+	rel, err := filepath.Rel(dir, entry)
+	if err != nil || rel == ".." || strings.HasPrefix(rel, ".."+string(filepath.Separator)) {
+		return "", fmt.Errorf("phi.yaml entry %q escapes the extension directory", m.Entry)
 	}
-	return execPath, nil
+	if st, err := os.Stat(entry); err != nil {
+		return "", fmt.Errorf("phi.yaml entry %q not found: %w", m.Entry, err)
+	} else if !st.Mode().IsRegular() {
+		return "", fmt.Errorf("phi.yaml entry %q is not a regular file", m.Entry)
+	}
+	return entry, nil
 }

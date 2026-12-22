@@ -15,7 +15,7 @@ func TestDiscoverManifest(t *testing.T) {
 	root := t.TempDir()
 	dir := filepath.Join(root, "hello")
 	require.NoError(t, os.MkdirAll(dir, 0o755))
-	require.NoError(t, os.WriteFile(filepath.Join(dir, "phi.yaml"), []byte("name: hello\nexec: ./hello\n"), 0o644))
+	require.NoError(t, os.WriteFile(filepath.Join(dir, "phi.yaml"), []byte("name: hello\nentry: index.lua\n"), 0o644))
 	require.NoError(t, os.WriteFile(filepath.Join(dir, "hello"), []byte("#!/bin/true\n"), 0o755))
 
 	found, warns, err := loader.Discover(root, "")
@@ -29,7 +29,7 @@ func TestDiscoverFollowsSymlinkDir(t *testing.T) {
 	root := t.TempDir()
 	real := filepath.Join(root, "real-hello")
 	require.NoError(t, os.MkdirAll(real, 0o755))
-	require.NoError(t, os.WriteFile(filepath.Join(real, "phi.yaml"), []byte("name: hello\nexec: ./hello\n"), 0o644))
+	require.NoError(t, os.WriteFile(filepath.Join(real, "phi.yaml"), []byte("name: hello\nentry: index.lua\n"), 0o644))
 	require.NoError(t, os.WriteFile(filepath.Join(real, "hello"), []byte("#!/bin/true\n"), 0o755))
 
 	extRoot := filepath.Join(root, "extensions")
@@ -50,7 +50,7 @@ func TestExtensionsDisabled(t *testing.T) {
 	root := t.TempDir()
 	dir := filepath.Join(root, "hello")
 	require.NoError(t, os.MkdirAll(dir, 0o755))
-	require.NoError(t, os.WriteFile(filepath.Join(dir, "phi.yaml"), []byte("name: hello\nexec: ./x\n"), 0o644))
+	require.NoError(t, os.WriteFile(filepath.Join(dir, "phi.yaml"), []byte("name: hello\nentry: index.lua\n"), 0o644))
 	found, _, err := loader.Discover(root, "")
 	require.NoError(t, err)
 	assert.Empty(t, found)

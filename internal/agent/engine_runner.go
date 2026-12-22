@@ -19,7 +19,7 @@ import (
 //
 // Each Run creates a fresh Engine with a persisted session under <job.Dir>/session/.
 // Child engines do not receive Jobs, so they have no agent_* tools, and they
-// never inherit the parent's RegisterTool tools. The job manager supplies a
+// Model extensions are shared through the runner. The job manager supplies a
 // model snapshot for each run.
 //
 // The zero value is valid: role spec tools (see SpecForRole) and no extensions.

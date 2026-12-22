@@ -19,15 +19,15 @@ import (
 	"github.com/pulseaiclub/phi/internal/util/githubrelease"
 )
 
-// managedPlugin seeds a phi-managed extension dir: phi.yaml, exec binary, and
-// install metadata.
+// managedPlugin seeds a phi-managed extension dir: manifest, Lua entry,
+// and install metadata.
 func managedPlugin(t *testing.T, dir string, meta InstallMeta, marker string) {
 	t.Helper()
 	const id = "greet"
 	d := filepath.Join(dir, id)
 	require.NoError(t, os.MkdirAll(d, 0o755))
-	require.NoError(t, os.WriteFile(filepath.Join(d, "phi.yaml"), []byte("name: "+id+"\nexec: ./"+id+"\n"), 0o644))
-	require.NoError(t, os.WriteFile(filepath.Join(d, id), []byte(marker), 0o755))
+	require.NoError(t, os.WriteFile(filepath.Join(d, "phi.yaml"), []byte("name: "+id+"\nentry: index.lua\n"), 0o644))
+	require.NoError(t, os.WriteFile(filepath.Join(d, "index.lua"), []byte(marker), 0o644))
 	require.NoError(t, writeInstallMeta(d, meta))
 }
 
@@ -85,8 +85,8 @@ func TestUpdateToNewerRelease(t *testing.T) {
 	}, "#!/bin/sh\n# v1\n")
 
 	rel, assets := releaseWithAsset(t, "v2.0.0", "greet", map[string]string{
-		"phi.yaml": "name: greet\nexec: ./greet\n",
-		"greet":    "#!/bin/sh\n# v2\n",
+		"phi.yaml":  "name: greet\nentry: index.lua\n",
+		"index.lua": "-- # v2",
 	})
 
 	var out bytes.Buffer
@@ -106,7 +106,7 @@ func TestUpdateToNewerRelease(t *testing.T) {
 	got, err := readInstallMeta(filepath.Join(dir, "greet"))
 	require.NoError(t, err)
 	assert.Equal(t, "v2.0.0", got.ReleaseTag)
-	bin, err := os.ReadFile(filepath.Join(dir, "greet", "greet"))
+	bin, err := os.ReadFile(filepath.Join(dir, "greet", "index.lua"))
 	require.NoError(t, err)
 	assert.Contains(t, string(bin), "# v2")
 
@@ -168,7 +168,7 @@ func TestUpdateCheckOnlyDoesNotInstall(t *testing.T) {
 	require.NoError(t, err)
 	assert.Contains(t, out.String(), "update available -> v2.0.0")
 
-	bin, err := os.ReadFile(filepath.Join(dir, "greet", "greet"))
+	bin, err := os.ReadFile(filepath.Join(dir, "greet", "index.lua"))
 	require.NoError(t, err)
 	assert.Contains(t, string(bin), "# v1")
 }
@@ -198,15 +198,15 @@ func TestUpdateGitSourceRefreshesClone(t *testing.T) {
 			require.NoError(t, os.MkdirAll(dest, 0o755))
 			require.NoError(
 				t,
-				os.WriteFile(filepath.Join(dest, "phi.yaml"), []byte("name: greet\nexec: ./greet\n"), 0o644),
+				os.WriteFile(filepath.Join(dest, "phi.yaml"), []byte("name: greet\nentry: index.lua\n"), 0o644),
 			)
-			return os.WriteFile(filepath.Join(dest, "greet"), []byte("#!/bin/sh\n# new\n"), 0o755)
+			return os.WriteFile(filepath.Join(dest, "index.lua"), []byte("#!/bin/sh\n# new\n"), 0o755)
 		},
 	})
 	require.NoError(t, err)
 	assert.Contains(t, out.String(), "installed alice/greet (main)")
 
-	bin, err := os.ReadFile(filepath.Join(dir, "greet", "greet"))
+	bin, err := os.ReadFile(filepath.Join(dir, "greet", "index.lua"))
 	require.NoError(t, err)
 	assert.Contains(t, string(bin), "# new")
 	got, err := readInstallMeta(filepath.Join(dir, "greet"))
@@ -228,8 +228,8 @@ func TestUpdateRefOverride(t *testing.T) {
 	}, "#!/bin/sh\n# v1\n")
 
 	rel, assets := releaseWithAsset(t, "v2.0.0", "greet", map[string]string{
-		"phi.yaml": "name: greet\nexec: ./greet\n",
-		"greet":    "#!/bin/sh\n# v2\n",
+		"phi.yaml":  "name: greet\nentry: index.lua\n",
+		"index.lua": "-- # v2",
 	})
 
 	err := Update(t.Context(), UpdateOptions{
@@ -254,7 +254,7 @@ func TestUpdateUnmanagedRefused(t *testing.T) {
 	dir := t.TempDir()
 	d := filepath.Join(dir, "greet")
 	require.NoError(t, os.MkdirAll(d, 0o755))
-	require.NoError(t, os.WriteFile(filepath.Join(d, "phi.yaml"), []byte("name: greet\nexec: ./greet\n"), 0o644))
+	require.NoError(t, os.WriteFile(filepath.Join(d, "phi.yaml"), []byte("name: greet\nentry: index.lua\n"), 0o644))
 
 	err := Update(t.Context(), UpdateOptions{Dir: dir, ID: "greet", Stdout: io.Discard})
 	require.Error(t, err)
@@ -284,7 +284,7 @@ func TestRemoveRefusesUnmanaged(t *testing.T) {
 	dir := t.TempDir()
 	d := filepath.Join(dir, "greet")
 	require.NoError(t, os.MkdirAll(d, 0o755))
-	require.NoError(t, os.WriteFile(filepath.Join(d, "phi.yaml"), []byte("name: greet\nexec: ./greet\n"), 0o644))
+	require.NoError(t, os.WriteFile(filepath.Join(d, "phi.yaml"), []byte("name: greet\nentry: index.lua\n"), 0o644))
 
 	err := Remove(dir, "greet")
 	require.Error(t, err)
@@ -313,7 +313,7 @@ func TestUpdateExplicitRefPersists(t *testing.T) {
 				Source: SourceRelease, ReleaseTag: "v2.0.0",
 			}, "old")
 			rel, assets := releaseWithAsset(t, tc.tag, "greet", map[string]string{
-				"phi.yaml": "name: greet\nexec: ./greet\n", "greet": "new",
+				"phi.yaml": "name: greet\nentry: index.lua\n", "index.lua": "new",
 			})
 			var out bytes.Buffer
 			opts := UpdateOptions{
@@ -349,7 +349,7 @@ func TestUpdateRemoveUseActualPath(t *testing.T) {
 				Spec: Spec{Owner: "bob", Repo: "other"}, Source: SourceGit,
 			}, "other plugin")
 			require.NoError(t, os.WriteFile(filepath.Join(dir, "greet", "phi.yaml"),
-				[]byte("name: other\nexec: ./greet\n"), 0o644))
+				[]byte("name: other\nentry: index.lua\n"), 0o644))
 			require.NoError(t, Update(t.Context(), UpdateOptions{
 				Dir: dir, ID: id, Git: "git",
 				FetchRelease: func(context.Context, string, string) (githubrelease.Release, error) {
@@ -359,17 +359,17 @@ func TestUpdateRemoveUseActualPath(t *testing.T) {
 					dest := args[len(args)-1]
 					require.NoError(t, os.MkdirAll(dest, 0o755))
 					require.NoError(t, os.WriteFile(filepath.Join(dest, "phi.yaml"),
-						[]byte("name: greet\nexec: ./greet\n"), 0o644))
-					return os.WriteFile(filepath.Join(dest, "greet"), []byte("new"), 0o755)
+						[]byte("name: greet\nentry: index.lua\n"), 0o644))
+					return os.WriteFile(filepath.Join(dest, "index.lua"), []byte("new"), 0o755)
 				},
 			}))
-			got, err := os.ReadFile(filepath.Join(actual, "greet"))
+			got, err := os.ReadFile(filepath.Join(actual, "index.lua"))
 			require.NoError(t, err)
 			assert.Equal(t, "new", string(got))
 			require.Error(t, Remove(dir, "bob/greet"))
 			require.NoError(t, Remove(dir, id))
 			assert.NoDirExists(t, actual)
-			got, err = os.ReadFile(filepath.Join(dir, "greet", "greet"))
+			got, err = os.ReadFile(filepath.Join(dir, "greet", "index.lua"))
 			require.NoError(t, err)
 			assert.Equal(t, "other plugin", string(got))
 		})

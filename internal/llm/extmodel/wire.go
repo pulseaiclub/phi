@@ -150,7 +150,7 @@ func marshalUsage(usage core.Usage) ([]byte, error) {
 
 // unmarshalUsage decodes stable token usage into the domain type.
 func unmarshalUsage(data []byte, usage *core.Usage) error {
-	// Extensions can report partial usage on successive frames. Seed a copy so
+	// Extensions can report partial usage in successive events. Seed a copy so
 	// omitted fields survive and invalid input cannot mutate accumulated usage.
 	wire := usageJSON{
 		CompletionTokens: usage.CompletionTokens,
@@ -205,7 +205,7 @@ func unmarshalToolCalls(data []byte) ([]core.ToolCall, error) {
 	return calls, nil
 }
 
-// toolJSON is the extension wire shape of one tool definition. Readable is
+// toolJSON is the extension JSON shape of one tool definition. Readable is
 // host-only scheduling metadata and never crosses the boundary.
 type toolJSON struct {
 	Name        string          `json:"name"`

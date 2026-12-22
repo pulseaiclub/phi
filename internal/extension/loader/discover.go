@@ -47,7 +47,7 @@ func ExtensionsDisabled() bool {
 // Discover finds extension directories under userDir then projectDir.
 // Same ID: project replaces user. Layout:
 //
-//	<dir>/<id>/phi.yaml   (exec points at a PXB binary)
+//	<dir>/<id>/phi.yaml   (entry points at a Lua source)
 func Discover(userDir, projectDir string) ([]Extension, []Warning, error) {
 	if ExtensionsDisabled() {
 		return nil, nil, nil

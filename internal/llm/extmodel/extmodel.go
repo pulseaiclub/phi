@@ -1,5 +1,5 @@
 // Package extmodel adapts an extension-served model connection to
-// llm.ChatClient, folding PXB model frames back into host stream events.
+// llm.ChatClient, folding extension model events back into host stream events.
 package extmodel
 
 import (
@@ -10,8 +10,8 @@ import (
 	"slices"
 	"strings"
 
-	"github.com/pulseaiclub/phi/ext/go/pxb"
 	"github.com/pulseaiclub/phi/internal/core"
+	ext "github.com/pulseaiclub/phi/internal/extension/api"
 	"github.com/pulseaiclub/phi/internal/llm"
 )
 
@@ -19,13 +19,13 @@ import (
 // core.Runner.ModelStream to the selected route; tests inject fakes.
 type StreamFunc func(
 	ctx context.Context,
-	req pxb.ModelInvoke,
-) (iter.Seq2[pxb.ModelStreamEvent, error], error)
+	req ext.ModelInvoke,
+) (iter.Seq2[ext.ModelStreamEvent, error], error)
 
 // Client adapts an extension-served model (RegisterModel Conn "ext") to
 // llm.ChatClient. The extension owns the connection — proxy, gateway, or local
 // generation; the host serializes the provider-neutral request and the
-// extension answers with ModelStreamEvent frames that this client folds back
+// extension answers with ModelStreamEvent events that this client folds back
 // into core.StreamEvent, assembling the final assistant message from deltas.
 type Client struct {
 	model  string
@@ -48,7 +48,7 @@ func New(
 }
 
 // Stream runs one chat completion on the extension. Deltas pass through; the
-// done frame's final message is assembled here so extensions never re-implement
+// done event's final message is assembled here so extensions never re-implement
 // accumulation. A stream that ends without done is a transport error.
 func (c *Client) Stream(
 	ctx context.Context,
@@ -124,7 +124,7 @@ func (c *Client) Stream(
 
 // Compact summarizes by streaming a single-user-message completion — the
 // extension sees an ordinary (tool-less, system-less) chat request, so no
-// dedicated wire path is needed. The Truncated flag is never set: extensions
+// dedicated event path is needed. The Truncated flag is never set: extensions
 // have no output-cap signal. MaxTokens is advisory only, like the prompt.
 func (c *Client) Compact(ctx context.Context, req llm.CompactRequest) (llm.CompactResult, error) {
 	invoke, err := buildInvoke(
@@ -158,8 +158,8 @@ func (c *Client) Compact(ctx context.Context, req llm.CompactRequest) (llm.Compa
 	return llm.CompactResult{}, errors.New("extension model compaction closed without done")
 }
 
-// buildInvoke serializes domain messages through the extension wire DTO.
-func (c *Client) buildInvoke(messages []core.Message) (pxb.ModelInvoke, error) {
+// buildInvoke serializes domain messages for the extension boundary.
+func (c *Client) buildInvoke(messages []core.Message) (ext.ModelInvoke, error) {
 	think := ""
 	if c.cfg.Think.Enabled {
 		think = string(c.cfg.Think.Mode)
@@ -173,19 +173,19 @@ func buildInvoke(
 	system string,
 	think string,
 	messages []core.Message,
-) (pxb.ModelInvoke, error) {
+) (ext.ModelInvoke, error) {
 	msgs, err := marshalMessages(messages)
 	if err != nil {
-		return pxb.ModelInvoke{}, fmt.Errorf("encode messages for extension model: %w", err)
+		return ext.ModelInvoke{}, fmt.Errorf("encode messages for extension model: %w", err)
 	}
 	var toolsJSON []byte
 	if len(tools) > 0 {
 		toolsJSON, err = marshalToolDefinitions(tools)
 		if err != nil {
-			return pxb.ModelInvoke{}, fmt.Errorf("encode tools for extension model: %w", err)
+			return ext.ModelInvoke{}, fmt.Errorf("encode tools for extension model: %w", err)
 		}
 	}
-	return pxb.ModelInvoke{
+	return ext.ModelInvoke{
 		Model:        model,
 		MessagesJSON: msgs,
 		ToolsJSON:    toolsJSON,
@@ -194,9 +194,9 @@ func buildInvoke(
 	}, nil
 }
 
-// decodeModelDelta converts one wire frame to a neutral delta. Tool call
+// decodeModelDelta converts one extension event to a neutral delta. Tool call
 // fragments follow the OpenAI streaming convention the extension SDKs mirror.
-func decodeModelDelta(ev pxb.ModelStreamEvent) (core.StreamDelta, error) {
+func decodeModelDelta(ev ext.ModelStreamEvent) (core.StreamDelta, error) {
 	delta := core.StreamDelta{Content: ev.Content, ReasoningContent: ev.Reasoning}
 	if len(ev.ToolCalls) > 0 {
 		calls, err := unmarshalToolCalls(ev.ToolCalls)
@@ -252,8 +252,8 @@ func (a *streamAccumulator) apply(delta core.StreamDelta) {
 }
 
 // applyUsage records the latest reported usage; extensions may send it on a
-// delta or on the done frame.
-func (a *streamAccumulator) applyUsage(ev pxb.ModelStreamEvent) error {
+// delta or on the done event.
+func (a *streamAccumulator) applyUsage(ev ext.ModelStreamEvent) error {
 	if len(ev.UsageJSON) == 0 {
 		return nil
 	}

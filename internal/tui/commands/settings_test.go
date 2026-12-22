@@ -164,7 +164,6 @@ func TestThemePaletteStartsFromConfigAndSaves(t *testing.T) {
 		"",
 		themeName,
 		nil,
-		nil,
 	)
 	themeCmd := themePaletteByID(t, b)
 	require.Len(t, themeCmd.Submenu, len(components.ThemeNames()))

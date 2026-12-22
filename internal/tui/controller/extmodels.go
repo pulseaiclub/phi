@@ -25,7 +25,7 @@ func extensionModelConfig(route extensioncore.ModelRoute, cfg *project.Config) (
 		BaseURL: reg.BaseURL, APIKey: reg.APIKey, ThinkLevel: reg.ThinkLevel,
 	}
 	if reg.ContextWindow > 0 {
-		cw := int(reg.ContextWindow)
+		cw := reg.ContextWindow
 		doc.ContextWindow = &cw
 	}
 	imageEnabled, thinkEnabled := reg.ImageEnabled, reg.ThinkEnabled

@@ -2,15 +2,12 @@ package commands
 
 import (
 	"fmt"
-	"strings"
-	"sync/atomic"
 	"time"
 
 	"github.com/pulseaiclub/phi/internal/extension/loader"
 
 	"github.com/pulseaiclub/phi/internal/components/palette"
 	"github.com/pulseaiclub/phi/internal/components/toast"
-	"github.com/pulseaiclub/phi/internal/debuglog"
 	"github.com/pulseaiclub/phi/internal/tui/controller"
 )
 
@@ -23,115 +20,22 @@ type extComposer interface {
 	PushPalette(title string, cmds []palette.PaletteCommand)
 }
 
-// extSubmitter submits text to the agent and reports busy state.
-type extSubmitter interface {
-	IsBusy() bool
-	Submit(text string)
-}
-
-// ExtCommands owns slash commands registered from extensions.
+// ExtCommands owns the extension management palette.
 type ExtCommands struct {
 	Registry   *CommandRegistry
 	Ctrl       *controller.EngineController
 	Composer   extComposer
-	Submitter  extSubmitter
 	Bus        *controller.Bus
 	CommandCtx Context
-	// ui writes extension status into the footer (HostUI.SetExtensionStatus).
-	ui HostUI
-
-	gen     atomic.Uint64
-	running atomic.Bool
 }
 
-// Sync replaces extension-sourced slash commands from the current Runner.
-func (h *ExtCommands) Sync() {
-	h.gen.Add(1)
-	h.Registry.clearExtCommands()
-	for _, entry := range h.Ctrl.Extensions().CommandEntries() {
-		name := entry.Name
-		desc := entry.Description
-		if desc == "" {
-			desc = "extension command"
-		}
-		if !h.Registry.registerExt(h.slashCommand(name, desc, entry.NeedsArgs)) {
-			debuglog.Handle(fmt.Errorf("extension: command %q skipped (name already registered)", name))
-		}
-	}
-	h.RefreshPalette()
-}
+// Sync refreshes the management palette. Model-only extensions register no
+// slash commands.
+func (h *ExtCommands) Sync() { h.RefreshPalette() }
 
 // RefreshPalette rebuilds commands from live settings without resyncing extensions.
 func (h *ExtCommands) RefreshPalette() {
 	h.Composer.SetPaletteCommands(h.Registry.BuildPalette(h.CommandCtx))
-}
-
-func (h *ExtCommands) slashCommand(name, desc string, needsArgs bool) Command {
-	return Command{
-		Name:        name,
-		Description: desc,
-		Slash:       true,
-		NeedsArgs:   needsArgs,
-		Run: func(ctx Context, args []string) {
-			if h.running.Load() {
-				ctx.Toast("An extension command is already running", toast.ToastWarning, 3*time.Second)
-				return
-			}
-			text := strings.TrimSpace(strings.Join(args, " "))
-			go h.run(name, text)
-		},
-	}
-}
-
-func (h *ExtCommands) run(name, args string) {
-	if !h.running.CompareAndSwap(false, true) {
-		h.Bus.Publish(controller.ExtCommandResultMsg{
-			Gen: h.gen.Load(),
-			Err: "An extension command is already running",
-		})
-		return
-	}
-	defer h.running.Store(false)
-
-	gen := h.gen.Load()
-	// No loaded runner is legitimate runtime state (nothing loaded yet).
-	if !h.Ctrl.HasExtensions() {
-		h.Bus.Publish(controller.ExtCommandResultMsg{Gen: gen, Err: "extensions are not loaded"})
-		return
-	}
-	out, err := h.Ctrl.Extensions().RunCommand(name, args)
-	if gen != h.gen.Load() {
-		return
-	}
-	if err != nil {
-		h.Bus.Publish(controller.ExtCommandResultMsg{Gen: gen, Err: err.Error()})
-		return
-	}
-	h.Bus.Publish(controller.ExtCommandResultMsg{Gen: gen, Submit: out.Submit})
-}
-
-// Apply delivers a finished extension command onto the UI goroutine.
-func (h *ExtCommands) Apply(msg controller.ExtCommandResultMsg) {
-	if msg.Gen != h.gen.Load() {
-		return
-	}
-	if msg.Err != "" {
-		publishToast(h.Bus, msg.Err, toast.ToastError, 3*time.Second)
-		return
-	}
-	if msg.StatusSet && h.ui != nil {
-		h.ui.SetExtensionStatus(msg.Status)
-	}
-	if msg.Toast != "" {
-		publishToast(h.Bus, msg.Toast, toast.ToastSuccess, 3*time.Second)
-	}
-	if msg.Submit != "" {
-		if h.Submitter.IsBusy() {
-			publishToast(h.Bus, "Cannot submit while a reply is running", toast.ToastWarning, 3*time.Second)
-			return
-		}
-		h.Submitter.Submit(msg.Submit)
-	}
 }
 
 // Register wires the extensions palette command (list / reload).
@@ -163,9 +67,12 @@ func (h *ExtCommands) Reload() {
 	h.Sync()
 	if len(warns) > 0 {
 		h.Bus.Publish(controller.ToastMsg{
-			Message:  fmt.Sprintf("Extensions: reloaded %d (%d warning(s))", n, len(warns)),
+			Message: fmt.Sprintf(
+				"Extensions: reloaded %d (%d warning(s)) — %s",
+				n, len(warns), warns[0].String(),
+			),
 			Kind:     toast.ToastWarning,
-			Duration: 3 * time.Second,
+			Duration: 8 * time.Second,
 		})
 		return
 	}
@@ -224,7 +131,7 @@ func ExtensionsPalette(
 		Noun:         "extensions",
 		Verb:         "manage",
 		Description:  "List or reload extensions",
-		Keywords:     []string{"extension", "plugin", "pxb", "reload", "list"},
+		Keywords:     []string{"extension", "plugin", "lua", "model", "reload", "list"},
 		SubmenuTitle: "Extensions",
 		Submenu: []palette.PaletteCommand{
 			{
