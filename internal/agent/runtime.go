@@ -6,10 +6,10 @@ import (
 	"iter"
 	"strings"
 
-	"github.com/pulseaiclub/phi/ext/go/pxb"
 	"github.com/pulseaiclub/phi/internal/agent/prompt"
 	"github.com/pulseaiclub/phi/internal/core"
 	"github.com/pulseaiclub/phi/internal/extension"
+	extapi "github.com/pulseaiclub/phi/internal/extension/api"
 	"github.com/pulseaiclub/phi/internal/job"
 	"github.com/pulseaiclub/phi/internal/llm"
 	llmclient "github.com/pulseaiclub/phi/internal/llm/client"
@@ -26,10 +26,9 @@ import (
 // switches it off, and the system prompt only advertises what is present. The
 // zero value is a bare session: no MCP servers, no sub-agents.
 //
-// The extension runner is deliberately not a field. It is owned per engine, not
-// per process: parents run its RegisterTool tools, sub-agents do not. Each
-// assembly method therefore takes the runner as an argument and nothing has to
-// be filled in after construction.
+// The extension runner is deliberately not a field. It is owned per engine and
+// supplies extension-served models. Each assembly method takes the runner as an
+// argument and nothing has to be filled in after construction.
 type Runtime struct {
 	MCP  *mcp.Pool
 	Jobs *job.Manager
@@ -49,11 +48,7 @@ func extOrDisabled(ext extension.Extensions) extension.Extensions {
 
 // CoreTools returns the session's base tool list: the default built-in set (or
 // builtin when non-nil, as narrowed by `phi run --tools`) plus agent_* tools
-// when Jobs is set. Extension tools are not part of it; see engineTools.
-// AgentPaths feeds the agent_spawn role catalog.
-//
-// The extension host receives this list as BaseTools, so it must match what the
-// engine starts from — otherwise extensions would see their own tools as base.
+// when Jobs is set. AgentPaths feeds the agent_spawn role catalog.
 func (rt Runtime) CoreTools(sess *Session, builtin []tooldef.Tool, skillPaths ...string) []tooldef.Tool {
 	base := builtin
 	if base == nil {
@@ -100,28 +95,9 @@ func agentsCatalogLine(paths []string) string {
 	return strings.Join(parts, ", ")
 }
 
-// engineTools is CoreTools plus the tools extensions registered with
-// RegisterTool. Only parent engines get it: sub-agents never inherit extension
-// tools.
-func (rt Runtime) engineTools(
-	sess *Session,
-	ext extension.Extensions,
-	builtin []tooldef.Tool,
-	skillPaths ...string,
-) []tooldef.Tool {
-	coreTools := rt.CoreTools(sess, builtin, skillPaths...)
-	extTools := ext.ExtensionTools()
-	if len(extTools) == 0 {
-		return coreTools
-	}
-	out := make([]tooldef.Tool, 0, len(coreTools)+len(extTools))
-	out = append(out, coreTools...)
-	return append(out, extTools...)
-}
-
-// NewEngine assembles a parent engine: CoreTools (or builtin), this runner's
-// RegisterTool tools, the extension-served model when one matches, and a system
-// prompt describing this runtime's capabilities.
+// NewEngine assembles a parent engine: CoreTools (or builtin), the
+// extension-served model when one matches, and a system prompt describing this
+// runtime's capabilities.
 func (rt Runtime) NewEngine(
 	model core.ModelConfig,
 	sess *Session,
@@ -129,7 +105,7 @@ func (rt Runtime) NewEngine(
 	builtin []tooldef.Tool,
 ) (*Engine, error) {
 	ext = extOrDisabled(ext)
-	return rt.assemble(model, sess, ext, rt.engineTools(sess, ext, builtin, model.SkillPaths...))
+	return rt.assemble(model, sess, ext, rt.CoreTools(sess, builtin, model.SkillPaths...))
 }
 
 // NewEngineWithTools assembles an engine that runs exactly list, with no
@@ -169,7 +145,7 @@ func (rt Runtime) assemble(
 
 	var client llm.ChatClient
 	if route, ok := ext.LookupModel(model.Name); ok && route.ExtConn() {
-		stream := func(ctx context.Context, req pxb.ModelInvoke) (iter.Seq2[pxb.ModelStreamEvent, error], error) {
+		stream := func(ctx context.Context, req extapi.ModelInvoke) (iter.Seq2[extapi.ModelStreamEvent, error], error) {
 			return ext.ModelStream(ctx, route, req)
 		}
 		client = extmodel.New(route.Reg.Name, stream, model, defs, system)
@@ -177,6 +153,6 @@ func (rt Runtime) assemble(
 		client = llmclient.NewClient(model, modelcfg.HooksForConfig(model), defs, system)
 	}
 
-	executor := NewExecutor(tooldef.NewRegistry(list), sess.Cwd(), ext)
+	executor := NewExecutor(tooldef.NewRegistry(list), sess.Cwd())
 	return NewEngine(model, sess, client, executor)
 }

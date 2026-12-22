@@ -27,45 +27,12 @@ import (
 	"github.com/pulseaiclub/phi/internal/tui/submit"
 	"github.com/pulseaiclub/phi/internal/util/filesearch"
 
-	ext "github.com/pulseaiclub/phi/ext/go"
 	"github.com/pulseaiclub/phi/internal/components/chrome"
 	domain "github.com/pulseaiclub/phi/internal/core"
-	"github.com/pulseaiclub/phi/internal/extension/core"
 	"github.com/pulseaiclub/phi/internal/extension/loader"
 	"github.com/pulseaiclub/phi/internal/project"
 	"github.com/pulseaiclub/phi/internal/session"
 )
-
-// recordingComposer captures palette rebuilds so a test can see that the slash
-// surface was re-derived.
-type recordingComposer struct {
-	updates int
-	last    []palette.PaletteCommand
-}
-
-func (r *recordingComposer) SetPaletteCommands(cmds []palette.PaletteCommand) {
-	r.updates++
-	r.last = cmds
-}
-
-func (*recordingComposer) PushPalette(string, []palette.PaletteCommand) {}
-
-// Extensions can change underneath the palette (a reload, an extension unloading
-// itself). The palette has to be re-derived, or it keeps advertising commands
-// whose process is already gone.
-func TestExtTopologyChangedResyncsSlashSurface(t *testing.T) {
-	e := newTestEditor(t)
-	require.NotNil(t, e.extCmds)
-
-	rec := &recordingComposer{}
-	e.extCmds.Composer = rec
-
-	e.bus.Publish(controller.ExtTopologyChangedMsg{})
-	e.drainBus()
-
-	require.Equal(t, 1, rec.updates, "the palette must be rebuilt from the loaded extensions")
-	assert.NotEmpty(t, rec.last, "the builtin surface survives the resync")
-}
 
 func TestShellCompletionWithoutHistory(t *testing.T) {
 	e := newTestEditor(t)
@@ -90,64 +57,6 @@ func TestShellCompletionWithoutHistory(t *testing.T) {
 	assert.Contains(t, result.Items[0].Command, "git ch")
 	e.Update(result)
 	assert.True(t, e.composer.Chat.BashOpen)
-}
-
-func TestConfirmActivityExpiry(t *testing.T) {
-	for _, action := range []string{"reply", "dismiss"} {
-		t.Run(action, func(t *testing.T) {
-			e := newTestEditor(t)
-			e.activity.Apply(controller.ActivityCancelled)
-			e.Update(controller.OverlayMsg{Kind: controller.OverlayExtConfirm})
-			e.Update(controller.FooterMsg{
-				Kind: controller.FooterClearIfActivity, If: controller.ActivityCancelled,
-			})
-			require.Equal(t, controller.ActivityAwaitingApproval, e.activity.Current)
-			if action == "reply" {
-				e.Handle(&components.EventContext{}, xui.KeyEvent{Code: xui.KeyEnter, Press: true})
-			} else {
-				e.Update(controller.OverlayMsg{Kind: controller.OverlayExtConfirmDismiss})
-			}
-			require.Equal(t, controller.ActivityIdle, e.activity.Current)
-		})
-	}
-}
-
-func TestOverlayCancellationRoutes(t *testing.T) {
-	for _, kind := range []struct {
-		name string
-		kind controller.OverlayKind
-	}{
-		{"confirm", controller.OverlayExtConfirm},
-		{"error", controller.OverlayErrorAsk},
-	} {
-		for _, route := range []string{"escape", "cancel"} {
-			t.Run(kind.name+"/"+route, func(t *testing.T) {
-				e := newTestEditor(t)
-				confirmReply := make(chan controller.ExtConfirmReply, 1)
-				e.Update(controller.OverlayMsg{
-					Kind: kind.kind, ConfirmReply: confirmReply, ErrorText: "failed",
-				})
-				require.True(t, e.submitter.StreamActive())
-
-				if route == "escape" {
-					e.Handle(&components.EventContext{}, xui.KeyEvent{Code: xui.KeyEscape, Press: true})
-				} else {
-					e.Update(controller.CancelStreamMsg{})
-				}
-				require.False(t, e.overlays.Active())
-				if route == "cancel" {
-					require.Equal(t, controller.ActivityCancelled, e.activity.Current)
-				}
-				switch kind.kind {
-				case controller.OverlayExtConfirm:
-					require.Len(t, confirmReply, 1, "cancellation must unblock the confirmation waiter")
-					require.Equal(t, controller.ExtConfirmReply{}, <-confirmReply)
-				case controller.OverlayErrorAsk:
-					require.False(t, e.submitter.StreamActive())
-				}
-			})
-		}
-	}
 }
 
 func TestSpinnerAdvancesEveryFourthFrame(t *testing.T) {
@@ -630,7 +539,6 @@ func branchEditor(t *testing.T) *Editor {
 		"",
 		"",
 		e,
-		nil,
 	)
 	e.commands = builtins.Registry
 
@@ -812,76 +720,6 @@ func startedGen(bus *controller.Bus) int {
 	return gen
 }
 
-func TestModalPasteStaysOutOfDraft(t *testing.T) {
-	e := newTestEditor(t)
-	e.composer.SetInput("existing draft")
-	reply := make(chan ext.InputReply, 1)
-	e.Update(controller.OverlayMsg{
-		Kind:       controller.OverlayExtInput,
-		Title:      "Token",
-		Password:   true,
-		InputReply: reply,
-	})
-	assert.Contains(t, components.SurfaceText(frame(t, e)), "Token", "the dialog must be what paints")
-	e.Handle(&components.EventContext{}, xui.PasteEvent{Text: "test-secret"})
-	assert.NotContains(t, components.SurfaceText(frame(t, e)), "test-secret")
-	e.Handle(&components.EventContext{}, xui.KeyEvent{Press: true, Code: xui.KeyEnter})
-	require.Len(t, reply, 1)
-	assert.Equal(t, ext.InputReply{Value: "test-secret", OK: true}, <-reply)
-	assert.Equal(t, "existing draft", e.composer.Chat.Value)
-
-	// Every modal swallows paste; only the input dialog has a field for it.
-	for _, msg := range []controller.OverlayMsg{
-		{Kind: controller.OverlayErrorAsk, ErrorText: "test error"},
-		{Kind: controller.OverlayExtSelect, Title: "Pick", Options: []string{"a"}},
-		{Kind: controller.OverlayExtConfirm, Title: "Sure?"},
-	} {
-		e.Update(msg)
-		e.Handle(&components.EventContext{}, xui.PasteEvent{Text: "ignored"})
-		e.Handle(&components.EventContext{}, xui.KeyEvent{Press: true, Code: xui.KeyEscape})
-		assert.Equal(t, "existing draft", e.composer.Chat.Value, "paste under %v must not reach the draft", msg.Kind)
-	}
-	e.Handle(&components.EventContext{}, xui.PasteEvent{Text: " more"})
-	assert.Equal(t, "existing draft more", e.composer.Chat.Value)
-}
-
-// A modal needs the composer slot *and* the keyboard; a full-screen pane keeps
-// both, so the dialog would be invisible and answerable with an empty value.
-func TestModalClosesFullScreenPane(t *testing.T) {
-	e := newTestEditor(t)
-	require.True(t, e.commands.DispatchSlash("/code a.go", commands.NewContext(e.bus)))
-	require.True(t, e.code.Active())
-
-	reply := make(chan ext.InputReply, 1)
-	e.Update(controller.OverlayMsg{
-		Kind:       controller.OverlayExtInput,
-		Title:      "Token",
-		Password:   true,
-		InputReply: reply,
-	})
-	assert.False(t, e.code.Active(), "the pane must give up the frame")
-	assert.Contains(t, components.SurfaceText(frame(t, e)), "Token")
-
-	e.Handle(&components.EventContext{}, xui.PasteEvent{Text: "token-value"})
-	e.Handle(&components.EventContext{}, xui.KeyEvent{Press: true, Code: xui.KeyEnter})
-	require.Len(t, reply, 1)
-	assert.Equal(t, ext.InputReply{Value: "token-value", OK: true}, <-reply)
-	assert.NotContains(t, e.composer.Chat.Value, "token-value")
-}
-
-func TestModalRemovesOpenListFromHitTesting(t *testing.T) {
-	e := newTestEditor(t)
-	e.composer.ShowSessionList(nil, "", nil, nil)
-	list, open := e.composer.ListOverlay(components.DrawContext{})
-	require.True(t, open)
-	require.Same(t, list.Surface.Widget, frame(t, e).HitTest(1, 1))
-
-	e.Update(controller.OverlayMsg{Kind: controller.OverlayExtInput, Password: true})
-	assert.NotSame(t, list.Surface.Widget, frame(t, e).HitTest(1, 1))
-	e.Handle(&components.EventContext{}, xui.KeyEvent{Press: true, Code: xui.KeyEscape})
-	assert.Same(t, list.Surface.Widget, frame(t, e).HitTest(1, 1))
-}
-
 func TestErrorDialogModelPickerSwitchesAndRetries(t *testing.T) {
 	e, _ := failedPromptEditor(t)
 	e.Update(controller.LoopFinishedMsg{Gen: 1, ErrorText: "provider unavailable"})
@@ -1017,40 +855,6 @@ func forkEditor(t *testing.T) *Editor {
 	t.Cleanup(ctrl.Close)
 
 	return NewEditor(app.NewApp(nil), bus, ctrl, nil, components.DefaultTheme(), dir, "primary", nil, "", "", nil)
-}
-
-func TestQueuedExtensionPromptStaysWithRunnerAndSession(t *testing.T) {
-	e := forkEditor(t)
-	api := ext.NewAPI()
-	f := core.NewFiber("sender", loader.Extension{})
-	f.Attach(api, core.FiberActive)
-	e.ctrl.Extensions().(*core.Runner).AddFiberInitial(f)
-
-	checkDelivery := func(wantStart bool) {
-		t.Helper()
-		e.drainBus()
-		started := false
-		for _, msg := range e.bus.Drain() {
-			if _, ok := msg.(controller.LoopStartedMsg); ok {
-				started = true
-			}
-		}
-		e.ctrl.Cancel()
-		assert.Equal(t, wantStart, started)
-	}
-	api.SendUserMessage("outgoing session")
-	require.NoError(t, e.ctrl.NewSession())
-	checkDelivery(false)
-	api.SendUserMessage("new session")
-	checkDelivery(true)
-	_, err := e.ctrl.ForkSession()
-	require.NoError(t, err)
-	api.SendUserMessage("forked session")
-	checkDelivery(true)
-	api.SendUserMessage("outgoing runner, same session")
-	_, _, err = e.ctrl.ReloadExtensions()
-	require.NoError(t, err)
-	checkDelivery(false)
 }
 
 func TestForkSlashSwitchesToANewSession(t *testing.T) {
@@ -1372,7 +1176,6 @@ Remove unnecessary code.
 		filepath.Join(e.cwd, "project-shots.md"),
 		"",
 		e,
-		nil,
 	)
 	e.commands = builtins.Registry
 	e.submitter = submit.NewSubmitter(nil, e.commands, nil, nil, e.composer, e.bus,
@@ -1469,7 +1272,6 @@ Do the work.
 		"",
 		"",
 		e,
-		nil,
 	)
 	e.commands = builtins.Registry
 

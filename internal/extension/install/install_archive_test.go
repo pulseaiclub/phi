@@ -1,8 +1,6 @@
 package install
 
 import (
-	"fmt"
-	"runtime"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -15,12 +13,8 @@ func TestPlatformArchiveName(t *testing.T) {
 	t.Parallel()
 	name, format, err := platformArchiveName("greet", "v1.2.3")
 	require.NoError(t, err)
-	wantFmt := "tar.gz"
-	if runtime.GOOS == "windows" {
-		wantFmt = "zip"
-	}
-	assert.Equal(t, wantFmt, format)
-	assert.Equal(t, fmt.Sprintf("greet_1.2.3_%s_%s.%s", runtime.GOOS, runtime.GOARCH, wantFmt), name)
+	assert.Equal(t, "tar.gz", format)
+	assert.Equal(t, "greet_1.2.3.tar.gz", name)
 }
 
 func TestPickPlatformAssetExact(t *testing.T) {
@@ -30,28 +24,22 @@ func TestPickPlatformAssetExact(t *testing.T) {
 	rel := githubrelease.Release{
 		TagName: "v1.0.0",
 		Assets: []githubrelease.Asset{
-			{Name: "other.tar.gz"},
+			{Name: "greet_1.0.0_linux_amd64.tar.gz"},
 			{Name: want, BrowserDownloadURL: "https://example.test/" + want},
 		},
 	}
 	got, format, err := pickPlatformAsset(rel, "greet")
 	require.NoError(t, err)
 	assert.Equal(t, want, got.Name)
-	assert.NotEmpty(t, format)
+	assert.Equal(t, "tar.gz", format)
 }
 
-func TestPickPlatformAssetSuffixFallback(t *testing.T) {
+func TestPickPlatformAssetRejectsNativeArchive(t *testing.T) {
 	t.Parallel()
-	_, format, err := platformArchiveName("greet", "v1.0.0")
-	require.NoError(t, err)
-	suffix := fmt.Sprintf("_%s_%s.%s", runtime.GOOS, runtime.GOARCH, format)
 	rel := githubrelease.Release{
 		TagName: "v1.0.0",
-		Assets: []githubrelease.Asset{
-			{Name: "myplugin" + suffix, BrowserDownloadURL: "https://example.test/a"},
-		},
+		Assets:  []githubrelease.Asset{{Name: "greet_1.0.0_linux_amd64.tar.gz"}},
 	}
-	got, _, err := pickPlatformAsset(rel, "greet")
-	require.NoError(t, err)
-	assert.Equal(t, "myplugin"+suffix, got.Name)
+	_, _, err := pickPlatformAsset(rel, "greet")
+	require.ErrorContains(t, err, "no Lua source asset")
 }

@@ -18,15 +18,14 @@ var (
 	pluginCommand = cli.Command{
 		Name: "plugin",
 		Desc: "manage extensions (install, list, update, remove)",
-		Long: `Install a PXB extension from a GitHub repo into ~/.phi/extensions/<repo>/.
+		Long: `Install a Lua model extension from a GitHub repo into ~/.phi/extensions/<repo>/.
 
-Prefers a GitHub Release archive for this OS/arch (same layout as phi update):
+Prefers a portable GitHub Release source archive:
 
-  {repo}_{version}_{goos}_{goarch}.tar.gz   # .zip on Windows
+  {repo}_{version}.tar.gz
 
-The archive must contain phi.yaml and the compiled exec binary. If no matching
-release asset exists, falls back to a shallow git clone (repo must already ship
-the binary).
+The archive must contain phi.yaml and its Lua entry. If no
+matching release asset exists, falls back to a shallow git clone.
 
 Install records the GitHub source in .phi-install.json, so plugins can be
 updated in place without manual removal:
@@ -41,7 +40,7 @@ Examples:
   phi plugin update greet@latest # switch to the newest release
   phi plugin remove greet        # uninstall (alias: rm)
 
-Security: extension processes run with your full permissions.`,
+Security: extensions run inside Phi and can make network requests. Install only trusted sources.`,
 	}
 
 	pluginInstallCommand = cli.Command{

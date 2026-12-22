@@ -17,9 +17,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
-	ext "github.com/pulseaiclub/phi/ext/go"
 	"github.com/pulseaiclub/phi/internal/core"
-	extcore "github.com/pulseaiclub/phi/internal/extension/core"
 	"github.com/pulseaiclub/phi/internal/job"
 	"github.com/pulseaiclub/phi/internal/job/jobtest"
 	"github.com/pulseaiclub/phi/internal/llm"
@@ -55,7 +53,7 @@ func newLoopEngine(
 	tools ...tooldef.Tool,
 ) *Engine {
 	t.Helper()
-	executor := NewExecutor(tooldef.NewRegistry(tools), sess.Cwd(), nil)
+	executor := NewExecutor(tooldef.NewRegistry(tools), sess.Cwd())
 	engine, err := NewEngine(cfg, sess, client, executor)
 	require.NoError(t, err)
 	return engine
@@ -192,7 +190,6 @@ func TestRunCompactUsesModelOutputLimit(t *testing.T) {
 			did, err := engine.compactNow(
 				t.Context(),
 				func(session.Event, error) bool { return true },
-				CompactAuto,
 			)
 			require.NoError(t, err)
 			require.True(t, did)
@@ -623,7 +620,7 @@ func runCompactWith(
 			failed = c.Failed
 		}
 		return true
-	}, CompactAuto)
+	})
 	return sess, did, failed, complete, err
 }
 
@@ -686,7 +683,7 @@ func TestCompactIgnoresThreshold(t *testing.T) {
 		core.ModelConfig{Name: "fake", BaseURL: "http://unused.test", ContextWindow: 1_000_000},
 		sess,
 		fakeCompactClient{},
-		NewExecutor(tooldef.NewRegistry(nil), sess.Cwd(), nil),
+		NewExecutor(tooldef.NewRegistry(nil), sess.Cwd()),
 	)
 	require.NoError(t, err)
 
@@ -733,7 +730,7 @@ func TestCompactDropsSummaryAfterCancel(t *testing.T) {
 		core.ModelConfig{Name: "fake", BaseURL: "http://unused.test", ContextWindow: 1_000_000},
 		sess,
 		fakeCompactClient{},
-		NewExecutor(tooldef.NewRegistry(nil), sess.Cwd(), nil),
+		NewExecutor(tooldef.NewRegistry(nil), sess.Cwd()),
 	)
 	require.NoError(t, err)
 
@@ -770,7 +767,7 @@ func TestCompactReportsNothingToCompact(t *testing.T) {
 		core.ModelConfig{Name: "fake", BaseURL: "http://unused.test", ContextWindow: 1_000_000},
 		sess,
 		fakeCompactClient{},
-		NewExecutor(tooldef.NewRegistry(nil), sess.Cwd(), nil),
+		NewExecutor(tooldef.NewRegistry(nil), sess.Cwd()),
 	)
 	require.NoError(t, err)
 	var compacted bool
@@ -795,7 +792,7 @@ func TestCompactEmptySessionDoesNotPanic(t *testing.T) {
 		core.ModelConfig{Name: "fake", BaseURL: "http://unused.test", ContextWindow: 1_000_000},
 		sess,
 		fakeCompactClient{},
-		NewExecutor(tooldef.NewRegistry(nil), sess.Cwd(), nil),
+		NewExecutor(tooldef.NewRegistry(nil), sess.Cwd()),
 	)
 	require.NoError(t, err)
 	engine.client = fakeCompactClient{compact: func(context.Context) error { return nil }}
@@ -1059,7 +1056,7 @@ func TestLoopStopsDuringCompaction(t *testing.T) {
 				return errors.New("summary failed")
 			}}
 			engine, err := NewEngine(core.ModelConfig{Name: "stub", ContextWindow: 40_000}, sess, client,
-				NewExecutor(tooldef.NewRegistry(nil), sess.Cwd(), nil))
+				NewExecutor(tooldef.NewRegistry(nil), sess.Cwd()))
 			require.NoError(t, err)
 			var events int
 			for event, err := range engine.Loop(t.Context(), "go", LoopOpts{}) {
@@ -1107,7 +1104,7 @@ func TestLoopStopsToolBatchWithoutRunningTools(t *testing.T) {
 				},
 			}
 			engine, err := NewEngine(core.ModelConfig{Name: "stub"}, sess, client,
-				NewExecutor(tooldef.NewRegistry([]tooldef.Tool{tool}), sess.Cwd(), nil))
+				NewExecutor(tooldef.NewRegistry([]tooldef.Tool{tool}), sess.Cwd()))
 			require.NoError(t, err)
 			var toolEvents int
 			for event, err := range engine.Loop(t.Context(), "go", LoopOpts{}) {
@@ -1140,50 +1137,6 @@ func TestNewEngineRegistersJobs(t *testing.T) {
 	)
 	require.NoError(t, err)
 	assert.Contains(t, eng.executor.registry, "agent_spawn")
-}
-
-// Extensions reach a parent engine through RegisterTool; sub-agents take
-// CoreTools, so the same tools never leak into a child.
-func TestRuntimeToolsAddExtensionTools(t *testing.T) {
-	sess, err := NewSession(WithCwd(t.TempDir()))
-	require.NoError(t, err)
-	r := loadExt(t, extcore.HostConfig{
-		Host:      ext.HostOpts{SessionID: sess.ID(), Cwd: sess.Cwd()},
-		BaseTools: (Runtime{}).CoreTools(sess, nil),
-	}, `package main
-import (
-  "context"
-  "encoding/json"
-  "github.com/pulseaiclub/phi/ext/go"
-  "github.com/pulseaiclub/phi/ext/go/phi"
-)
-func main() {
-  m := phi.New("greet", "0.0.1")
-  m.RegisterTool(ext.Tool{
-    Name:        "greet",
-    Description: "Greet someone",
-    TimeoutSec:  120,
-    Parameters:  map[string]any{"type": "object"},
-    Execute: func(context.Context, json.RawMessage) (ext.ToolResult, error) {
-      return ext.ToolResult{Content: "hi"}, nil
-    },
-  })
-  _ = m.Run()
-}
-`)
-	coreTools := (Runtime{}).CoreTools(sess, nil)
-	for _, tool := range coreTools {
-		assert.NotEqual(t, "greet", tool.Definition.Name)
-	}
-
-	eng, err := (Runtime{}).NewEngine(testModel, sess, r, nil)
-	require.NoError(t, err)
-	assert.Contains(t, eng.executor.registry, "greet")
-
-	// A child runs the role list verbatim: no extension tools, no agent_*.
-	child, err := (Runtime{}).NewEngineWithTools(testModel, sess, r, mustExploreSpec(t).Tools)
-	require.NoError(t, err)
-	assert.NotContains(t, child.executor.registry, "greet")
 }
 
 func TestCoreToolsDoesNotMutateBuiltins(t *testing.T) {

@@ -13,12 +13,10 @@ import (
 	"strings"
 	"time"
 
-	ext "github.com/pulseaiclub/phi/ext/go"
 	"github.com/pulseaiclub/phi/internal/agent"
 	domain "github.com/pulseaiclub/phi/internal/core"
 	"github.com/pulseaiclub/phi/internal/extension"
 	"github.com/pulseaiclub/phi/internal/extension/core"
-	"github.com/pulseaiclub/phi/internal/extension/ui"
 	"github.com/pulseaiclub/phi/internal/job"
 	"github.com/pulseaiclub/phi/internal/mcp"
 	"github.com/pulseaiclub/phi/internal/project"
@@ -162,14 +160,7 @@ func runHeadless(opts runOptions) error {
 	}
 
 	rt := agent.Runtime{MCP: mcpPool, Jobs: jobs, AgentPaths: primary.AgentPaths}
-	extRunner = loadRunExtensions(ctx, bs, core.HostConfig{
-		Host: ext.HostOpts{
-			Cwd: sess.Cwd(), SessionID: sess.ID(),
-			// No interactive surface: toasts go to stderr, confirms are refused.
-			UI: ui.Chain(ext.NopUI{}, ui.Log(os.Stderr)),
-		},
-		BaseTools: rt.CoreTools(sess, builtin, primary.SkillPaths...),
-	})
+	extRunner = loadRunExtensions(bs)
 	engine, err := rt.NewEngine(primary, sess, extRunner, builtin)
 	if err != nil {
 		fmt.Fprintln(os.Stderr, "phi run:", err)
@@ -193,8 +184,8 @@ func runHeadless(opts runOptions) error {
 
 // loadRunExtensions discovers user + project extensions for headless `phi run`.
 // Failures are non-fatal (fail-open). Warnings go to stderr as a one-line hint.
-func loadRunExtensions(ctx context.Context, bs *runBootstrap, host core.HostConfig) *core.Runner {
-	r, warns, err := extension.LoadWithHost(ctx, bs.Proj.Global().ExtensionsDir(), bs.Proj.ExtensionsDir(), host)
+func loadRunExtensions(bs *runBootstrap) *core.Runner {
+	r, warns, err := extension.Load(bs.Proj.Global().ExtensionsDir(), bs.Proj.ExtensionsDir())
 	if err != nil {
 		fmt.Fprintln(os.Stderr, "warning: extensions:", err)
 		return nil

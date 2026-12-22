@@ -13,7 +13,6 @@ import (
 
 	"github.com/pulseaiclub/phi/internal/util/archive"
 	"github.com/pulseaiclub/phi/internal/util/githubrelease"
-	"github.com/pulseaiclub/phi/internal/util/platform"
 )
 
 // InstallOptions configures Install.
@@ -46,8 +45,8 @@ func printf(w io.Writer, format string, args ...any) {
 }
 
 // Install installs a GitHub extension into Dir/<repo>/.
-// Prefer a platform release archive (same naming as phi update); fall back to
-// a shallow git clone when no matching release asset exists.
+// Prefer a portable Lua source archive; fall back to a shallow git
+// clone when no matching release asset exists.
 func Install(ctx context.Context, opts InstallOptions) error {
 	if opts.Dir == "" {
 		return errors.New("extensions directory is required")
@@ -70,7 +69,7 @@ func Install(ctx context.Context, opts InstallOptions) error {
 	return installInto(ctx, opts, opts.Spec, dest, false)
 }
 
-// installInto stages a plugin (release archive first, git clone fallback) and
+// installInto stages a plugin (source archive first, git clone fallback) and
 // places it at dest. replace allows overwriting an existing directory (plugin
 // update); install always passes false.
 func installInto(ctx context.Context, opts InstallOptions, spec Spec, dest string, replace bool) error {
@@ -170,11 +169,7 @@ func installReleaseTree(
 	if err := copyTree(root, staging); err != nil {
 		return fmt.Errorf("stage extracted files: %w", err)
 	}
-	entry, err := findInstallEntry(staging)
-	if err != nil {
-		return err
-	}
-	if err := ensureExecMode(entry); err != nil {
+	if _, err := findInstallEntry(staging); err != nil {
 		return err
 	}
 	if err := writeInstallMeta(staging, InstallMeta{
@@ -204,10 +199,6 @@ func installReleaseTree(
 	printf(opts.out(), "source: release asset %s\n", asset.Name)
 	printInstallWarnings(opts.out())
 	return nil
-}
-
-func ensureExecMode(path string) error {
-	return platform.EnsureExecutable(path)
 }
 
 func defaultFetchRelease(ctx context.Context, ownerRepo, ref string) (githubrelease.Release, error) {

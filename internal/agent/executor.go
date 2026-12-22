@@ -4,12 +4,10 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
-	"strings"
 	"sync"
 	"sync/atomic"
 
 	"github.com/pulseaiclub/phi/internal/core"
-	"github.com/pulseaiclub/phi/internal/extension"
 	"github.com/pulseaiclub/phi/internal/session"
 	"github.com/pulseaiclub/phi/internal/tools/tooldef"
 )
@@ -17,39 +15,24 @@ import (
 // ToolCanceledResult is returned to the model when a user cancels a tool call.
 const ToolCanceledResult = "User cancelled the tool call."
 
-const (
-	extContextOpen  = "<ext_context>"
-	extContextClose = "</ext_context>"
-)
-
 // Executor runs model tool_calls against a tool registry and emits ToolData for the UI.
 type Executor struct {
 	registry tooldef.Registry
-	ext      extension.Extensions // nil-receiver-safe: every method no-ops when disabled
 	cwd      string
 }
 
-// NewExecutor builds an executor. extRunner may be nil.
-func NewExecutor(registry tooldef.Registry, cwd string, extRunner extension.Extensions) *Executor {
-	if extRunner == nil {
-		extRunner = extension.DisabledExtensions()
-	}
-	return &Executor{registry: registry, cwd: cwd, ext: extRunner}
+// NewExecutor builds an executor for built-in and MCP tools.
+func NewExecutor(registry tooldef.Registry, cwd string) *Executor {
+	return &Executor{registry: registry, cwd: cwd}
 }
 
-// Run executes tool calls and yields ToolData updates via emit.
-// Returns role=tool messages for the next LLM turn (including cancel stubs).
-// stop=true means an extension PostTool asked to end the agent loop.
-//
-// A batch whose calls all target read-only tools (Definition.Readable) runs
-// concurrently — read-only calls have no side effects, so parallel execution
-// is order-independent. Any write-capable or unknown call falls back to
-// sequential execution. Results always come back in call order.
+// Run executes tool calls and yields ToolData updates via emit. Results always
+// come back in call order, including cancel stubs.
 func (e *Executor) Run(
 	ctx context.Context,
 	calls []core.ToolCall,
 	emit func(session.ToolData) bool,
-) (msgs []core.Message, stop bool, stopReason string) {
+) []core.Message {
 	if e.readableBatch(calls) {
 		return e.runConcurrent(ctx, calls, emit)
 	}
@@ -76,20 +59,16 @@ func (e *Executor) runSequential(
 	ctx context.Context,
 	calls []core.ToolCall,
 	emit func(session.ToolData) bool,
-) (msgs []core.Message, stop bool, stopReason string) {
+) []core.Message {
 	results := make([]core.Message, 0, len(calls))
 	for _, call := range calls {
 		if ctx.Err() != nil {
 			results = append(results, e.cancelResult(call, emit))
 			continue
 		}
-		msg, halt, reason := e.runOne(ctx, call, emit)
-		results = append(results, msg)
-		if halt {
-			return results, true, reason
-		}
+		results = append(results, e.runOne(ctx, call, emit))
 	}
-	return results, false, ""
+	return results
 }
 
 // runConcurrent executes a read-only batch in parallel, one goroutine per
@@ -101,13 +80,8 @@ func (e *Executor) runConcurrent(
 	ctx context.Context,
 	calls []core.ToolCall,
 	emit func(session.ToolData) bool,
-) (msgs []core.Message, stop bool, stopReason string) {
-	type outcome struct {
-		msg    core.Message
-		halt   bool
-		reason string
-	}
-	outcomes := make([]outcome, len(calls))
+) []core.Message {
+	outcomes := make([]core.Message, len(calls))
 
 	var emitMu sync.Mutex
 	var stopped atomic.Bool
@@ -126,28 +100,17 @@ func (e *Executor) runConcurrent(
 
 	var wg sync.WaitGroup
 	for i, call := range calls {
-		wg.Go(func() {
-			msg, halt, reason := e.runOne(ctx, call, lockedEmit)
-			outcomes[i] = outcome{msg: msg, halt: halt, reason: reason}
-		})
+		wg.Go(func() { outcomes[i] = e.runOne(ctx, call, lockedEmit) })
 	}
 	wg.Wait()
-
-	msgs = make([]core.Message, 0, len(calls))
-	for _, o := range outcomes {
-		msgs = append(msgs, o.msg)
-		if o.halt {
-			return msgs, true, o.reason
-		}
-	}
-	return msgs, false, ""
+	return outcomes
 }
 
 func (e *Executor) runOne(
 	ctx context.Context,
 	call core.ToolCall,
 	emit func(session.ToolData) bool,
-) (core.Message, bool, string) {
+) core.Message {
 	ctx = tooldef.WithCwd(ctx, e.cwd)
 	tool, ok := e.registry[call.Function.Name]
 	args := json.RawMessage(call.Function.Arguments)
@@ -159,39 +122,13 @@ func (e *Executor) runOne(
 	}
 
 	if !emit(session.ToolData{Run: e.toolRun(call, session.ToolInProgress, detail, "", "")}) {
-		return e.toolMessage(call.ID, ToolCanceledResult), false, ""
+		return e.toolMessage(call.ID, ToolCanceledResult)
 	}
 
 	if !ok {
 		errText := fmt.Sprintf("tool '%s' not found", call.Function.Name)
 		_ = emit(session.ToolData{Run: e.toolRun(call, session.ToolError, detail, errText, "")})
-		return e.toolMessage(call.ID, errText), false, ""
-	}
-
-	e.ext.EmitToolExecutionStart(call.Function.Name, call.ID, args)
-
-	// ExtensionPre → Run → ExtensionPost. Extensions may rewrite arguments or
-	// block a call before the handler runs.
-	var preContext string
-	newArgs, blocked, reason, ctxText := e.ext.PreTool(ctx, call.Function.Name, call.ID, args)
-	preContext = ctxText
-	if blocked {
-		if reason == "" {
-			reason = "tool execution denied by extension"
-		}
-		reason = appendExtContext(reason, preContext)
-		e.ext.EmitToolExecutionEnd(call.Function.Name, call.ID, true)
-		return e.rejectResult(call, detail, reason, emit), false, ""
-	}
-	if len(newArgs) > 0 {
-		args = newArgs
-		if tool.DetailFromArgs != nil {
-			if d := tool.DetailFromArgs(args); d != "" {
-				detail = d
-			}
-		} else {
-			detail = string(args)
-		}
+		return e.toolMessage(call.ID, errText)
 	}
 
 	result, err := tool.Run(tooldef.WithToolCallID(ctx, call.ID), args)
@@ -203,8 +140,7 @@ func (e *Executor) runOne(
 	)
 	if err != nil {
 		if ctx.Err() != nil {
-			e.ext.EmitToolExecutionEnd(call.Function.Name, call.ID, true)
-			return e.cancelResult(call, emit), false, ""
+			return e.cancelResult(call, emit)
 		}
 		errText = err.Error()
 		content = errText
@@ -219,51 +155,14 @@ func (e *Executor) runOne(
 		}
 	}
 
-	var (
-		postContext string
-		postStop    bool
-		postReason  string
-	)
-	newContent, ctxText, stop, reason := e.ext.PostTool(
-		ctx,
-		call.Function.Name,
-		call.ID,
-		args,
-		content,
-		err != nil,
-		errText,
-	)
-	postContext = ctxText
-	postStop = stop
-	postReason = reason
-	// PostTool passes content through untouched when the runner is nil or no
-	// handler rewrites it; only a changed result is applied so tool Error/Output
-	// never duplicate (and nil behaves like an empty runner).
-	if newContent != "" && newContent != content {
-		content = newContent
-		output = newContent
-	}
-	e.ext.EmitToolExecutionEnd(call.Function.Name, call.ID, err != nil)
-
-	modelContent := appendExtContext(content, joinExtContexts(preContext, postContext))
-
 	if err != nil {
 		_ = emit(session.ToolData{Run: e.toolRun(call, session.ToolError, detail, errText, output)})
-		return e.toolMessage(call.ID, modelContent), postStop, postReason
+		return e.toolMessage(call.ID, content)
 	}
 	run := e.toolRun(call, session.ToolDone, detail, "", output)
 	run.Expanded = result.Expanded
 	_ = emit(session.ToolData{Run: run})
-	return e.toolMessage(call.ID, modelContent), postStop, postReason
-}
-
-func (e *Executor) rejectResult(
-	call core.ToolCall,
-	detail, reason string,
-	emit func(session.ToolData) bool,
-) core.Message {
-	_ = emit(session.ToolData{Run: e.toolRun(call, session.ToolRejected, detail, reason, "")})
-	return e.toolMessage(call.ID, reason)
+	return e.toolMessage(call.ID, content)
 }
 
 func (e *Executor) cancelResult(call core.ToolCall, emit func(session.ToolData) bool) core.Message {
@@ -300,28 +199,4 @@ func (*Executor) toolMessage(id, content string) core.Message {
 		ToolCallID: id,
 		Content:    content,
 	}
-}
-
-func joinExtContexts(parts ...string) string {
-	var nonempty []string
-	for _, p := range parts {
-		if p != "" {
-			nonempty = append(nonempty, p)
-		}
-	}
-	return strings.Join(nonempty, "\n\n")
-}
-
-// appendExtContext adds model-facing extension notes. TUI Detail/Output stay clean.
-func appendExtContext(content, ctx string) string {
-	if ctx == "" {
-		return content
-	}
-	escaped := strings.ReplaceAll(ctx, extContextClose, "</ext_context\u200b>")
-
-	block := extContextOpen + "\n" + escaped + "\n" + extContextClose
-	if content == "" {
-		return block
-	}
-	return content + "\n\n" + block
 }

@@ -6,8 +6,8 @@ import (
 	"iter"
 	"testing"
 
-	"github.com/pulseaiclub/phi/ext/go/pxb"
 	"github.com/pulseaiclub/phi/internal/core"
+	ext "github.com/pulseaiclub/phi/internal/extension/api"
 	"github.com/pulseaiclub/phi/internal/llm"
 
 	"github.com/stretchr/testify/assert"
@@ -29,7 +29,7 @@ func deltaEvents(seq iter.Seq2[core.StreamEvent, error]) ([]core.StreamEvent, er
 }
 
 func TestStreamAssemblesFinalMessage(t *testing.T) {
-	frames := []pxb.ModelStreamEvent{
+	frames := []ext.ModelStreamEvent{
 		{Type: "delta", Reasoning: "thin"},
 		{Type: "delta", Reasoning: "king", Content: "hel"},
 		{Type: "delta", Content: "lo"},
@@ -44,7 +44,7 @@ func TestStreamAssemblesFinalMessage(t *testing.T) {
 	}
 	c := New(
 		"echo",
-		func(context.Context, pxb.ModelInvoke) (iter.Seq2[pxb.ModelStreamEvent, error], error) {
+		func(context.Context, ext.ModelInvoke) (iter.Seq2[ext.ModelStreamEvent, error], error) {
 			return sliceSeq(frames), nil
 		},
 		core.ModelConfig{Think: core.ThinkConfig{Mode: core.High, Enabled: true}},
@@ -99,7 +99,7 @@ func TestStreamPartialUsage(t *testing.T) {
 		{"null details", `{"prompt_tokens_details":null}`, core.Usage{PromptTokens: 100}},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
-			frames := []pxb.ModelStreamEvent{
+			frames := []ext.ModelStreamEvent{
 				{
 					Type: "delta",
 					UsageJSON: []byte(
@@ -108,7 +108,7 @@ func TestStreamPartialUsage(t *testing.T) {
 				},
 				{Type: "done", UsageJSON: []byte(tt.update)},
 			}
-			c := New("echo", func(context.Context, pxb.ModelInvoke) (iter.Seq2[pxb.ModelStreamEvent, error], error) {
+			c := New("echo", func(context.Context, ext.ModelInvoke) (iter.Seq2[ext.ModelStreamEvent, error], error) {
 				return sliceSeq(frames), nil
 			}, core.ModelConfig{}, nil, "")
 			events, err := deltaEvents(c.Stream(t.Context(), nil))
@@ -123,11 +123,11 @@ func TestStreamPartialUsage(t *testing.T) {
 }
 
 func TestStreamErrorAndProtocolViolations(t *testing.T) {
-	t.Run("error frame", func(t *testing.T) {
+	t.Run("error event", func(t *testing.T) {
 		c := New(
 			"echo",
-			func(context.Context, pxb.ModelInvoke) (iter.Seq2[pxb.ModelStreamEvent, error], error) {
-				return sliceSeq([]pxb.ModelStreamEvent{{Type: "error", Error: "upstream 500"}}), nil
+			func(context.Context, ext.ModelInvoke) (iter.Seq2[ext.ModelStreamEvent, error], error) {
+				return sliceSeq([]ext.ModelStreamEvent{{Type: "error", Error: "upstream 500"}}), nil
 			},
 			core.ModelConfig{},
 			nil,
@@ -140,8 +140,8 @@ func TestStreamErrorAndProtocolViolations(t *testing.T) {
 	t.Run("missing done", func(t *testing.T) {
 		c := New(
 			"echo",
-			func(context.Context, pxb.ModelInvoke) (iter.Seq2[pxb.ModelStreamEvent, error], error) {
-				return sliceSeq([]pxb.ModelStreamEvent{{Type: "delta", Content: "x"}}), nil
+			func(context.Context, ext.ModelInvoke) (iter.Seq2[ext.ModelStreamEvent, error], error) {
+				return sliceSeq([]ext.ModelStreamEvent{{Type: "delta", Content: "x"}}), nil
 			},
 			core.ModelConfig{},
 			nil,
@@ -156,7 +156,7 @@ func TestStreamErrorAndProtocolViolations(t *testing.T) {
 		cancel()
 		c := New(
 			"echo",
-			func(context.Context, pxb.ModelInvoke) (iter.Seq2[pxb.ModelStreamEvent, error], error) {
+			func(context.Context, ext.ModelInvoke) (iter.Seq2[ext.ModelStreamEvent, error], error) {
 				return sliceSeq(nil), nil
 			},
 			core.ModelConfig{},
@@ -169,14 +169,14 @@ func TestStreamErrorAndProtocolViolations(t *testing.T) {
 }
 
 func TestCompactCollectsText(t *testing.T) {
-	frames := []pxb.ModelStreamEvent{
+	frames := []ext.ModelStreamEvent{
 		{Type: "delta", Content: "sum"},
 		{Type: "delta", Content: "mary"},
 		{Type: "done"},
 	}
 	c := New(
 		"echo",
-		func(context.Context, pxb.ModelInvoke) (iter.Seq2[pxb.ModelStreamEvent, error], error) {
+		func(context.Context, ext.ModelInvoke) (iter.Seq2[ext.ModelStreamEvent, error], error) {
 			return sliceSeq(frames), nil
 		},
 		core.ModelConfig{}, nil, "",
@@ -243,12 +243,12 @@ func TestMessageWireRoundTrip(t *testing.T) {
 }
 
 func TestBuildInvoke(t *testing.T) {
-	var got pxb.ModelInvoke
+	var got ext.ModelInvoke
 	c := New(
 		"echo",
-		func(_ context.Context, req pxb.ModelInvoke) (iter.Seq2[pxb.ModelStreamEvent, error], error) {
+		func(_ context.Context, req ext.ModelInvoke) (iter.Seq2[ext.ModelStreamEvent, error], error) {
 			got = req
-			return sliceSeq([]pxb.ModelStreamEvent{{Type: "done"}}), nil
+			return sliceSeq([]ext.ModelStreamEvent{{Type: "done"}}), nil
 		},
 		core.ModelConfig{Think: core.ThinkConfig{Mode: core.High, Enabled: true}},
 		[]core.ToolDefinition{{
@@ -314,10 +314,10 @@ func TestStreamAccumulatorFragments(t *testing.T) {
 	assert.JSONEq(t, `{"command":"ls"}`, msg.ToolCalls[1].Function.Arguments)
 }
 
-// sliceSeq yields frames then ends without done bookkeeping — the adapter
+// sliceSeq yields events then ends without done bookkeeping — the adapter
 // under test handles terminal detection.
-func sliceSeq(frames []pxb.ModelStreamEvent) iter.Seq2[pxb.ModelStreamEvent, error] {
-	return func(yield func(pxb.ModelStreamEvent, error) bool) {
+func sliceSeq(frames []ext.ModelStreamEvent) iter.Seq2[ext.ModelStreamEvent, error] {
+	return func(yield func(ext.ModelStreamEvent, error) bool) {
 		for _, f := range frames {
 			if !yield(f, nil) {
 				return

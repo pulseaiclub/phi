@@ -50,9 +50,8 @@ func (o *Overlays) errorChoices() []errorChoice {
 }
 
 func (o *Overlays) beginErrorAsk(msg controller.OverlayMsg) {
-	// The error dialog replaces every other modal: pending extension asks get
-	// an empty reply, and a stale error (or its model picker) resolves as dismissed.
-	o.cancelExtDialogs()
+	// The error dialog replaces every other modal; a stale error (or its model
+	// picker) resolves as dismissed.
 	o.resolveError(controller.ErrorReply{})
 	o.claimShell()
 	opts := singleModelOptions

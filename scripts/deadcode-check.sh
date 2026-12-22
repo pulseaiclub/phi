@@ -49,7 +49,7 @@ if [ ! -f "$BASELINE" ]; then
 	exit 1
 fi
 
-grep -v '^[[:space:]]*#' "$BASELINE" | grep -v '^[[:space:]]*$' | sort -u >"$sorted_baseline"
+awk '!/^[[:space:]]*(#|$)/' "$BASELINE" | sort -u >"$sorted_baseline"
 
 new="$(comm -23 "$findings" "$sorted_baseline")"
 stale="$(comm -13 "$findings" "$sorted_baseline")"

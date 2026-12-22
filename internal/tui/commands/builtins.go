@@ -33,7 +33,6 @@ type HostUI interface {
 	OpenDiff(args []string)
 	OpenCode(args []string)
 	ResetActivity()
-	SetExtensionStatus(status string)
 	StreamActive() bool
 }
 
@@ -66,7 +65,6 @@ func NewBuiltinRegistry(
 	projectShotsPath string,
 	themeName string,
 	ui HostUI,
-	submitter extSubmitter,
 ) *Builtin {
 	ext := &ExtCommands{
 		Registry:   r,
@@ -74,8 +72,6 @@ func NewBuiltinRegistry(
 		Composer:   composer,
 		Bus:        bus,
 		CommandCtx: commandCtx,
-		Submitter:  submitter,
-		ui:         ui,
 	}
 	sessions := NewSessionCommands(ctrl, tr, bus, ext, composer, ui)
 	branches := NewBranchCommands(bus, cwd, composer, ui)

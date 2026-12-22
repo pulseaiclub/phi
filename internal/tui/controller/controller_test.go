@@ -10,7 +10,6 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
-	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -18,15 +17,11 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
-	ext "github.com/pulseaiclub/phi/ext/go"
 	"github.com/pulseaiclub/phi/internal/agent"
-	"github.com/pulseaiclub/phi/internal/components/toast"
 	"github.com/pulseaiclub/phi/internal/core"
 	"github.com/pulseaiclub/phi/internal/extension/loader"
 	"github.com/pulseaiclub/phi/internal/project"
 	"github.com/pulseaiclub/phi/internal/session"
-
-	"github.com/pulseaiclub/phi/internal/extension"
 
 	"github.com/pulseaiclub/phi/internal/job"
 )
@@ -638,165 +633,6 @@ func userMessages(ctrl *EngineController) []core.Message {
 	return users
 }
 
-func TestSwapExtensionRunner_ClosesPrevious(t *testing.T) {
-	home := t.TempDir()
-	t.Setenv("HOME", home)
-	t.Setenv("USERPROFILE", home)
-	t.Setenv("PHI_MODEL", "test-model")
-	t.Setenv("PHI_API_KEY", "test-key")
-	t.Setenv("PHI_BASE_URL", "http://127.0.0.1:9")
-	t.Setenv(loader.EnvExtensions, "off")
-
-	cwd := t.TempDir()
-	proj, err := project.Discover(cwd)
-	require.NoError(t, err)
-	require.NoError(t, proj.LoadConfig())
-
-	ctrl, err := NewController(NewBus(nil), proj)
-	require.NoError(t, err)
-
-	first, _, err := extension.Load(t.TempDir(), "")
-	require.NoError(t, err)
-	require.NotNil(t, first)
-	ctrl.bus.Drain() // drop startup messages
-	ctrl.swapExtensionRunner(first)
-	assert.Same(t, first, ctrl.Extensions())
-	assertStatusReset(t, ctrl.bus)
-
-	second, _, err := extension.Load(t.TempDir(), "")
-	require.NoError(t, err)
-	require.NotNil(t, second)
-	ctrl.bus.Drain()
-	ctrl.swapExtensionRunner(second)
-	assert.Same(t, second, ctrl.Extensions())
-	assertStatusReset(t, ctrl.bus)
-	// Previous runner must be closed; a second Close is a safe no-op.
-	first.Close()
-
-	ctrl.Close()
-	assert.Nil(t, ctrl.Extensions())
-	// Idempotent.
-	ctrl.Close()
-}
-
-func TestResumeExtensionLifecycleUsesOutgoingRunner(t *testing.T) {
-	t.Setenv("PHI_MODEL", "test-model")
-	t.Setenv("PHI_API_KEY", "test-key")
-	t.Setenv("PHI_BASE_URL", "http://127.0.0.1:9")
-
-	t.Setenv(loader.EnvExtensions, "")
-	t.Setenv("PHI_THINK_LEVEL", "")
-	logPath := filepath.Join(t.TempDir(), "lifecycle.log")
-	t.Setenv("PHI_TEST_LIFECYCLE_LOG", logPath)
-	cwd := t.TempDir()
-	extDir := filepath.Join(cwd, ".phi", "extensions", "lifecycle")
-	src := `package main
-
-import (
-	"fmt"
-	"os"
-
-	ext "github.com/pulseaiclub/phi/ext/go"
-	"github.com/pulseaiclub/phi/ext/go/phi"
-)
-
-func record(kind string) {
-	f, err := os.OpenFile(os.Getenv("PHI_TEST_LIFECYCLE_LOG"), os.O_CREATE|os.O_WRONLY|os.O_APPEND, 0o600)
-	if err != nil {
-		return
-	}
-	_, _ = fmt.Fprintf(f, "%s %d\n", kind, os.Getpid())
-	_ = f.Close()
-}
-
-func main() {
-	m := phi.New("lifecycle", "0.0.1")
-	m.Subscribe(ext.EventSessionStart, func() { record("start") })
-	m.Subscribe(ext.EventSessionShutdown, func() { record("shutdown") })
-	_ = m.Run()
-}
-`
-	require.NoError(t, extension.Materialize(t.Context(), extDir, "lifecycle", "0.0.1", src))
-	// Build before isolating HOME so Go can use its existing module cache.
-	home := t.TempDir()
-	t.Setenv("HOME", home)
-	t.Setenv("USERPROFILE", home)
-
-	proj, err := project.Discover(cwd)
-	require.NoError(t, err)
-	ctrl, err := NewController(NewBus(nil), proj)
-	require.NoError(t, err)
-	t.Cleanup(ctrl.Close)
-
-	events := func() map[string]map[string]bool {
-		data, err := os.ReadFile(logPath)
-		if err != nil {
-			return nil
-		}
-		out := make(map[string]map[string]bool)
-		for line := range strings.SplitSeq(string(data), "\n") {
-			fields := strings.Fields(line)
-			if len(fields) != 2 {
-				continue
-			}
-			pid := fields[1]
-			if _, ok := out[pid]; !ok {
-				out[pid] = make(map[string]bool)
-			}
-			out[pid][fields[0]] = true
-		}
-		return out
-	}
-	var oldPID string
-	require.Eventually(t, func() bool {
-		for pid, got := range events() {
-			if got["start"] {
-				oldPID = pid
-				return true
-			}
-		}
-		return false
-	}, 5*time.Second, 10*time.Millisecond)
-
-	outgoing := ctrl.Extensions()
-	_, err = ctrl.Resume("missing-session")
-	require.Error(t, err)
-	assert.Same(t, outgoing, ctrl.Extensions())
-	require.Len(t, outgoing.Loaded(), 1)
-
-	target, err := ctrl.sess.Fork()
-	require.NoError(t, err)
-	_, err = ctrl.Resume(target.ID())
-	require.NoError(t, err)
-
-	var incomingPID string
-	require.Eventually(t, func() bool {
-		got := events()
-		for pid, eventSet := range got {
-			if pid != oldPID && eventSet["start"] {
-				incomingPID = pid
-			}
-		}
-		return incomingPID != "" && got[oldPID]["shutdown"]
-	}, 5*time.Second, 10*time.Millisecond)
-
-	got := events()
-	assert.True(t, got[oldPID]["shutdown"], "outgoing extension must receive session_shutdown")
-	assert.False(t, got[incomingPID]["shutdown"], "incoming extension must not receive outgoing session_shutdown")
-}
-
-// assertStatusReset requires a footer extension-status reset message: swapping
-// the runner kills the previous subprocesses, whose UI state must not linger.
-func assertStatusReset(t *testing.T, bus *Bus) {
-	t.Helper()
-	for _, m := range bus.Drain() {
-		if eff, ok := m.(ExtSessionEffectsMsg); ok && eff.StatusSet && eff.Status == "" {
-			return
-		}
-	}
-	require.Fail(t, "expected an extension status reset (ExtSessionEffectsMsg{StatusSet:true, Status:\"\"})")
-}
-
 // pathIDs names the entries of the active branch, so a fork can be compared
 // with its source without depending on in-memory timestamps.
 func pathIDs(s *agent.Session) []string {
@@ -1053,70 +889,52 @@ func TestContextWindowUsesCompactionWindow(t *testing.T) {
 	assert.Equal(t, 1_048_576, ctrl.ContextWindow())
 }
 
-func TestPublishExtNotifyMapsLevelsToToastKinds(t *testing.T) {
-	cases := []struct {
-		level string
-		want  toast.ToastKind
-	}{
-		{"", toast.ToastSuccess},
-		{"info", toast.ToastSuccess},
-		{"nonsense", toast.ToastSuccess},
-		{"warn", toast.ToastWarning},
-		{"Warning", toast.ToastWarning},
-		{"error", toast.ToastError},
-		{" ERR ", toast.ToastError},
-	}
-	for _, tc := range cases {
-		bus := NewBus(nil)
+// A broken extension registers no models; without a startup toast the user
+// only sees a model that never appears in the picker.
+func TestFailedExtensionIsSurfacedAtStartup(t *testing.T) {
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	t.Setenv("USERPROFILE", home)
+	t.Setenv("PHI_MODEL", "primary")
+	t.Setenv("PHI_API_KEY", "test-key")
+	t.Setenv("PHI_BASE_URL", "http://127.0.0.1:9")
+	require.NoError(t, os.MkdirAll(filepath.Join(home, ".phi"), 0o700))
+	config := `models:
+  - name: primary
+    api: OpenAI
+    api_key: test-key
+    base_url: http://127.0.0.1:9
+`
+	require.NoError(t, os.WriteFile(filepath.Join(home, ".phi", "config.yaml"), []byte(config), 0o600))
 
-		publishExtNotify(bus, "message", tc.level)
+	cwd := t.TempDir()
+	extDir := filepath.Join(cwd, ".phi", "extensions", "broken")
+	require.NoError(t, os.MkdirAll(extDir, 0o755))
+	require.NoError(
+		t,
+		os.WriteFile(filepath.Join(extDir, "phi.yaml"), []byte("name: broken\nentry: index.lua\n"), 0o600),
+	)
+	require.NoError(t, os.WriteFile(filepath.Join(extDir, "index.lua"), []byte(`error("missing token")`), 0o600))
 
-		batch := bus.Drain()
-		require.Len(t, batch, 1, "level %q", tc.level)
-		got, ok := batch[0].(ToastMsg)
-		require.True(t, ok, "level %q: expected a ToastMsg, got %T", tc.level, batch[0])
-		assert.Equal(t, tc.want, got.Kind, "level %q", tc.level)
-		assert.Equal(t, "message", got.Message)
-	}
-}
-
-func TestAskExtSelectAndInputPublishRequestsAndReturnReplies(t *testing.T) {
+	proj, err := project.Discover(cwd)
+	require.NoError(t, err)
 	bus := NewBus(nil)
-	result := make(chan ext.SelectReply, 1)
-	go func() {
-		result <- askExtSelect(bus, ext.SelectRequest{Title: "Model", Options: []string{"small", "large"}, Default: 1}, time.Second)
-	}()
-	select {
-	case <-bus.wake:
-	case <-time.After(time.Second):
-		require.FailNow(t, "select request was not published")
-	}
-	batch := bus.Drain()
-	require.Len(t, batch, 1)
-	selectMsg, ok := batch[0].(OverlayMsg)
-	require.True(t, ok)
-	require.Equal(t, OverlayExtSelect, selectMsg.Kind)
-	require.Equal(t, []string{"small", "large"}, selectMsg.Options)
-	selectMsg.SelectReply <- ext.SelectReply{Index: 1, Value: "large", OK: true}
-	require.Equal(t, ext.SelectReply{Index: 1, Value: "large", OK: true}, <-result)
+	ctrl, err := NewController(bus, proj)
+	require.NoError(t, err)
+	t.Cleanup(ctrl.Close)
 
-	bus = NewBus(nil)
-	inputResult := make(chan ext.InputReply, 1)
-	go func() {
-		inputResult <- askExtInput(bus, ext.InputRequest{Title: "Token", Default: "seed", Password: true}, time.Second)
-	}()
-	select {
-	case <-bus.wake:
-	case <-time.After(time.Second):
-		require.FailNow(t, "input request was not published")
+	var toasts []ToastMsg
+	for _, msg := range bus.Drain() {
+		if toastMsg, ok := msg.(ToastMsg); ok {
+			toasts = append(toasts, toastMsg)
+		}
 	}
-	batch = bus.Drain()
-	require.Len(t, batch, 1)
-	inputMsg, ok := batch[0].(OverlayMsg)
-	require.True(t, ok)
-	require.Equal(t, OverlayExtInput, inputMsg.Kind)
-	require.Equal(t, "seed", inputMsg.Value)
-	require.True(t, inputMsg.Password)
-	inputMsg.InputReply <- ext.InputReply{Value: "secret", OK: true}
-	require.Equal(t, ext.InputReply{Value: "secret", OK: true}, <-inputResult)
+	require.Len(t, toasts, 1)
+	assert.Contains(t, toasts[0].Message, "missing token")
+
+	_, warns, err := ctrl.ListExtensions()
+	require.NoError(t, err)
+	require.Len(t, warns, 1)
+	assert.Contains(t, warns[0].Message, "missing token")
+	assert.Equal(t, "failed", ctrl.ListExtensionStates()["broken"].String())
 }

@@ -78,7 +78,7 @@ phi
   bağlama girmez.
 - **Bağlamı öldürmeyen MCP** — 100 sunucu yapılandırın, birini çağırana kadar
   neredeyse hiç şema token'ı harcamayın.
-- **PXB uzantıları** — Go, Rust veya TypeScript ile yazılan yerel ikililer.
+- **Lua model uzantıları** — SSE destekli, işlem içi Lua model sağlayıcıları.
 - **TUI içinde inceleme** — `/diff` ile git incelemesi ve satır notları, `/code`
   ile kaynak ve Mermaid görünümü ve `path:12-18` referansları.
 
@@ -96,7 +96,7 @@ Tam belgeler **[usephiagent.com](https://usephiagent.com/docs/getting-started/)*
 | Yerleşik araç seti | [Araçlar](https://usephiagent.com/docs/tools/) |
 | İzole `explore` / `review` / `worker` işleri | [Alt ajanlar](https://usephiagent.com/docs/subagents/) |
 | Yeniden kullanılabilir `SKILL.md` yordamları | [Beceriler](https://usephiagent.com/docs/skills/) |
-| PXB yerel ikilileri (Go / Rust / TypeScript) | [Uzantılar](https://usephiagent.com/docs/extensions/) |
+| Lua model uzantıları | [Uzantılar](https://usephiagent.com/docs/extensions/) |
 | `mcp://` URL'leri üzerinden MCP sunucuları | [MCP](https://usephiagent.com/docs/mcp/) |
 | Boyut, derleme ve önbellek sayıları | [Performans kaydı](https://usephiagent.com/docs/performance/) |
 

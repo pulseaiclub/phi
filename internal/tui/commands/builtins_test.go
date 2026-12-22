@@ -102,7 +102,6 @@ type stubHost struct {
 	opened    [][]string
 	route     []string
 	stream    bool
-	status    string
 	activityN int
 }
 
@@ -121,10 +120,6 @@ func (h *stubHost) open(kind string, args []string) {
 
 func (h *stubHost) ResetActivity() {
 	h.activityN++
-}
-
-func (h *stubHost) SetExtensionStatus(status string) {
-	h.status = status
 }
 
 func (h *stubHost) StreamActive() bool { return h.stream }
@@ -149,7 +144,6 @@ func TestNewBuiltinRegistry_RegistersDomains(t *testing.T) {
 		"",
 		"",
 		host,
-		nil,
 	)
 	require.NotNil(t, b)
 	require.NotNil(t, b.Registry)

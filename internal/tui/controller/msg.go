@@ -3,9 +3,7 @@ package controller
 import (
 	"time"
 
-	ext "github.com/pulseaiclub/phi/ext/go"
 	"github.com/pulseaiclub/phi/internal/components/toast"
-	"github.com/pulseaiclub/phi/internal/extension/core"
 	"github.com/pulseaiclub/phi/internal/job"
 	"github.com/pulseaiclub/phi/internal/session"
 	"github.com/pulseaiclub/phi/internal/util/diffreview"
@@ -88,15 +86,6 @@ type ExtTopologyChangedMsg struct{}
 
 func (ExtTopologyChangedMsg) isMsg() {}
 
-// ExtPromptMsg carries literal prompt text, not a composer slash command.
-type ExtPromptMsg struct {
-	runner    *core.Runner
-	sessionID string
-	text      string
-}
-
-func (ExtPromptMsg) isMsg() {}
-
 // ToastMsg asks the Editor to show a transient overlay notification.
 // Producers Publish this instead of holding a toast callback.
 type ToastMsg struct {
@@ -150,12 +139,7 @@ func (BashSuggestionsMsg) isMsg() {}
 type OverlayKind int
 
 const (
-	OverlayExtConfirm OverlayKind = iota
-	OverlayExtConfirmDismiss
-	OverlayExtSelect
-	OverlayExtInput
-	OverlayExtDialogDismiss
-	OverlayErrorAsk
+	OverlayErrorAsk OverlayKind = iota
 	OverlayErrorDismiss
 )
 
@@ -164,56 +148,11 @@ const (
 type OverlayMsg struct {
 	Kind OverlayKind
 
-	// Extension confirm
-	Title        string
-	Message      string
-	Yes          string
-	No           string
-	Danger       bool
-	ConfirmReply chan ExtConfirmReply
-
-	// Extension select
-	Options     []string
-	Default     int
-	SelectReply chan ext.SelectReply
-
-	// Extension input
-	Placeholder string
-	Value       string
-	Password    bool
-	InputReply  chan ext.InputReply
-
 	// Loop-error dialog
 	ErrorText string
 }
 
 func (OverlayMsg) isMsg() {}
-
-// ExtProgressMsg updates one keyed extension progress slot; Key with Done=true clears it.
-type ExtProgressMsg struct{ Progress ext.ProgressRequest }
-
-func (ExtProgressMsg) isMsg() {}
-
-// ExtCommandResultMsg delivers the result of an extension slash command.
-type ExtCommandResultMsg struct {
-	Gen       uint64
-	Submit    string
-	Toast     string
-	Status    string
-	StatusSet bool
-	Err       string
-}
-
-func (ExtCommandResultMsg) isMsg() {}
-
-// ExtSessionEffectsMsg applies toast/status from session lifecycle extensions.
-type ExtSessionEffectsMsg struct {
-	Toast     string
-	Status    string
-	StatusSet bool
-}
-
-func (ExtSessionEffectsMsg) isMsg() {}
 
 // JobProgressMsg carries a live sub-agent tool update for the nested tree UI.
 type JobProgressMsg struct {

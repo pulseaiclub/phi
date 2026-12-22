@@ -71,7 +71,7 @@ phi
 - **小さなツールセット** — `read`、`write`、`edit`、`bash`、`grep`、`find`、`ls`。MCP サーバーとスキルは `mcp://`・`skills://` URL として上に乗るため、モデルのツール一覧は短いまま。詳細は[ツール](https://usephiagent.com/docs/tools/)。
 - **サブエージェント** — 隔離された `explore` / `review` / `worker` ジョブ。トランスクリプトは親コンテキストに入らない。
 - **コンテキストを壊さない MCP** — 100 サーバーを設定しても、呼び出すまで schema トークンはほぼゼロ。
-- **PXB 拡張機能** — Go、Rust、TypeScript で書けるネイティブバイナリ。
+- **Lua モデル拡張** — プロセス内で動く Lua モデルプロバイダー（SSE 対応）。
 - **TUI 内レビュー** — `/diff` で git をレビューして行コメントを残し、`/code` でソースと Mermaid を表示して `path:12-18` 参照を作れる。
 
 ### ドキュメント
@@ -88,7 +88,7 @@ phi
 | 組み込みツールセット | [ツール](https://usephiagent.com/docs/tools/) |
 | 隔離された `explore` / `review` / `worker` ジョブ | [サブエージェント](https://usephiagent.com/docs/subagents/) |
 | 再利用可能な `SKILL.md` 手順 | [スキル](https://usephiagent.com/docs/skills/) |
-| PXB ネイティブバイナリ（Go / Rust / TypeScript） | [拡張機能](https://usephiagent.com/docs/extensions/) |
+| Lua モデル拡張 | [拡張機能](https://usephiagent.com/docs/extensions/) |
 | `mcp://` URL 経由の MCP サーバー | [MCP](https://usephiagent.com/docs/mcp/) |
 | サイズ、ビルド、キャッシュの数値 | [パフォーマンス記録](https://usephiagent.com/docs/performance/) |
 

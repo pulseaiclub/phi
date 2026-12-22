@@ -6,7 +6,6 @@ import (
 	"io"
 	"os"
 	"path/filepath"
-	"runtime"
 	"strings"
 
 	"github.com/pulseaiclub/phi/internal/extension/loader"
@@ -14,31 +13,9 @@ import (
 	"github.com/pulseaiclub/phi/internal/util/githubrelease"
 )
 
-// platformArchiveName returns the GoReleaser-style asset name for a project:
-//
-//	{name}_{version}_{goos}_{goarch}.tar.gz|zip
-//
-// Version strips a leading v from the tag (same as phi update).
+// platformArchiveName returns the portable Lua source archive name:
+// {name}_{version}.tar.gz. Version strips a leading v from the tag.
 func platformArchiveName(project, tag string) (name, format string, err error) {
-	goos := runtime.GOOS
-	goarch := runtime.GOARCH
-	switch goos {
-	case "linux", "darwin", "windows":
-	default:
-		return "", "", fmt.Errorf("unsupported OS for plugin install: %s", goos)
-	}
-	switch goarch {
-	case "amd64", "arm64":
-	default:
-		return "", "", fmt.Errorf("unsupported CPU arch for plugin install: %s", goarch)
-	}
-	if goos == "windows" && goarch == "arm64" {
-		return "", "", errors.New("windows/arm64 plugin archives are not supported")
-	}
-	ext := "tar.gz"
-	if goos == "windows" {
-		ext = "zip"
-	}
 	ver := githubrelease.TagVersion(tag)
 	if ver == "" {
 		return "", "", errors.New("empty version in release tag")
@@ -47,48 +24,22 @@ func platformArchiveName(project, tag string) (name, format string, err error) {
 	if project == "" {
 		return "", "", errors.New("empty project name for release asset")
 	}
-	return fmt.Sprintf("%s_%s_%s_%s.%s", project, ver, goos, goarch, ext), ext, nil
+	return fmt.Sprintf("%s_%s.tar.gz", project, ver), "tar.gz", nil
 }
 
-// pickPlatformAsset finds the archive for this OS/arch in a release.
-// Prefers an exact GoReleaser name using project; falls back to a unique
-// asset whose name ends with _{goos}_{goarch}.{tar.gz|zip}.
+// pickPlatformAsset retains its old internal name for the update tests; the
+// selected asset is now platform-independent Lua source.
 func pickPlatformAsset(rel githubrelease.Release, project string) (githubrelease.Asset, string, error) {
 	want, format, err := platformArchiveName(project, rel.TagName)
 	if err != nil {
 		return githubrelease.Asset{}, "", err
 	}
-	for _, a := range rel.Assets {
-		if a.Name == want {
-			return a, format, nil
+	for _, asset := range rel.Assets {
+		if asset.Name == want {
+			return asset, format, nil
 		}
 	}
-
-	suffix := fmt.Sprintf("_%s_%s.%s", runtime.GOOS, runtime.GOARCH, format)
-	var matches []githubrelease.Asset
-	for _, a := range rel.Assets {
-		if strings.HasSuffix(a.Name, suffix) {
-			matches = append(matches, a)
-		}
-	}
-	switch len(matches) {
-	case 1:
-		return matches[0], format, nil
-	case 0:
-		return githubrelease.Asset{}, "", fmt.Errorf(
-			"no release asset for %s/%s (want %s)",
-			runtime.GOOS, runtime.GOARCH, want,
-		)
-	default:
-		names := make([]string, len(matches))
-		for i, a := range matches {
-			names[i] = a.Name
-		}
-		return githubrelease.Asset{}, "", fmt.Errorf(
-			"ambiguous release assets for %s/%s: %s",
-			runtime.GOOS, runtime.GOARCH, strings.Join(names, ", "),
-		)
-	}
+	return githubrelease.Asset{}, "", fmt.Errorf("no Lua source asset %q in release", want)
 }
 
 func findChecksumAsset(rel githubrelease.Release) (githubrelease.Asset, bool) {
