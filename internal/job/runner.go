@@ -3,6 +3,7 @@ package job
 import (
 	"context"
 	"iter"
+	"time"
 
 	"github.com/pulseaiclub/phi/internal/core"
 )
@@ -29,6 +30,20 @@ const (
 	// the run failed; Summary may still hold partial text from a failed run.
 	EventDone
 )
+
+// Progress is a structured live update from a running job (UI overlay, not LLM context).
+type Progress struct {
+	JobID           string
+	ParentToolUseID string // parent agent tool_use id when known
+	ToolUseID       string
+	Name            string
+	Status          string // session.ToolStatus.String(); decode with session.ParseToolStatus
+	Detail          string
+	JobStatus       Status // terminal job lifecycle update; empty for tool progress
+	Result          string
+	Error           string
+	Time            time.Time
+}
 
 // Event is one update a [Runner] yields while a job runs.
 type Event struct {
