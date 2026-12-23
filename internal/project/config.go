@@ -41,6 +41,8 @@ type Config struct {
 // to keep ordinary sessions lean and avoid loading the extra tool schemas.
 type AgentsConfig struct {
 	Enabled bool // true when absent from config
+	// MaxConcurrent limits active sub-agent jobs. Zero uses the default of 4.
+	MaxConcurrent int
 	// Models names optional per-role defaults (explore|review|worker).
 	// Empty → inherit the parent session model.
 	Models AgentsRoleModels
@@ -210,6 +212,9 @@ func parseConfigFileWithEnv(path string, withEnv bool) (*Config, error) {
 	if raw.Agents != nil {
 		if raw.Agents.Enabled != nil {
 			cfg.Agents.Enabled = *raw.Agents.Enabled
+		}
+		if raw.Agents.MaxConcurrent != nil && *raw.Agents.MaxConcurrent > 0 {
+			cfg.Agents.MaxConcurrent = *raw.Agents.MaxConcurrent
 		}
 		if raw.Agents.Models != nil {
 			cfg.Agents.Models = AgentsRoleModels{

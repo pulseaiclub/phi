@@ -10,9 +10,8 @@ type Status string
 
 // Job lifecycle status values.
 const (
-	// StatusStarting means the job was accepted and a goroutine is about to run.
-	// There is no wait queue: when MaxConcurrent slots are full, Spawn returns
-	// [ErrBusy] instead of enqueueing.
+	// StatusStarting means the job was accepted and is waiting for or starting
+	// execution. Jobs beyond MaxConcurrent remain in this state until dispatched.
 	StatusStarting  Status = "starting"
 	StatusRunning   Status = "running"
 	StatusCompleted Status = "completed"

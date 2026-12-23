@@ -14,6 +14,9 @@ This project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.htm
 
 ### Changed
 
+- Sub-agent jobs now wait in a FIFO queue when the concurrency limit is full.
+  The limit is configurable with `agents.max_concurrent` in `~/.phi/config.yaml`.
+
 ### Fixed
 
 ### Security

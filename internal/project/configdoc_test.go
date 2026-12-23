@@ -138,6 +138,7 @@ const configDocFixture = `models:
     base_url: https://b.example/v1
 agents:
   enabled: false
+  max_concurrent: 2
 `
 
 func TestConfigDocRoundTripThroughLoader(t *testing.T) {
@@ -154,6 +155,8 @@ func TestConfigDocRoundTripThroughLoader(t *testing.T) {
 	require.NotNil(t, doc.Agents)
 	require.NotNil(t, doc.Agents.Enabled)
 	assert.False(t, *doc.Agents.Enabled)
+	require.NotNil(t, doc.Agents.MaxConcurrent)
+	assert.Equal(t, 2, *doc.Agents.MaxConcurrent)
 
 	// An edit then a save must load back with the same values the runtime uses.
 	doc.Models[0].APIKey = "new-key"
@@ -169,6 +172,7 @@ func TestConfigDocRoundTripThroughLoader(t *testing.T) {
 	assert.Equal(t, 900, loaded.Model().MaxTokens, "max_tokens survives an editor save")
 	assert.True(t, loaded.Model().ImageEnabled)
 	assert.False(t, loaded.Agents.Enabled)
+	assert.Equal(t, 2, loaded.Agents.MaxConcurrent)
 
 	// The previous file is kept as a backup.
 	backup, err := os.ReadFile(path + ".bak")
@@ -201,7 +205,7 @@ func TestConfigDocKeepsAbsentKeysAbsent(t *testing.T) {
 	data, err := os.ReadFile(path)
 	require.NoError(t, err)
 	// Keys the editor never touched must not appear.
-	for _, key := range []string{"skill_path", "theme", "agents", "image_enabled", "context_window"} {
+	for _, key := range []string{"skill_path", "theme", "agents", "image_enabled", "context_window", "max_concurrent"} {
 		assert.NotContains(t, string(data), key)
 	}
 	assert.Contains(t, string(data), "name: m")
