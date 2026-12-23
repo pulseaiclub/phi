@@ -39,7 +39,7 @@ How to use:
 
 Starts asynchronously and returns job_id immediately. Use agent_wait with only job_id for the summary. Best for parallel jobs.
 
-Concurrency cap: at most %d sub-agents run concurrently; spawning more fails (jobs are not queued).`
+Concurrency cap: at most %d sub-agents run concurrently; extra jobs wait in a FIFO queue until a slot is available.`
 
 // RoleInfo advertises one sub-agent role in the spawn tool docs and the
 // role enum. It is plain data so callers that own the spec files (the agent

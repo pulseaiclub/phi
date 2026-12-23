@@ -46,8 +46,9 @@ type ModelDoc struct {
 type AgentsDoc struct {
 	// Enabled is a pointer so omitting the key keeps the default (on) when only
 	// agents.models is set.
-	Enabled *bool             `yaml:"enabled,omitempty"`
-	Models  *AgentsRoleModels `yaml:"models,omitempty"`
+	Enabled       *bool             `yaml:"enabled,omitempty"`
+	MaxConcurrent *int              `yaml:"max_concurrent,omitempty"`
+	Models        *AgentsRoleModels `yaml:"models,omitempty"`
 }
 
 // ReadConfigDoc loads path into an editable document. A missing file yields an

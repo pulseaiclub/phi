@@ -135,9 +135,13 @@ func runHeadless(opts runOptions) error {
 			roleModels[role] = cfg
 		}
 		var jobErr error
+		jobOpts := make([]job.Option, 0, 1)
+		if bs.Config.Agents.MaxConcurrent > 0 {
+			jobOpts = append(jobOpts, job.WithMaxConcurrent(bs.Config.Agents.MaxConcurrent))
+		}
 		jobs, jobErr = agent.NewJobManager(bs.Proj.JobsDir(), roleModels, func() extension.Extensions {
 			return extRunner
-		})
+		}, jobOpts...)
 		if jobErr != nil {
 			fmt.Fprintln(os.Stderr, "phi run:", jobErr)
 			return exitCode(ExitUsage)

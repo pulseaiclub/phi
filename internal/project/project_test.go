@@ -268,6 +268,20 @@ func TestLoadConfigConfigFileMissing(t *testing.T) {
 	assert.Equal(t, "env-model", p.Config().Model().Name)
 }
 
+func TestLoadConfigAgentsMaxConcurrent(t *testing.T) {
+	p := discoverInTempHome(t)
+	require.NoError(t, os.WriteFile(p.Global().ConfigFile(), []byte(`
+models:
+  - name: m
+    api_key: k
+agents:
+  max_concurrent: 7
+`), 0o644))
+
+	require.NoError(t, p.LoadConfig())
+	assert.Equal(t, 7, p.Config().Agents.MaxConcurrent)
+}
+
 func TestLoadConfigAgentsEnabled(t *testing.T) {
 	p := discoverInTempHome(t)
 	require.NoError(t, os.WriteFile(p.Global().ConfigFile(), []byte(`

@@ -292,20 +292,13 @@ func TestDefaultConcurrencyLimitForNonpositiveOptions(t *testing.T) {
 					return jobtest.Done("", ctx.Err())
 				}
 			}), t.TempDir(), tt.opts...)
-			ctx := t.Context()
-			infos := make([]job.Info, 4)
-			for i := range infos {
-				var err error
-				infos[i], err = m.Spawn(ctx, job.SpawnRequest{Prompt: "blocked"})
+			assert.Equal(t, 4, m.MaxConcurrent())
+			for range 5 {
+				_, err := m.Spawn(t.Context(), job.SpawnRequest{Prompt: "queued"})
 				require.NoError(t, err)
 			}
-			_, err := m.Spawn(ctx, job.SpawnRequest{Prompt: "blocked"})
-			require.ErrorIs(t, err, job.ErrBusy)
+			assert.Equal(t, 5, m.LiveCount())
 			close(block)
-			for _, info := range infos {
-				_, err = m.Wait(ctx, info.ID)
-				require.NoError(t, err)
-			}
 		})
 	}
 }
@@ -334,25 +327,34 @@ func TestSubscribeBufferSizeOption(t *testing.T) {
 	}
 }
 
-func TestConcurrencyBusy(t *testing.T) {
-	block := make(chan struct{})
-	m := newMgr(t, jobtest.Func(func(ctx context.Context, _ job.RunEnv) iter.Seq2[job.Event, error] {
+func TestConcurrencyQueueIsFIFO(t *testing.T) {
+	started := make(chan string, 3)
+	release := make(chan struct{})
+	m := newMgr(t, jobtest.Func(func(ctx context.Context, env job.RunEnv) iter.Seq2[job.Event, error] {
+		started <- env.Job.Prompt
 		select {
-		case <-block:
-			return jobtest.Done("ok", nil)
+		case <-release:
+			return jobtest.Done(env.Job.Prompt, nil)
 		case <-ctx.Done():
 			return jobtest.Done("", ctx.Err())
 		}
 	}), t.TempDir(), job.WithMaxConcurrent(1))
 
 	ctx := t.Context()
-	info, err := m.Spawn(ctx, job.SpawnRequest{Prompt: "1"})
+	first, err := m.Spawn(ctx, job.SpawnRequest{Prompt: "first"})
 	require.NoError(t, err)
-	_, err = m.Spawn(ctx, job.SpawnRequest{Prompt: "2"})
-	require.ErrorIs(t, err, job.ErrBusy)
-	close(block)
-	_, err = m.Wait(ctx, info.ID)
+	second, err := m.Spawn(ctx, job.SpawnRequest{Prompt: "second"})
 	require.NoError(t, err)
+	third, err := m.Spawn(ctx, job.SpawnRequest{Prompt: "third"})
+	require.NoError(t, err)
+
+	require.Equal(t, job.StatusStarting, second.Status)
+	require.Equal(t, job.StatusStarting, third.Status)
+	require.Equal(t, "first", <-started)
+	close(release)
+	require.NoError(t, func() error { _, err := m.Wait(ctx, first.ID); return err }())
+	require.NoError(t, func() error { _, err := m.Wait(ctx, second.ID); return err }())
+	require.NoError(t, func() error { _, err := m.Wait(ctx, third.ID); return err }())
 }
 
 func TestMetaPersisted(t *testing.T) {

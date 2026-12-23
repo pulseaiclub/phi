@@ -67,7 +67,8 @@ type Manager struct {
 	mu         sync.Mutex
 	roleModels map[Role]core.ModelConfig
 	closed     bool
-	slots      chan struct{}
+	active     int
+	queue      []*liveJob
 	jobs       map[string]*liveJob
 	// subs is a copy-on-write subscriber snapshot. emitProgress reads it
 	// without a lock on the hot path; Subscribe / cancel / Close swap in new
@@ -83,6 +84,9 @@ type liveJob struct {
 	model           core.ModelConfig
 	cancel          context.CancelFunc
 	done            chan struct{}
+	queued          bool
+	timeout         time.Duration
+	runContext      context.Context
 }
 
 // subscriber is one progress feed. Updates is buffered; a slow consumer may
@@ -145,7 +149,6 @@ func New(root string, runner Runner, opts ...Option) (*Manager, error) {
 		progressBufferSize: cfg.progressBufferSize,
 		onTerminal:         cfg.onTerminal,
 		roleModels:         maps.Clone(cfg.roleModels),
-		slots:              make(chan struct{}, cfg.maxConcurrent),
 		jobs:               make(map[string]*liveJob),
 	}
 	if cfg.recovery != RecoverIgnore {
@@ -203,10 +206,8 @@ func (m *Manager) SetRoleModels(models map[Role]core.ModelConfig) {
 	m.roleModels = maps.Clone(models)
 }
 
-// Spawn starts a job asynchronously. The returned Info reflects starting state.
-//
-// Concurrency: if MaxConcurrent slots are full, Spawn returns [ErrBusy]
-// (jobs are not queued).
+// Spawn accepts a job immediately. Jobs beyond MaxConcurrent wait in FIFO order
+// and keep StatusStarting until a worker slot is available.
 func (m *Manager) Spawn(ctx context.Context, req SpawnRequest) (Info, error) {
 	if err := req.validate(); err != nil {
 		return Info{}, err
@@ -216,12 +217,6 @@ func (m *Manager) Spawn(ctx context.Context, req SpawnRequest) (Info, error) {
 	if m.closed {
 		m.mu.Unlock()
 		return Info{}, ErrClosed
-	}
-	select {
-	case m.slots <- struct{}{}:
-	default:
-		m.mu.Unlock()
-		return Info{}, ErrBusy
 	}
 	role := NormalizeRole(string(req.Role))
 	model, ok := m.roleModels[role]
@@ -234,7 +229,6 @@ func (m *Manager) Spawn(ctx context.Context, req SpawnRequest) (Info, error) {
 
 	id, err := newJobID()
 	if err != nil {
-		<-m.slots
 		return Info{}, err
 	}
 	now := time.Now().UTC()
@@ -250,19 +244,14 @@ func (m *Manager) Spawn(ctx context.Context, req SpawnRequest) (Info, error) {
 	}
 	meta, err = m.store.Create(meta)
 	if err != nil {
-		<-m.slots
 		return Info{}, err
 	}
 
 	runCtx, cancel := context.WithCancel(context.Background())
-	if req.Timeout > 0 {
-		runCtx, cancel = context.WithTimeout(runCtx, req.Timeout)
-	}
 	// Parent ctx cancel does not kill the job (jobs outlive a single tool call);
 	// callers use Cancel. Still respect if Spawn itself is aborted before start.
 	if err := ctx.Err(); err != nil {
 		cancel()
-		<-m.slots
 		meta.Status = StatusCancelled
 		meta.FinishedAt = time.Now().UTC()
 		meta.Error = err.Error()
@@ -276,18 +265,31 @@ func (m *Manager) Spawn(ctx context.Context, req SpawnRequest) (Info, error) {
 		model:           model,
 		cancel:          cancel,
 		done:            make(chan struct{}),
+		queued:          true,
+		timeout:         req.Timeout,
+		runContext:      runCtx,
 	}
 	m.mu.Lock()
+	if m.closed {
+		m.mu.Unlock()
+		cancel()
+		meta.Status = StatusCancelled
+		meta.FinishedAt = time.Now().UTC()
+		meta.Error = ErrClosed.Error()
+		m.persistMeta(meta)
+		return Info{}, ErrClosed
+	}
 	m.jobs[id] = lj
+	m.queue = append(m.queue, lj)
 	m.mu.Unlock()
 
-	go m.run(runCtx, lj)
+	m.dispatch()
 	return Info{Meta: meta}, nil
 }
 
 func (m *Manager) run(ctx context.Context, lj *liveJob) {
 	defer close(lj.done)
-	defer func() { <-m.slots }()
+	defer m.releaseSlot()
 
 	meta := lj.meta
 	meta.Status = StatusRunning
@@ -475,14 +477,15 @@ func (m *Manager) Log(ctx context.Context, id string, limit int) ([]LogEvent, er
 }
 
 // RequestCancel requests cancellation of a running/starting job without
-// waiting for the runner to return. Callers that need terminal metadata should
-// use [Manager.Cancel].
+// waiting for the runner to return. A queued job is removed from the FIFO queue
+// and becomes terminal immediately.
 func (m *Manager) RequestCancel(ctx context.Context, id string) error {
 	if err := ctx.Err(); err != nil {
 		return err
 	}
 	m.mu.Lock()
 	lj, ok := m.jobs[id]
+	queued := ok && lj.queued
 	m.mu.Unlock()
 	if !ok {
 		info, err := m.loadInfo(id)
@@ -493,6 +496,9 @@ func (m *Manager) RequestCancel(ctx context.Context, id string) error {
 			return nil
 		}
 		return fmt.Errorf("%w: %s", ErrNotRunning, id)
+	}
+	if queued && m.cancelQueued(lj) {
+		return nil
 	}
 	lj.cancel()
 	return nil
@@ -521,6 +527,12 @@ func (m *Manager) Cancel(ctx context.Context, id string) error {
 func (m *Manager) Close(ctx context.Context) error {
 	m.mu.Lock()
 	m.closed = true
+	queued := slices.Clone(m.queue)
+	m.queue = nil
+	for _, lj := range queued {
+		lj.queued = false
+		delete(m.jobs, lj.meta.ID)
+	}
 	lives := make([]*liveJob, 0, len(m.jobs))
 	for _, lj := range m.jobs {
 		lives = append(lives, lj)
@@ -538,6 +550,9 @@ func (m *Manager) Close(ctx context.Context) error {
 	m.setSubs(nil)
 	m.mu.Unlock()
 
+	for _, lj := range queued {
+		m.finishQueued(lj)
+	}
 	for _, lj := range lives {
 		select {
 		case <-lj.done:
@@ -633,9 +648,82 @@ func (m *Manager) ParentToolUseID(jobID string) string {
 // MaxConcurrent exposes the concurrency ceiling.
 func (m *Manager) MaxConcurrent() int { return m.maxConcurrent }
 
-// LiveCount returns how many jobs are currently starting/running in-process.
+// LiveCount returns how many jobs are currently starting/running or queued.
 func (m *Manager) LiveCount() int {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	return len(m.jobs)
+}
+
+func (m *Manager) dispatch() {
+	var start []*liveJob
+	m.mu.Lock()
+	for m.active < m.maxConcurrent && len(m.queue) > 0 {
+		lj := m.queue[0]
+		m.queue = m.queue[1:]
+		lj.queued = false
+		m.active++
+		start = append(start, lj)
+	}
+	m.mu.Unlock()
+	for _, lj := range start {
+		ctx := lj.runContext
+		cleanup := func() {}
+		if lj.timeout > 0 {
+			var cancel context.CancelFunc
+			ctx, cancel = context.WithTimeout(ctx, lj.timeout)
+			cleanup = cancel
+		}
+		go func(lj *liveJob, ctx context.Context, cleanup context.CancelFunc) {
+			defer cleanup()
+			m.run(ctx, lj)
+		}(lj, ctx, cleanup)
+	}
+}
+
+func (m *Manager) releaseSlot() {
+	m.mu.Lock()
+	if m.active > 0 {
+		m.active--
+	}
+	m.mu.Unlock()
+	m.dispatch()
+}
+
+func (m *Manager) cancelQueued(lj *liveJob) bool {
+	m.mu.Lock()
+	if !lj.queued {
+		m.mu.Unlock()
+		return false
+	}
+	for i, queued := range m.queue {
+		if queued != lj {
+			continue
+		}
+		m.queue = append(m.queue[:i], m.queue[i+1:]...)
+		lj.queued = false
+		delete(m.jobs, lj.meta.ID)
+		m.mu.Unlock()
+		m.finishQueued(lj)
+		return true
+	}
+	m.mu.Unlock()
+	return false
+}
+
+func (m *Manager) finishQueued(lj *liveJob) {
+	lj.cancel()
+	meta := lj.meta
+	meta.FinishedAt = time.Now().UTC()
+	meta.Status = StatusCancelled
+	meta.Error = context.Canceled.Error()
+	m.persistMeta(meta)
+	m.persistEvent(meta, "cancelled: "+meta.Error)
+	close(lj.done)
+	if m.onTerminal != nil {
+		m.onTerminal(Progress{
+			JobID: meta.ID, ParentToolUseID: lj.parentToolUseID,
+			JobStatus: meta.Status, Error: meta.Error, Time: time.Now().UTC(),
+		})
+	}
 }
