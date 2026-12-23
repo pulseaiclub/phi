@@ -134,6 +134,7 @@ func NewController(bus *Bus, proj *project.Project) (controller *EngineControlle
 		func() extension.Extensions {
 			return c.Extensions()
 		},
+		job.WithMaxConcurrent(config.Agents.MaxConcurrent),
 		job.WithOnTerminal(func(p job.Progress) {
 			c.publish(JobProgressMsg{Progress: p})
 		}),

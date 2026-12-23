@@ -9,6 +9,7 @@ import (
 	"strconv"
 	"sync"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/stretchr/testify/assert"
@@ -283,22 +284,31 @@ func TestDefaultConcurrencyLimitForNonpositiveOptions(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			block := make(chan struct{})
-			m := newMgr(t, jobtest.Func(func(ctx context.Context, _ job.RunEnv) iter.Seq2[job.Event, error] {
-				select {
-				case <-block:
-					return jobtest.Done("ok", nil)
-				case <-ctx.Done():
-					return jobtest.Done("", ctx.Err())
+			synctest.Test(t, func(t *testing.T) {
+				block := make(chan struct{})
+				started := make(chan struct{}, 5)
+				m := newMgr(t, jobtest.Func(func(ctx context.Context, _ job.RunEnv) iter.Seq2[job.Event, error] {
+					started <- struct{}{}
+					select {
+					case <-block:
+						return jobtest.Done("ok", nil)
+					case <-ctx.Done():
+						return jobtest.Done("", ctx.Err())
+					}
+				}), t.TempDir(), tt.opts...)
+				assert.Equal(t, 4, m.MaxConcurrent())
+				for range 5 {
+					_, err := m.Spawn(t.Context(), job.SpawnRequest{Prompt: "queued"})
+					require.NoError(t, err)
 				}
-			}), t.TempDir(), tt.opts...)
-			assert.Equal(t, 4, m.MaxConcurrent())
-			for range 5 {
-				_, err := m.Spawn(t.Context(), job.SpawnRequest{Prompt: "queued"})
-				require.NoError(t, err)
-			}
-			assert.Equal(t, 5, m.LiveCount())
-			close(block)
+				for range 4 {
+					<-started
+				}
+				synctest.Wait()
+				assert.Empty(t, started, "only four runners may start while the block is open")
+				assert.Equal(t, 5, m.LiveCount())
+				close(block)
+			})
 		})
 	}
 }
@@ -353,6 +363,8 @@ func TestConcurrencyQueueIsFIFO(t *testing.T) {
 	require.Equal(t, "first", <-started)
 	close(release)
 	require.NoError(t, func() error { _, err := m.Wait(ctx, first.ID); return err }())
+	require.Equal(t, "second", <-started)
+	require.Equal(t, "third", <-started)
 	require.NoError(t, func() error { _, err := m.Wait(ctx, second.ID); return err }())
 	require.NoError(t, func() error { _, err := m.Wait(ctx, third.ID); return err }())
 }

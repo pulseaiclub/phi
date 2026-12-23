@@ -172,6 +172,7 @@ func TestConfigDocRoundTripThroughLoader(t *testing.T) {
 	assert.Equal(t, 900, loaded.Model().MaxTokens, "max_tokens survives an editor save")
 	assert.True(t, loaded.Model().ImageEnabled)
 	assert.False(t, loaded.Agents.Enabled)
+	assert.Equal(t, 2, loaded.Agents.MaxConcurrent)
 
 	// The previous file is kept as a backup.
 	backup, err := os.ReadFile(path + ".bak")

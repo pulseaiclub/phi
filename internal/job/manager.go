@@ -187,10 +187,10 @@ func (m *Manager) recoverStale() error {
 	return nil
 }
 
-// persistMeta is best-effort: live queries read m.jobs first, so a failed
-// save only stales the on-disk audit copy, never the in-process view.
-func (m *Manager) persistMeta(meta Meta) {
-	_ = m.store.Save(meta)
+// persistMeta returns the store error so terminal paths can keep an in-memory
+// result discoverable when the disk copy cannot be updated.
+func (m *Manager) persistMeta(meta Meta) error {
+	return m.store.Save(meta)
 }
 
 // persistEvent is best-effort: events.jsonl is a debug audit log.
@@ -255,7 +255,7 @@ func (m *Manager) Spawn(ctx context.Context, req SpawnRequest) (Info, error) {
 		meta.Status = StatusCancelled
 		meta.FinishedAt = time.Now().UTC()
 		meta.Error = err.Error()
-		m.persistMeta(meta)
+		_ = m.persistMeta(meta)
 		return Info{}, err
 	}
 
@@ -276,7 +276,7 @@ func (m *Manager) Spawn(ctx context.Context, req SpawnRequest) (Info, error) {
 		meta.Status = StatusCancelled
 		meta.FinishedAt = time.Now().UTC()
 		meta.Error = ErrClosed.Error()
-		m.persistMeta(meta)
+		_ = m.persistMeta(meta)
 		return Info{}, ErrClosed
 	}
 	m.jobs[id] = lj
@@ -294,7 +294,7 @@ func (m *Manager) run(ctx context.Context, lj *liveJob) {
 	meta := lj.meta
 	meta.Status = StatusRunning
 	meta.StartedAt = time.Now().UTC()
-	m.persistMeta(meta)
+	_ = m.persistMeta(meta)
 	m.setLiveMeta(meta)
 	m.persistEvent(meta, "running")
 
@@ -376,7 +376,7 @@ func (m *Manager) run(ctx context.Context, lj *liveJob) {
 		}
 	}
 
-	m.persistMeta(meta)
+	_ = m.persistMeta(meta)
 	m.setLiveMeta(meta)
 
 	m.mu.Lock()
@@ -531,10 +531,16 @@ func (m *Manager) Close(ctx context.Context) error {
 	m.queue = nil
 	for _, lj := range queued {
 		lj.queued = false
-		delete(m.jobs, lj.meta.ID)
 	}
-	lives := make([]*liveJob, 0, len(m.jobs))
-	for _, lj := range m.jobs {
+	lives := make([]*liveJob, 0, len(m.jobs)-len(queued))
+	queuedIDs := make(map[string]struct{}, len(queued))
+	for _, lj := range queued {
+		queuedIDs[lj.meta.ID] = struct{}{}
+	}
+	for id, lj := range m.jobs {
+		if _, ok := queuedIDs[id]; ok {
+			continue
+		}
 		lives = append(lives, lj)
 		lj.cancel()
 	}
@@ -550,8 +556,19 @@ func (m *Manager) Close(ctx context.Context) error {
 	m.setSubs(nil)
 	m.mu.Unlock()
 
-	for _, lj := range queued {
-		m.finishQueued(lj)
+	if len(queued) > 0 {
+		queuedDone := make(chan struct{})
+		go func() {
+			defer close(queuedDone)
+			for _, lj := range queued {
+				m.finishQueued(lj)
+			}
+		}()
+		select {
+		case <-queuedDone:
+		case <-ctx.Done():
+			return ctx.Err()
+		}
 	}
 	for _, lj := range lives {
 		select {
@@ -660,6 +677,7 @@ func (m *Manager) dispatch() {
 	m.mu.Lock()
 	for m.active < m.maxConcurrent && len(m.queue) > 0 {
 		lj := m.queue[0]
+		m.queue[0] = nil
 		m.queue = m.queue[1:]
 		lj.queued = false
 		m.active++
@@ -700,11 +718,11 @@ func (m *Manager) cancelQueued(lj *liveJob) bool {
 		if queued != lj {
 			continue
 		}
+		m.queue[i] = nil
 		m.queue = append(m.queue[:i], m.queue[i+1:]...)
 		lj.queued = false
-		delete(m.jobs, lj.meta.ID)
 		m.mu.Unlock()
-		m.finishQueued(lj)
+		go m.finishQueued(lj)
 		return true
 	}
 	m.mu.Unlock()
@@ -717,13 +735,19 @@ func (m *Manager) finishQueued(lj *liveJob) {
 	meta.FinishedAt = time.Now().UTC()
 	meta.Status = StatusCancelled
 	meta.Error = context.Canceled.Error()
-	m.persistMeta(meta)
+	persistErr := m.persistMeta(meta)
 	m.persistEvent(meta, "cancelled: "+meta.Error)
-	close(lj.done)
+	m.setLiveMeta(meta)
+	if persistErr == nil {
+		m.mu.Lock()
+		delete(m.jobs, meta.ID)
+		m.mu.Unlock()
+	}
 	if m.onTerminal != nil {
 		m.onTerminal(Progress{
 			JobID: meta.ID, ParentToolUseID: lj.parentToolUseID,
 			JobStatus: meta.Status, Error: meta.Error, Time: time.Now().UTC(),
 		})
 	}
+	close(lj.done)
 }
