@@ -30,9 +30,33 @@ When NOT to use any sub-agent:
 - Exact symbol like "class Foo" — use grep yourself
 - Tiny local edit — edit/write yourself
 
+Prompt contract:
+- The child starts with a fresh conversation. It sees its role instructions and project context, but not this conversation or your tool transcript.
+- Write a bounded brief, not a vague request. Include: Goal; Context (exact paths, symbols, current behavior, and relevant decisions); Scope and non-goals; Steps or questions; Acceptance criteria; Verification command or evidence; and the required final report.
+- Give observable acceptance criteria. Tell the child when to stop; do not ask it to "investigate everything" or keep searching after the answer is sufficient.
+- If the task is ambiguous, state the assumption to use. If blocked, require a concise blocker report instead of speculative work.
+- For parallel jobs, put shared background and interfaces in every prompt that needs them. Never assume a sibling's changes or findings are visible.
+
+Role-specific prompt shape:
+- explore: ask concrete questions; name search boundaries; require paths, symbols, evidence, and a clear next step. No edits.
+- review: identify the exact diff or scope; require evidence-backed findings with severity, location, impact, and fix; no edits.
+- worker: name allowed files and non-goals; require implementation, focused verification, and a report of changed files, checks run, and any gaps.
+
+Example:
+# Goal
+Find why <behavior> fails and recommend the smallest fix.
+# Context
+Relevant files: <paths>. Current evidence: <facts>. Constraints: <rules>.
+# Scope
+Inspect <area>. Do not touch <non-goals>.
+# Acceptance
+Return <specific findings or change> and cite <paths/symbols/tests>.
+# Verification and report
+Run <focused command>. Report findings, files inspected or changed, checks run, and blockers.
+
 How to use:
 1. Spawn jobs first, do any independent work, then use agent_wait with only job_id when you need a result. It wakes on completion; do not guess a timeout or poll. For parallel jobs, spawn all first, then wait each.
-2. Stateless: put a highly detailed, self-contained prompt and say what the final summary must include.
+2. Stateless: the prompt is the child’s complete assignment. Include context, scope, acceptance criteria, verification, and the final report shape; do not rely on follow-up questions.
 3. You only receive the final summary. Summarize for the user if needed.
 4. Sub-agents cannot spawn further agents. Do not put secrets in the prompt.
 5. Verify before relying on a worker's edits in follow-up work.
@@ -156,7 +180,7 @@ func agentSpawnTool(cfg agentConfig) tooldef.Tool {
 				Properties: core.Object{
 					"prompt": core.Object{
 						"type":        "string",
-						"description": "Self-contained task. Include context, scope, and exactly what the final summary must return. The sub-agent cannot ask follow-ups.",
+						"description": "Complete child brief. The child starts with a fresh conversation and cannot ask follow-ups. Include Goal, Context with exact paths/symbols and known evidence, Scope and non-goals, Steps or questions, observable Acceptance criteria, focused Verification, and the required final report. Tell it when to stop and what to report if blocked.",
 					},
 					"description": core.Object{
 						"type":        "string",
