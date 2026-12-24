@@ -38,6 +38,28 @@ func newAgentTestRegistry(t *testing.T, runner jobtest.Func) (*job.Manager, tool
 	return mgr, reg
 }
 
+func TestAgentSpawnDescriptionDefinesCompletePromptContract(t *testing.T) {
+	_, reg := newAgentTestRegistry(t, jobtest.Completed("done", nil))
+	description := reg["agent_spawn"].Definition.Description
+	promptDescription := reg["agent_spawn"].Definition.Params.Properties["prompt"].(map[string]any)["description"].(string)
+	assert.Contains(t, promptDescription, "observable Acceptance criteria")
+	assert.Contains(t, promptDescription, "focused Verification")
+	assert.Contains(t, promptDescription, "required final report")
+
+	for _, section := range []string{
+		"fresh conversation",
+		"Goal",
+		"Context",
+		"Scope and non-goals",
+		"observable acceptance criteria",
+		"Verification command or evidence",
+		"required final report",
+		"concise blocker report",
+	} {
+		assert.Contains(t, description, section)
+	}
+}
+
 func TestAgentToolsSpawnUsesConfiguredParent(t *testing.T) {
 	cwd := t.TempDir()
 	_, reg := newAgentTestRegistry(t, func(_ context.Context, env job.RunEnv) iter.Seq2[job.Event, error] {
