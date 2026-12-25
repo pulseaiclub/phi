@@ -1226,7 +1226,7 @@ func (c *EngineController) publish(m Msg) {
 	c.bus.Publish(m)
 }
 
-func (c *EngineController) finishLoop(ctx context.Context, gen int, err error) {
+func (c *EngineController) finishLoop(ctx context.Context, gen int, finalText string, err error) {
 	c.streamMu.Lock()
 	if c.streamGen != gen {
 		c.streamMu.Unlock()
@@ -1240,7 +1240,7 @@ func (c *EngineController) finishLoop(ctx context.Context, gen int, err error) {
 	}
 	c.retryReady = errText != ""
 	c.streamMu.Unlock()
-	c.publish(LoopFinishedMsg{Gen: gen, ErrorText: errText, Cancelled: cancelled})
+	c.publish(LoopFinishedMsg{Gen: gen, ErrorText: errText, Cancelled: cancelled, FinalText: finalText})
 }
 
 func (c *EngineController) runLoop(ctx context.Context, gen int, engine *agent.Engine, prompt LastPrompt, resume bool) {
@@ -1248,9 +1248,10 @@ func (c *EngineController) runLoop(ctx context.Context, gen int, engine *agent.E
 		return
 	}
 	var loopErr error
+	var finalText string
 	// Publish completion only after the iterator's cleanup (including AgentEnd)
 	// has finished, so Retry cannot start while the failed turn is unwinding.
-	defer func() { c.finishLoop(ctx, gen, loopErr) }()
+	defer func() { c.finishLoop(ctx, gen, finalText, loopErr) }()
 	for ev, err := range engine.Loop(ctx, prompt.Text, agent.LoopOpts{
 		PendingSkills: prompt.Skills,
 		Images:        prompt.Images,
@@ -1273,9 +1274,12 @@ func (c *EngineController) runLoop(ctx context.Context, gen int, engine *agent.E
 		if ev != nil {
 			// Partial model output remains ordinary transcript content; the error
 			// itself is shown once by the completion dialog.
-			if update, ok := ev.(session.AssistantMessageUpdate); ok && update.Message.State == session.StateError {
-				update.Message.State = session.StateCancelled
-				ev = update
+			if update, ok := ev.(session.AssistantMessageUpdate); ok {
+				if update.Message.State == session.StateError {
+					update.Message.State = session.StateCancelled
+					ev = update
+				}
+				finalText = update.Message.FlatText() // self-paced loops read the control line from it
 			}
 			c.publish(SessionEventMsg{Event: ev, Gen: gen})
 		}

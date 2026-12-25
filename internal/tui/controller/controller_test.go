@@ -364,7 +364,7 @@ func TestFinishLoopClassifiesCancellationAndProviderFailure(t *testing.T) {
 			bus := NewBus(nil)
 			ctrl := &EngineController{bus: bus, streamGen: 7}
 
-			ctrl.finishLoop(tt.ctx, 7, tt.err)
+			ctrl.finishLoop(tt.ctx, 7, "", tt.err)
 
 			batch := bus.Drain()
 			require.Len(t, batch, 1)
@@ -382,7 +382,7 @@ func TestFinishLoopDropsStaleGeneration(t *testing.T) {
 	bus := NewBus(nil)
 	ctrl := &EngineController{bus: bus, streamGen: 2}
 
-	ctrl.finishLoop(t.Context(), 1, errors.New("stale provider failure"))
+	ctrl.finishLoop(t.Context(), 1, "", errors.New("stale provider failure"))
 
 	assert.Empty(t, bus.Drain())
 	assert.True(t, ctrl.CurrentLoop(2))
@@ -393,7 +393,7 @@ func TestCancelInvalidatesQueuedLoopResult(t *testing.T) {
 	bus := NewBus(nil)
 	ctrl := &EngineController{bus: bus, streamGen: 4}
 
-	ctrl.finishLoop(t.Context(), 4, errors.New("provider failure"))
+	ctrl.finishLoop(t.Context(), 4, "", errors.New("provider failure"))
 	ctrl.Cancel()
 
 	batch := bus.Drain()

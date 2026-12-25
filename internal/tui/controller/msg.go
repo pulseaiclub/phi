@@ -45,9 +45,19 @@ type LoopFinishedMsg struct {
 	Gen       int
 	ErrorText string
 	Cancelled bool
+	// FinalText is the last assistant message's flat text, for consumers that
+	// read the reply (a self-paced /loop reads its LOOP: control line from it).
+	FinalText string
 }
 
 func (LoopFinishedMsg) isMsg() {}
+
+// LoopTickMsg wakes the /loop scheduler on the UI goroutine. Published from a
+// time.AfterFunc goroutine by the loop host; Seq invalidates ticks armed
+// before the loop set changed.
+type LoopTickMsg struct{ Seq int }
+
+func (LoopTickMsg) isMsg() {}
 
 // CompactionFinishedMsg reports a manual compaction result for UI presentation.
 type CompactionFinishedMsg struct {

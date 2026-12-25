@@ -79,6 +79,7 @@ type Editor struct {
 
 	commands  *commands.CommandRegistry
 	extCmds   *commands.ExtCommands
+	loops     *commands.LoopCommands
 	submitter *submit.Submitter
 }
 
@@ -172,6 +173,11 @@ func NewEditor(
 		e.overlays,
 		busy,
 	)
+	// The /loop scheduler owns its state in internal/loop; LoopCommands adapts
+	// the composer stack to it and registers the /loop command.
+	e.loops = commands.NewLoopCommands(e.bus, e.submitter, e.overlays)
+	e.loops.Register(registry)
+
 	// The theme picker marks the built-in the UI started with; a custom palette
 	// has no name, so nothing is marked until the first switch.
 	themeName, _ := components.ThemeNameOf(theme)
@@ -190,6 +196,7 @@ func NewEditor(
 		themeName,
 		e,
 		e.submitter,
+		e.loops,
 	)
 	e.commands = builtins.Registry
 	e.extCmds = builtins.Ext
@@ -230,11 +237,13 @@ func (e *Editor) Update(m controller.Msg) {
 	case controller.OverlayMsg:
 		e.overlays.Apply(msg)
 	case controller.LoopStartedMsg:
+		e.loops.RunStarted(msg.Gen) // binds the gen only while a loop fire is pending
 		if e.ctrl.CurrentLoop(msg.Gen) {
 			e.overlays.ResolveError(controller.ErrorReply{})
 			e.activity.Apply(controller.ActivityWaiting)
 		}
 	case controller.LoopFinishedMsg:
+		e.loops.RunFinished(msg.Gen, msg.FinalText, msg.ErrorText != "", msg.Cancelled)
 		if !e.ctrl.CurrentLoop(msg.Gen) {
 			return
 		}
@@ -247,6 +256,8 @@ func (e *Editor) Update(m controller.Msg) {
 		if msg.ErrorText != "" {
 			e.overlays.Apply(controller.OverlayMsg{Kind: controller.OverlayErrorAsk, ErrorText: msg.ErrorText})
 		}
+	case controller.LoopTickMsg:
+		e.loops.HandleTick(msg.Seq)
 	case controller.FooterMsg:
 		e.applyFooterMessage(msg)
 	case controller.ToastMsg:

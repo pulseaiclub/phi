@@ -150,6 +150,7 @@ func TestNewBuiltinRegistry_RegistersDomains(t *testing.T) {
 		"",
 		host,
 		nil,
+		nil,
 	)
 	require.NotNil(t, b)
 	require.NotNil(t, b.Registry)
