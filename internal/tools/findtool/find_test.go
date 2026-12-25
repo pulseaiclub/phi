@@ -98,6 +98,29 @@ func TestRunFD_MatchLimitAndGitignore(t *testing.T) {
 	assert.True(t, truncated)
 }
 
+// --hidden is there for files like .github/ci.yml, not for git's own files.
+func TestRunFD_SkipsGitDir(t *testing.T) {
+	requireFD(t)
+
+	root := t.TempDir()
+	require.NoError(t, os.MkdirAll(filepath.Join(root, ".git"), 0o755))
+	require.NoError(t, os.MkdirAll(filepath.Join(root, ".github"), 0o755))
+	gitConfig := filepath.Join(root, ".git", "config")
+	ciConfig := filepath.Join(root, ".github", "config")
+	require.NoError(t, os.WriteFile(gitConfig, []byte("x"), 0o644))
+	require.NoError(t, os.WriteFile(ciConfig, []byte("x"), 0o644))
+
+	for _, pattern := range []string{"config", "**/config"} {
+		files, _, err := runFD(t.Context(), pattern, root, 10)
+		require.NoError(t, err)
+		assert.Equal(t, []string{ciConfig}, files, "pattern %q", pattern)
+	}
+
+	files, _, err := runFD(t.Context(), "config", filepath.Join(root, ".git"), 10)
+	require.NoError(t, err)
+	assert.Equal(t, []string{gitConfig}, files, "an explicit path into .git is searched")
+}
+
 func TestFind_DefaultPathAndCaseInsensitive(t *testing.T) {
 	requireFD(t)
 

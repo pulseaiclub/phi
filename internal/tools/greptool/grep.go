@@ -197,7 +197,10 @@ func runGrep(ctx context.Context, in grepInput) (tooldef.Result, error) {
 	if glob != "" {
 		args = append(args, "--glob", glob)
 	}
-	args = append(args, "--", in.Pattern, searchPath)
+	// --hidden also walks .git, whose hooks, logs and refs only bury the real
+	// matches. The last matching glob wins, so this one has to follow the
+	// caller's. A search path inside .git is still searched.
+	args = append(args, "--glob", "!.git", "--", in.Pattern, searchPath)
 
 	cmd := exec.CommandContext(ctx, rgPathLocal, args...)
 	stdout, err := cmd.StdoutPipe()

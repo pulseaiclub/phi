@@ -194,6 +194,27 @@ func TestRunGrep_PreservesMatchesAndSupportsExclusion(t *testing.T) {
 }
 
 // The row already paints the tool name; the detail must not repeat it.
+// --hidden is there for files like .github/ci.yml, not for git's own files.
+func TestRunGrep_SkipsGitDir(t *testing.T) {
+	root := t.TempDir()
+	hooks := filepath.Join(root, ".git", "hooks")
+	require.NoError(t, os.MkdirAll(hooks, 0o755))
+	require.NoError(t, os.MkdirAll(filepath.Join(root, ".github"), 0o755))
+	require.NoError(t, os.WriteFile(filepath.Join(hooks, "pre-push.sample"), []byte("TODO hook\n"), 0o644))
+	require.NoError(t, os.WriteFile(filepath.Join(root, ".github", "ci.yml"), []byte("TODO ci\n"), 0o644))
+
+	for _, glob := range []string{"", "*"} {
+		out, err := runGrepBounded(t, grepInput{Pattern: "TODO", Path: root, Glob: glob})
+		require.NoError(t, err)
+		assert.Contains(t, out.Content, "1|TODO ci", "glob %q", glob)
+		assert.NotContains(t, out.Content, "TODO hook", "glob %q", glob)
+	}
+
+	out, err := runGrepBounded(t, grepInput{Pattern: "TODO", Path: filepath.Join(root, ".git")})
+	require.NoError(t, err)
+	assert.Contains(t, out.Content, "1|TODO hook", "an explicit path into .git is searched")
+}
+
 func TestGrepDetail(t *testing.T) {
 	assert.Equal(t, `"Hello" in src`, grepDetail(grepInput{Pattern: "Hello", Path: "src"}))
 	assert.Equal(t, `"Hello" in .`, grepDetail(grepInput{Pattern: " Hello "}))
