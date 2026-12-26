@@ -85,6 +85,28 @@ func TestInitCommandsPromptPrefersAGENTSOverCLAUDE(t *testing.T) {
 	assert.NotContains(t, prompt, "CLAUDE.md already exists")
 }
 
+// TestInitCommandsPromptSubdirectoryPinsOutputDir covers /init run from a repo
+// subdirectory: the refinement base is looked up in dir and the prompt names
+// dir's own AGENTS.md as the write target — never the repo root above it.
+func TestInitCommandsPromptSubdirectoryPinsOutputDir(t *testing.T) {
+	root := t.TempDir()
+	pkg := filepath.Join(root, "pkg")
+	require.NoError(t, os.MkdirAll(pkg, 0o755))
+
+	// A root AGENTS.md sits above the output dir: it must not be named as the
+	// base, or the agent would refine a file it is about to overwrite elsewhere.
+	require.NoError(t, os.WriteFile(filepath.Join(root, "AGENTS.md"), []byte("root rules"), 0o600))
+	got := buildInitPrompt(pkg)
+	assert.NotContains(t, got, "already exists", "the base lookup must not reach above the output dir")
+	assert.Contains(t, got, filepath.Join(pkg, "AGENTS.md"), "output path must be dir's own file")
+
+	// A context file beside the output path is the base for that same write.
+	require.NoError(t, os.WriteFile(filepath.Join(pkg, "CLAUDE.md"), []byte("pkg rules"), 0o600))
+	got = buildInitPrompt(pkg)
+	assert.Contains(t, got, "CLAUDE.md already exists")
+	assert.Contains(t, got, filepath.Join(pkg, "AGENTS.md"), "base and write target must share one directory")
+}
+
 // drainInitToasts returns every toast queued on bus and empties it.
 func drainInitToasts(bus *controller.Bus) []controller.ToastMsg {
 	var out []controller.ToastMsg

@@ -1,6 +1,7 @@
 package commands
 
 import (
+	"path/filepath"
 	"strings"
 	"time"
 
@@ -62,6 +63,10 @@ func (i *InitCommands) Run() {
 // context file (AGENTS.md / CLAUDE.md) turns the run into a refinement pass so
 // user-written rules survive.
 func buildInitPrompt(dir string) string {
+	// One directory for both the base lookup and the write target: naming a
+	// vague "workspace root" lets the agent write above dir while the lookup
+	// only sees dir, so an existing AGENTS.md there would not be refined.
+	outPath := filepath.Join(dir, "AGENTS.md")
 	var b strings.Builder
 	b.WriteString(
 		"Generate an AGENTS.md for this repository so future phi sessions start with the right project context.\n\n",
@@ -74,7 +79,7 @@ func buildInitPrompt(dir string) string {
 	b.WriteString(
 		`Investigate the repository first: README / CONTRIBUTING, build and test configuration (Makefile, justfile, go.mod, package.json, …), directory layout, and the conventions the code actually follows.
 
-Then write AGENTS.md at the root of the current workspace with these sections, omitting any that do not apply:
+Then write ` + outPath + ` with these sections, omitting any that do not apply:
 - One-line description of what the project is.
 - Build / test / lint commands (the exact commands a contributor runs).
 - Project conventions (naming, layout, idioms, dependency policy).
