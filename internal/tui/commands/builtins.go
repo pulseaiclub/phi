@@ -102,8 +102,8 @@ func NewBuiltinRegistry(
 	code := &CodeCommands{ui: ui}
 	init := NewInitCommands(bus, cwd, submitter)
 
-	init.Register(r)
 	sessions.Register(r)
+	init.Register(r)
 	branches.Register(r)
 	settings.Register(r)
 	ext.Register(r)
