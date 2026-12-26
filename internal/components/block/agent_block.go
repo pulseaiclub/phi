@@ -1,6 +1,7 @@
 package block
 
 import (
+	"strconv"
 	"strings"
 
 	"github.com/pulseaiclub/xui"
@@ -12,34 +13,6 @@ import (
 	"github.com/pulseaiclub/phi/internal/components/text"
 	"github.com/pulseaiclub/phi/internal/components/tree"
 )
-
-// shade scales each RGB channel of c by f (0–1), returning a darker color.
-// Non-RGB colors pass through unchanged.
-func shade(c xui.Color, f float64) xui.Color {
-	if c.Kind != xui.ColorRGB {
-		return c
-	}
-	return xui.RGBColor(
-		uint8(float64(c.R)*f), //nolint:gosec // G115: a scaled channel stays within 0..255
-		uint8(float64(c.G)*f), //nolint:gosec // G115
-		uint8(float64(c.B)*f), //nolint:gosec // G115
-	)
-}
-
-// tint blends each RGB channel of c toward white by f (0–1), returning a
-// lighter color. Non-RGB colors fall back to the terminal default: a palette
-// foreground on its own shade()d background would share its channels and
-// render invisible.
-func tint(c xui.Color, f float64) xui.Color {
-	if c.Kind != xui.ColorRGB {
-		return xui.DefaultColor()
-	}
-	return xui.RGBColor(
-		uint8(float64(c.R)+(255-float64(c.R))*f), //nolint:gosec // G115: a blended channel stays within 0..255
-		uint8(float64(c.G)+(255-float64(c.G))*f), //nolint:gosec // G115
-		uint8(float64(c.B)+(255-float64(c.B))*f), //nolint:gosec // G115
-	)
-}
 
 // ChildTool is one nested tool row under an AgentBlock (sub-agent tree).
 type ChildTool struct {
@@ -163,25 +136,29 @@ func (a *AgentBlock) Draw(ctx components.DrawContext) components.Surface {
 		spans = append(spans, components.Span{Text: a.Name, Style: th.ToolName})
 	}
 	if a.Detail != "" {
-		labelStyle := th.IdentityOrSuccess()
 		if a.HideName {
+			// Detail is agenttool's "role: label"; the label is the agent's
+			// identity, and the role trails as a quiet ⟨role⟩ tag instead of a
+			// filled pill. The split stays at this display edge rather than
+			// re-plumbing the agenttool string format.
 			if role, label, ok := strings.Cut(a.Detail, ": "); ok && role != "" {
-				// Both badge colors are derived from Success.Fg so the pairing
-				// is fixed RGB on RGB: default-color text on the shaded green
-				// is near-black-on-dark-green (~2:1) on light terminals.
-				badgeStyle := th.Success
-				badgeStyle.Fg = tint(th.Success.Fg, 0.4)
-				badgeStyle.Bg = shade(th.Success.Fg, 0.5)
 				spans = append(spans,
-					components.Span{Text: " " + strings.ToUpper(role[:1]) + role[1:] + " ", Style: badgeStyle},
-					components.Span{Text: " " + label, Style: labelStyle},
+					components.Span{Text: label, Style: th.IdentityOrSuccess()},
+					components.Span{Text: " " + chrome.RoleTag(role), Style: th.Muted},
 				)
 			} else {
-				spans = append(spans, components.Span{Text: a.Detail, Style: labelStyle})
+				spans = append(spans, components.Span{Text: a.Detail, Style: th.IdentityOrSuccess()})
 			}
 		} else {
-			spans = append(spans, components.Span{Text: " " + a.Detail, Style: labelStyle})
+			// agent_wait mirrors a job the spawn card already introduced
+			// boldly; its label copy stays secondary here.
+			spans = append(spans, components.Span{Text: " " + a.Detail, Style: th.Muted})
 		}
+	}
+	if n := len(a.Children); n > 0 && (a.Status == status.ToolRunning || a.Status == status.ToolQueued) {
+		// Live pulse from the sub-agent tree: a growing tool count in the
+		// same muted voice as the role tag.
+		spans = append(spans, components.Span{Text: " · " + strconv.Itoa(n) + " tools", Style: th.Muted})
 	}
 	if suf := chrome.StatusSuffix(a.Status); suf != "" {
 		spans = append(spans, components.Span{Text: suf, Style: th.Muted})

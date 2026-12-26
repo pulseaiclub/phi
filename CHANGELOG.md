@@ -16,6 +16,9 @@ This project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.htm
 
 ### Changed
 
+- Sub-agent blocks in the transcript restyled: the role now trails the label
+  as a quiet `⟨role⟩` tag instead of a filled pill, nested tool rows use
+  compact `├─` connectors, and running jobs show a live tool count.
 - Sub-agent jobs now wait in a FIFO queue when the concurrency limit is full.
   The limit is configurable with `agents.max_concurrent` in `~/.phi/config.yaml`.
 - The `agent_spawn` guidance now defines a structured prompt contract with

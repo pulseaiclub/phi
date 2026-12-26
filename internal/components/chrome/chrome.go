@@ -32,6 +32,19 @@ const (
 	DotOff      = "○"
 )
 
+// Sub-agent role tag glyphs: ⟨explore⟩. Angle brackets read as a quiet tag
+// rather than a label; if a terminal font draws tofu, swap both consts for
+// "[" / "]" — every call site goes through RoleTag.
+const (
+	RoleTagOpen  = "⟨"
+	RoleTagClose = "⟩"
+)
+
+// RoleTag wraps a sub-agent role in the shared ⟨role⟩ tag.
+func RoleTag(role string) string {
+	return RoleTagOpen + role + RoleTagClose
+}
+
 // Prompt glyphs.
 const (
 	FilterPrompt = ">"
