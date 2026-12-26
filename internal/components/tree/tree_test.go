@@ -10,9 +10,9 @@ import (
 
 func TestPrefixForSiblings(t *testing.T) {
 	st := tree.DefaultStyle()
-	require.Equal(t, "├── ", tree.PrefixForSiblings(3, 0, st), "first")
-	require.Equal(t, "├── ", tree.PrefixForSiblings(3, 1, st), "mid")
-	require.Equal(t, "╰── ", tree.PrefixForSiblings(3, 2, st), "last")
+	require.Equal(t, "├─ ", tree.PrefixForSiblings(3, 0, st), "first")
+	require.Equal(t, "├─ ", tree.PrefixForSiblings(3, 1, st), "mid")
+	require.Equal(t, "╰─ ", tree.PrefixForSiblings(3, 2, st), "last")
 }
 
 func TestPrefixNested(t *testing.T) {
@@ -23,7 +23,7 @@ func TestPrefixNested(t *testing.T) {
 		AncestorsAreLast: []bool{false},
 	}
 	p := tree.Prefix(child, tree.DefaultStyle())
-	require.Equal(t, "│   ╰── ", p, "nested last under non-last parent")
+	require.Equal(t, "│  ╰─ ", p, "nested last under non-last parent")
 	pLast := tree.Prefix(tree.Flat[string]{Item: "b", IsLast: true}, tree.DefaultStyle())
-	require.Equal(t, "╰── ", pLast, "root last")
+	require.Equal(t, "╰─ ", pLast, "root last")
 }
