@@ -154,6 +154,8 @@ func fdArgs(pattern, absSearchRoot string, limit int) ([]string, error) {
 	args := []string{
 		"--color=never",
 		"--hidden",
+		// --hidden also walks .git; a search path inside it still works.
+		"--exclude", ".git",
 		"--no-require-git",
 		"--type", "f",
 		"--ignore-case",
