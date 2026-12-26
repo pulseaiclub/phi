@@ -72,9 +72,20 @@ func (h *ActivityHandler) SyncFromSnap(snap session.Snapshot) {
 		return
 	}
 	if session.IsStreaming(snap) {
-		if h.Current != ActivityStreaming && h.Current != ActivityWaiting &&
-			h.Current != ActivitySubmitting && h.Current != ActivityCompacting {
+		// Tokens are flowing: upgrade even from Waiting, so the label follows
+		// what is actually happening instead of staying on "Awaiting reply…".
+		if h.Current != ActivityStreaming && h.Current != ActivitySubmitting &&
+			h.Current != ActivityCompacting {
 			h.Apply(ActivityStreaming)
+		}
+		return
+	}
+	if snap.RequestPending {
+		// A request is in flight with nothing streamed yet — the gap between
+		// the last tool result and the first token of the next request. Hold
+		// the waiting indicator instead of falling back to idle.
+		if h.Current != ActivityWaiting {
+			h.Apply(ActivityWaiting)
 		}
 		return
 	}
@@ -91,9 +102,10 @@ func (h *ActivityHandler) ShowSpinner() bool {
 }
 
 // TurnPending reports whether a request is in flight with nothing streamed yet:
-// the window between submit and the first token. The transcript has no assistant
-// output there, so anything gating on the snapshot alone would miss an Esc that
-// arrived while the provider was still thinking.
+// the window between submit and the first token, and the same window between
+// tool rounds. The transcript has no assistant output there, so anything gating
+// on the snapshot alone would miss an Esc that arrived while the provider was
+// still thinking.
 func (h *ActivityHandler) TurnPending() bool {
 	switch h.Current {
 	case ActivitySubmitting, ActivityWaiting, ActivityStreaming, ActivityRetrying:

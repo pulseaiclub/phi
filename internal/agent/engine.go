@@ -355,6 +355,13 @@ func (engine *Engine) streamTurn(
 	var final core.Message
 	gotDone := false
 
+	// Announce the request before the first token: the round-trip can take
+	// seconds, and without this event the UI has nothing to show a waiting
+	// indicator with — it falls back to idle the moment the tools finish.
+	if !yield(session.RequestStarted{}, nil) {
+		return core.Message{}, nil, nil
+	}
+
 	for event, err := range engine.client.Stream(ctx, messages) {
 		if err != nil {
 			if thinking != "" || text != "" {

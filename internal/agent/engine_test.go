@@ -529,6 +529,45 @@ func TestLoopResumeReusesCompletedToolResult(t *testing.T) {
 	require.Equal(t, messages[:3], client.calls[2])
 }
 
+// The request-start event is what keeps the UI's waiting indicator alive over
+// the gap between the last tool result and the next first token. Every request
+// must announce itself — round two of a turn included.
+func TestLoopAnnouncesEachRequestStart(t *testing.T) {
+	sess, err := NewSession(WithCwd(t.TempDir()))
+	require.NoError(t, err)
+	var runs atomic.Int32
+	client := &stubChatClient{streams: []func(context.Context, []core.Message) iter.Seq2[core.StreamEvent, error]{
+		stubMessageStream(core.Message{
+			Role: core.RoleAssistant,
+			ToolCalls: []core.ToolCall{
+				{ID: "call_1", Type: "function", Function: core.Function{Name: "count", Arguments: `{}`}},
+			},
+		}),
+		stubMessageStream(core.Message{Role: core.RoleAssistant, Content: "done"}),
+	}}
+	engine := newLoopEngine(t, core.ModelConfig{Name: "stub"}, sess, client, countingTool(&runs))
+
+	var order []string
+	for ev, loopErr := range engine.Loop(t.Context(), "run it", LoopOpts{}) {
+		require.NoError(t, loopErr)
+		switch e := ev.(type) {
+		case session.RequestStarted:
+			order = append(order, "request")
+		case session.AssistantMessageUpdate:
+			order = append(order, "assistant")
+		case session.ToolData:
+			if e.Run.Status == session.ToolDone {
+				order = append(order, "tool-done")
+			}
+		}
+	}
+
+	require.Equal(t, []string{
+		"request", "assistant", "tool-done",
+		"request", "assistant",
+	}, order, "each request announces itself before its first assistant event")
+}
+
 func TestLoopCanceledBeforeStartDoesNotAppendOrCallback(t *testing.T) {
 	sess, err := NewSession(WithCwd(t.TempDir()))
 	require.NoError(t, err)
@@ -581,7 +620,9 @@ func TestLoopStopsAfterConsumerCancelsDuringPartialStreamError(t *testing.T) {
 		}
 		return true
 	})
-	require.Equal(t, 2, events, "consumer must not be called again after returning false")
+	// 3: the request-start announcement, the delta update, and the error
+	// message the consumer rejects — nothing may follow it.
+	require.Equal(t, 3, events, "consumer must not be called again after returning false")
 }
 
 // fakeCompactClient drives runCompact without a server; Stream is unused.

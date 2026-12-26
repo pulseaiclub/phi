@@ -54,6 +54,32 @@ func TestCancelStreaming(t *testing.T) {
 	require.Equal(t, ToolCancelled, s.Tools["t1"].Status)
 }
 
+// RequestStarted marks the window between the last tool result and the first
+// token of the next request. Anything assistant-shaped or a cancel ends it,
+// or the waiting indicator would outlive the request it describes.
+func TestRequestPendingLifecycle(t *testing.T) {
+	s := Apply(Snapshot{}, RequestStarted{})
+	require.True(t, s.RequestPending)
+
+	s = Apply(s, AssistantMessageUpdate{Message: Message{
+		ID: "a1", State: StateStreaming,
+		Content: []ContentBlock{{Type: BlockText, Text: "hi"}},
+	}})
+	require.False(t, s.RequestPending, "first delta ends the waiting window")
+
+	s = Apply(s, RequestStarted{})
+	s = Apply(s, AssistantMessageUpdate{Message: Message{ID: "a1", State: StateComplete}})
+	require.False(t, s.RequestPending, "a completing turn must not leave the flag set")
+
+	s = Apply(s, RequestStarted{})
+	s = Apply(s, CancelStreaming{})
+	require.False(t, s.RequestPending)
+
+	s = Apply(s, RequestStarted{})
+	s = Apply(s, ToolData{Run: ToolRun{ToolUseID: "t1", Status: ToolDone}})
+	require.True(t, s.RequestPending, "unrelated tool updates keep the flag")
+}
+
 func TestToolDataAndSecondTurn(t *testing.T) {
 	var s Snapshot
 	s = Apply(s, UserAppend{Text: "go"})

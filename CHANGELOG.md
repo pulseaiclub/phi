@@ -23,6 +23,9 @@ This project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.htm
 
 ### Fixed
 
+- The status indicator no longer goes blank while waiting for the model's reply
+  between tool calls; Esc can now cancel during that window too.
+
 ### Security
 
 <!-- Released section -->
