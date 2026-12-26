@@ -149,3 +149,23 @@ func mustMkdir(t *testing.T, path string) {
 	t.Helper()
 	require.NoError(t, os.MkdirAll(path, 0o755))
 }
+
+func TestFindContextFilePrefersAGENTS(t *testing.T) {
+	dir := t.TempDir()
+	mustWrite(t, filepath.Join(dir, "CLAUDE.md"), "claude rules")
+	mustWrite(t, filepath.Join(dir, "AGENTS.md"), "agents rules")
+
+	name, ok := FindContextFile(dir)
+	require.True(t, ok)
+	require.Equal(t, "AGENTS.md", name)
+}
+
+func TestFindContextFileMissing(t *testing.T) {
+	name, ok := FindContextFile(t.TempDir())
+	require.False(t, ok)
+	require.Empty(t, name)
+
+	name, ok = FindContextFile("")
+	require.False(t, ok)
+	require.Empty(t, name)
+}

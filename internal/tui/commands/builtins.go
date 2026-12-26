@@ -44,6 +44,7 @@ type Builtin struct {
 	Branches *BranchCommands
 	Skills   *SkillsCommands
 	Shots    *ShotsCommands
+	Init     *InitCommands
 	Ext      *ExtCommands
 }
 
@@ -99,6 +100,7 @@ func NewBuiltinRegistry(
 	}
 	diff := &DiffCommands{ui: ui}
 	code := &CodeCommands{ui: ui}
+	init := NewInitCommands(bus, cwd, submitter)
 
 	sessions.Register(r)
 	branches.Register(r)
@@ -108,6 +110,15 @@ func NewBuiltinRegistry(
 	shots.Register(r)
 	diff.Register(r)
 	code.Register(r)
+	init.Register(r)
 
-	return &Builtin{Registry: r, Sessions: sessions, Branches: branches, Skills: skills, Shots: shots, Ext: ext}
+	return &Builtin{
+		Registry: r,
+		Sessions: sessions,
+		Branches: branches,
+		Skills:   skills,
+		Shots:    shots,
+		Init:     init,
+		Ext:      ext,
+	}
 }

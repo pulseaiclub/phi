@@ -83,6 +83,21 @@ func loadProjectContextFiles(cwd, agentDir string) []ContextFile {
 	return out
 }
 
+// FindContextFile reports the name of the project-context file phi would load
+// from dir (AGENTS.md, CLAUDE.md, …), or ok=false when dir carries none.
+// Commands like /init use it to match what the prompt builder loads.
+func FindContextFile(dir string) (string, bool) {
+	if dir == "" {
+		return "", false
+	}
+	for _, name := range contextFileCandidates {
+		if _, err := os.Stat(filepath.Join(dir, name)); err == nil {
+			return name, true
+		}
+	}
+	return "", false
+}
+
 func containsPath(files []ContextFile, path string) bool {
 	for _, f := range files {
 		if f.Path == path {
