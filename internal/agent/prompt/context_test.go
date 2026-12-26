@@ -160,6 +160,19 @@ func TestFindContextFilePrefersAGENTS(t *testing.T) {
 	require.Equal(t, "AGENTS.md", name)
 }
 
+// TestFindContextFileSkipsDirectoryNamedAGENTS pins loader parity: a directory
+// named AGENTS.md is not a context file, so the lookup must fall through to
+// CLAUDE.md exactly like loadContextFileFromDir does.
+func TestFindContextFileSkipsDirectoryNamedAGENTS(t *testing.T) {
+	dir := t.TempDir()
+	mustMkdir(t, filepath.Join(dir, "AGENTS.md"))
+	mustWrite(t, filepath.Join(dir, "CLAUDE.md"), "claude rules")
+
+	name, ok := FindContextFile(dir)
+	require.True(t, ok)
+	require.Equal(t, "CLAUDE.md", name)
+}
+
 func TestFindContextFileMissing(t *testing.T) {
 	name, ok := FindContextFile(t.TempDir())
 	require.False(t, ok)
