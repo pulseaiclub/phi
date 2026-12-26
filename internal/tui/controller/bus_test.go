@@ -76,6 +76,34 @@ func TestBusDoesNotCoalesceAcrossLoopGenerations(t *testing.T) {
 	)
 }
 
+// One loop gen issues a fresh RequestStarted per provider request. If the
+// second request's assistant update coalesced into the first one's slot, it
+// would be applied before the second RequestStarted and the batch would end
+// with RequestPending stuck true — "Awaiting reply…" after the reply landed.
+func TestBusDoesNotCoalesceAcrossRequestBoundary(t *testing.T) {
+	bus := controller.NewBus(nil)
+	rs1 := controller.SessionEventMsg{Gen: 1, Event: session.RequestStarted{}}
+	au1 := controller.SessionEventMsg{Gen: 1, Event: session.AssistantMessageUpdate{Message: session.Message{
+		ID: "a1", Text: "one", State: session.StateStreaming,
+	}}}
+	rs2 := controller.SessionEventMsg{Gen: 1, Event: session.RequestStarted{}}
+	au2 := controller.SessionEventMsg{Gen: 1, Event: session.AssistantMessageUpdate{Message: session.Message{
+		ID: "a2", Text: "two", State: session.StateStreaming,
+	}}}
+	bus.Publish(rs1)
+	bus.Publish(au1)
+	bus.Publish(rs2)
+	bus.Publish(au2)
+	batch := bus.Drain()
+	require.Equal(t, []controller.Msg{rs1, au1, rs2, au2}, batch)
+
+	var snap session.Snapshot
+	for _, m := range batch {
+		snap = session.Apply(snap, m.(controller.SessionEventMsg).Event)
+	}
+	assert.False(t, snap.RequestPending, "a drained batch must not end with a pending request")
+}
+
 func TestRedrawRelay_BindAfterBus(t *testing.T) {
 	relay := controller.NewRedrawRelay()
 	bus := controller.NewBus(relay.Fire)
