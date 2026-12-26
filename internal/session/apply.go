@@ -11,9 +11,10 @@ import (
 // Apply returns a new snapshot with ev applied (immutable reducer).
 func Apply(s Snapshot, ev Event) Snapshot {
 	out := Snapshot{
-		Messages:   append([]Message(nil), s.Messages...),
-		Tools:      maps.Clone(s.Tools),
-		Compacting: s.Compacting,
+		Messages:       append([]Message(nil), s.Messages...),
+		Tools:          maps.Clone(s.Tools),
+		Compacting:     s.Compacting,
+		RequestPending: s.RequestPending,
 	}
 	switch e := ev.(type) {
 	case UserAppend:
@@ -69,6 +70,8 @@ func Apply(s Snapshot, ev Event) Snapshot {
 			}
 			out.Messages = append(out.Messages, m)
 		}
+		// Any assistant event — delta or complete — ends the waiting window.
+		out.RequestPending = false
 		for _, b := range m.Content {
 			if b.Type != BlockToolUse || b.ID == "" {
 				continue
@@ -127,6 +130,9 @@ func Apply(s Snapshot, ev Event) Snapshot {
 			}
 		}
 		out.Compacting = false
+		out.RequestPending = false
+	case RequestStarted:
+		out.RequestPending = true
 	case CompactionStarted:
 		out.Compacting = true
 	case CompactionComplete:

@@ -275,6 +275,14 @@ type CompactionStarted struct{}
 
 func (CompactionStarted) isSessionEvent() {}
 
+// RequestStarted announces that a provider request is in flight and nothing
+// has streamed back yet. Without it the window between the last tool result
+// and the first token of the next request looks idle to the UI: no event is
+// emitted there, so the status slot goes blank and Esc cannot cancel.
+type RequestStarted struct{}
+
+func (RequestStarted) isSessionEvent() {}
+
 // CompactionComplete clears the compacting activity and, when Failed is false,
 // appends a compaction transcript marker. TokensBefore is the context size
 // before the cut, which that marker shows. Summary is the text that replaced
@@ -293,6 +301,9 @@ type Snapshot struct {
 	Messages   []Message
 	Tools      map[string]ToolRun
 	Compacting bool
+	// RequestPending is true from RequestStarted until the first assistant
+	// event supersedes it. Transient UI state only; never persisted.
+	RequestPending bool
 }
 
 // LastUsage returns the newest reported token usage in the snapshot. The UI

@@ -120,6 +120,14 @@ func findCoalesceSession(pending []Msg, te SessionEventMsg) (int, bool) {
 			if !ok || prev.Gen != te.Gen {
 				continue
 			}
+			// Gen spans every request of a loop, so a RequestStarted here
+			// marks the next request's boundary: updates past it belong to an
+			// earlier request. Replacing one would jump this update ahead of
+			// that RequestStarted and leave RequestPending stuck true on an
+			// already-complete request.
+			if _, ok := prev.Event.(session.RequestStarted); ok {
+				return -1, false
+			}
 			if _, ok := prev.Event.(session.AssistantMessageUpdate); ok {
 				return i, true
 			}
