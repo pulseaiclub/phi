@@ -102,6 +102,7 @@ func NewBuiltinRegistry(
 	code := &CodeCommands{ui: ui}
 	init := NewInitCommands(bus, cwd, submitter)
 
+	init.Register(r)
 	sessions.Register(r)
 	branches.Register(r)
 	settings.Register(r)
@@ -110,7 +111,6 @@ func NewBuiltinRegistry(
 	shots.Register(r)
 	diff.Register(r)
 	code.Register(r)
-	init.Register(r)
 
 	return &Builtin{
 		Registry: r,
