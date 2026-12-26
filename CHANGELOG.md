@@ -10,10 +10,15 @@ This project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.htm
 
 ### Added
 
+- **/init**: investigates the repository and writes an `AGENTS.md` project-context file; an existing one is refined, not replaced
+
 ### Removed
 
 ### Changed
 
+- Sub-agent blocks in the transcript restyled: the role now trails the label
+  as a quiet `⟨role⟩` tag instead of a filled pill, nested tool rows use
+  compact `├─` connectors, and running jobs show a live tool count.
 - Sub-agent jobs now wait in a FIFO queue when the concurrency limit is full.
   The limit is configurable with `agents.max_concurrent` in `~/.phi/config.yaml`.
 - The `agent_spawn` guidance now defines a structured prompt contract with
@@ -21,6 +26,8 @@ This project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.htm
 
 ### Fixed
 
+- The status indicator no longer goes blank while waiting for the model's reply
+  between tool calls; Esc can now cancel during that window too.
 - `grep` and `find` no longer return files from the `.git` directory (sample
   hooks, logs, refs), which could use up the result limit. A `path` inside
   `.git` still works.

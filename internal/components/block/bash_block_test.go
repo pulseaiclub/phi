@@ -46,7 +46,7 @@ func TestCommandChainLayoutAndResize(t *testing.T) {
 		skip   int
 	}{
 		{bash, "$ ", "  ", 0},
-		{agent, "╰── ✓ bash ", "           ", 1},
+		{agent, "╰─ ✓ bash ", "          ", 1},
 	} {
 		for _, width := range []int{40, 100, 40} {
 			s := tc.widget.Draw(components.DrawContext{Max: components.Size{Width: width}, Method: xui.WidthUnicode})
@@ -63,7 +63,7 @@ func TestCommandChainLayoutAndResize(t *testing.T) {
 			} else if width == 40 {
 				want = []string{
 					tc.prefix + "go fmt ./... && go test ./...",
-					"            && go build ./cmd",
+					"          && go build ./cmd",
 				}
 			}
 			require.Equal(t, want, lines)
@@ -97,12 +97,12 @@ func TestAgentBashCommandContinuation(t *testing.T) {
 		lines[i] = strings.TrimRight(lines[i], " ")
 	}
 	require.Equal(t, []string{
-		"├── ✓ bash abcdefghi",
-		"│          jklmno",
-		"╰── ✓ bash ABCDEFGHI",
-		"           JKLMNO",
+		"├─ ✓ bash abcdefghij",
+		"│         klmno",
+		"╰─ ✓ bash ABCDEFGHIJ",
+		"          KLMNO",
 	}, lines[1:])
-	require.True(t, th.Foreground.Equal(s.Buffer[20+11].Style), "command must be readable")
+	require.True(t, th.Foreground.Equal(s.Buffer[20+10].Style), "command must be readable")
 	require.True(t, th.Muted.Equal(s.Buffer[40].Style), "tree guide stays muted")
 }
 
@@ -130,7 +130,7 @@ func TestBashCommandsRetainAllTextOnResize(t *testing.T) {
 					Name: "agent_spawn", Expanded: true,
 					Children: []ChildTool{{Name: "bash", Detail: command, Status: status.ToolDone}},
 				}
-				prefix = "╰── ✓ bash "
+				prefix = "╰─ ✓ bash "
 			} else {
 				widget = &BashBlock{Command: command, Status: status.ToolDone}
 			}

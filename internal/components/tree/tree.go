@@ -11,14 +11,17 @@ type Style struct {
 	Indent     int // columns per depth level (min 2)
 }
 
-// DefaultStyle returns │ / ├── / ╰── connectors with indent 4.
+// DefaultStyle returns compact │ / ├─ / ╰─ connectors with indent 3. The
+// wide 4-column default reads as dead space where the tree sits directly
+// under its parent row (sub-agent tool trees); widen only if a tree grows
+// real nesting depth.
 func DefaultStyle() Style {
 	return Style{
 		Vertical:   "│",
 		Tee:        "├",
 		Elbow:      "╰",
 		Horizontal: "─",
-		Indent:     4,
+		Indent:     3,
 	}
 }
 
