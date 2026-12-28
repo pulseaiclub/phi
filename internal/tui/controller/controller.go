@@ -77,8 +77,9 @@ type EngineController struct {
 
 	bus *Bus
 
-	modelMu  sync.RWMutex // Protect engine/session/model snapshots read by background jobs and local bash.
-	modelCfg coretypes.ModelConfig
+	modelMu       sync.RWMutex // Protect engine/session/model snapshots read by background jobs and local bash.
+	modelCfg      coretypes.ModelConfig
+	responseStyle string
 	// roleModels maps sub-agent role → model name. Empty → inherit modelCfg.
 	roleModels map[job.Role]string
 	jobs       *job.Manager
@@ -168,7 +169,7 @@ func NewController(bus *Bus, proj *project.Project) (controller *EngineControlle
 			r.Close()
 		}
 	}()
-	eng, err := buildEngine(modelCfg, r, sess, jobs, config.Agents.Enabled, mcpPool)
+	eng, err := buildEngine(modelCfg, r, sess, jobs, config.Agents.Enabled, mcpPool, defaultResponseStyle)
 	if err != nil {
 		return nil, err
 	}
@@ -237,7 +238,9 @@ func (c *EngineController) shouldPublishJobProgress(p job.Progress) bool {
 
 func (c *EngineController) SetAgentsEnabled(v bool) error {
 	sess, modelCfg, r := c.sess, c.modelSnapshot(), c.Extensions()
-	rt := agent.Runtime{MCP: c.mcpPool, Jobs: agentsJobs(c.jobs, v), AgentPaths: modelCfg.AgentPaths}
+	rt := c.runtime()
+	rt.Jobs = agentsJobs(c.jobs, v)
+	rt.AgentPaths = modelCfg.AgentPaths
 	eng, err := rt.NewEngine(modelCfg, sess, r, nil)
 	if err != nil {
 		return err
@@ -471,8 +474,14 @@ func buildEngine(
 	jobs *job.Manager,
 	agentsEnabled bool,
 	mcpPool *mcp.Pool,
+	responseStyle string,
 ) (*agent.Engine, error) {
-	rt := agent.Runtime{MCP: mcpPool, Jobs: agentsJobs(jobs, agentsEnabled), AgentPaths: cfg.AgentPaths}
+	rt := agent.Runtime{
+		MCP:           mcpPool,
+		Jobs:          agentsJobs(jobs, agentsEnabled),
+		AgentPaths:    cfg.AgentPaths,
+		ResponseStyle: responseStyle,
+	}
 	return rt.NewEngine(cfg, sess, extRunner, nil)
 }
 
@@ -704,6 +713,47 @@ func (c *EngineController) setModel(name string) (cancelled bool, err error) {
 	}
 	c.installEngine(eng, sess, cfg)
 	return cancelled, nil
+}
+
+const defaultResponseStyle = "brief"
+
+// ResponseStyle returns the active session response style.
+func (c *EngineController) ResponseStyle() string {
+	c.modelMu.RLock()
+	defer c.modelMu.RUnlock()
+	if c.responseStyle == "" {
+		return defaultResponseStyle
+	}
+	return c.responseStyle
+}
+
+// SetResponseStyle changes the response style for future runs in this TUI session.
+func (c *EngineController) SetResponseStyle(style string) error {
+	style = strings.ToLower(strings.TrimSpace(style))
+	if !validResponseStyle(style) {
+		return fmt.Errorf("unknown response style %q", style)
+	}
+	cfg := c.modelSnapshot()
+	rt := c.runtime()
+	rt.ResponseStyle = style
+	eng, err := rt.NewEngine(cfg, c.sess, c.Extensions(), nil)
+	if err != nil {
+		return err
+	}
+	c.modelMu.Lock()
+	c.responseStyle = style
+	c.modelMu.Unlock()
+	c.installEngine(eng, c.sess, cfg)
+	return nil
+}
+
+func validResponseStyle(style string) bool {
+	switch style {
+	case "standard", "brief", "detailed", "critical":
+		return true
+	default:
+		return false
+	}
 }
 
 // SetThinkLevel changes the thinking level for the current session.
@@ -979,7 +1029,12 @@ func (c *EngineController) newEngine(
 // runtime is the capability set every session of this controller shares: its
 // MCP pool and, while sub-agents are on, the job manager.
 func (c *EngineController) runtime() agent.Runtime {
-	return agent.Runtime{MCP: c.mcpPool, Jobs: c.engineJobs(), AgentPaths: c.proj.Config().AgentPaths}
+	return agent.Runtime{
+		MCP:           c.mcpPool,
+		Jobs:          c.engineJobs(),
+		AgentPaths:    c.proj.Config().AgentPaths,
+		ResponseStyle: c.ResponseStyle(),
+	}
 }
 
 // coreTools is the base tool list for sess. Extensions receive it as BaseTools;

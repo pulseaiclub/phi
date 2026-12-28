@@ -10,6 +10,7 @@ This project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.htm
 
 ### Added
 
+- **/reply**: show or set the session reply mode with brief, detailed, critical, or standard modes
 - **/init**: investigates the repository and writes an `AGENTS.md` project-context file; an existing one is refined, not replaced
 
 ### Removed

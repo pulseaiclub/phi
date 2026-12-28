@@ -87,6 +87,7 @@ func NewBuiltinRegistry(
 		ModelNames:   append([]string(nil), modelNames...),
 		CurrentTheme: themeName,
 	}
+	responseMode := &ResponseModeCommands{Ctrl: ctrl, Bus: bus}
 	skills := &SkillsCommands{
 		Bus:        bus,
 		SkillPaths: skillPaths,
@@ -106,6 +107,7 @@ func NewBuiltinRegistry(
 	init.Register(r)
 	branches.Register(r)
 	settings.Register(r)
+	responseMode.Register(r)
 	ext.Register(r)
 	skills.Register(r)
 	shots.Register(r)

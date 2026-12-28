@@ -35,7 +35,8 @@ type Runtime struct {
 	Jobs *job.Manager
 	// AgentPaths are the roots for sub-agent role specs (built-ins plus custom
 	// *.md roles); they feed the agent_spawn catalog and the system prompt.
-	AgentPaths []string
+	AgentPaths    []string
+	ResponseStyle string
 }
 
 // extOrDisabled returns a non-nil runner. Concrete runners are nil-safe, so
@@ -164,7 +165,7 @@ func (rt Runtime) assemble(
 	if rt.Jobs != nil {
 		agents = agentsCatalogLine(rt.AgentPaths)
 	}
-	system := prompt.Build(sess.Cwd(), model.SkillPaths, rt.Jobs != nil, agents, maxConcurrent, mcpServers)
+	system := prompt.BuildWithResponseStyle(sess.Cwd(), model.SkillPaths, rt.Jobs != nil, agents, maxConcurrent, mcpServers, rt.ResponseStyle)
 	defs := tooldef.Definitions(list)
 
 	var client llm.ChatClient

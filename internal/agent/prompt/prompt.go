@@ -31,6 +31,7 @@ type systemData struct {
 	AgentsEnabled bool
 	Agents        string // role catalog: "`explore` (default) — desc, …"
 	MaxConcurrent int    // sub-agent concurrency cap (0 when agents disabled)
+	ResponseStyle string
 }
 
 type skillsData struct {
@@ -57,6 +58,19 @@ func Build(
 	maxConcurrent int,
 	mcpServers []string,
 ) string {
+	return BuildWithResponseStyle(cwd, skillPaths, agentsEnabled, agents, maxConcurrent, mcpServers, "")
+}
+
+// BuildWithResponseStyle assembles the system prompt with the selected reply style.
+func BuildWithResponseStyle(
+	cwd string,
+	skillPaths []string,
+	agentsEnabled bool,
+	agents string,
+	maxConcurrent int,
+	mcpServers []string,
+	responseStyle string,
+) string {
 	cwd = resolveDir(cwd)
 	var buf strings.Builder
 	data := systemData{
@@ -65,6 +79,7 @@ func Build(
 		AgentsEnabled: agentsEnabled,
 		Agents:        agents,
 		MaxConcurrent: maxConcurrent,
+		ResponseStyle: responseStyleDirective(responseStyle),
 	}
 	if err := systemPrompt.Execute(&buf, data); err != nil {
 		panic(fmt.Sprintf("system prompt: %v", err))
@@ -80,6 +95,21 @@ func Build(
 		parts = append(parts, mcpBlock)
 	}
 	return strings.Join(parts, "\n\n")
+}
+
+func responseStyleDirective(value string) string {
+	switch strings.ToLower(strings.TrimSpace(value)) {
+	case "brief":
+		return "Reply mode: brief. Lead with the result and keep answers short and direct; omit preamble, restating the question, and any explanation not needed to be correct."
+	case "detailed":
+		return "Reply mode: detailed. Explain the reasoning behind your answers and changes, surface relevant trade-offs, and add brief context a learner would want — while staying on task and not padding."
+	case "critical":
+		return "Reply mode: critical. Work like a critical reviewer: call out risks, edge cases, and unstated assumptions, flag anything questionable, and prefer precise, evidence-backed statements over reassurance."
+	case "standard":
+		return ""
+	default:
+		return ""
+	}
 }
 
 func execTmpl(t *template.Template, data any) string {

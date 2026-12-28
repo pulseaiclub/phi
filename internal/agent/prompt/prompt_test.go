@@ -173,6 +173,18 @@ func TestBuildSkillCatalogHonorsDisabledSkillsUnderAgentsRoot(t *testing.T) {
 	require.NotContains(t, got, "user-initiated only")
 }
 
+func TestBuildResponseMode(t *testing.T) {
+	for _, blank := range []string{"", "standard", "STANDARD", "garbage", "  "} {
+		got := BuildWithResponseStyle("", nil, false, "", 0, nil, blank)
+		require.NotContains(t, got, "Reply mode:", "mode %q should add nothing", blank)
+	}
+
+	for _, mode := range []string{"brief", "detailed", "critical"} {
+		got := BuildWithResponseStyle("", nil, false, "", 0, nil, mode)
+		require.Contains(t, got, "Reply mode: "+mode)
+	}
+}
+
 func writeSkillFile(t *testing.T, root, name, content string) {
 	t.Helper()
 	file := filepath.Join(root, name, "SKILL.md")

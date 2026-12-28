@@ -28,5 +28,9 @@ Parallelize independent read-only calls: batch read/grep/ls/find in one message 
 # Current Project context
 - Current directory: {{.Cwd}}
 - Workspace: {{.Workspace}}
+{{if .ResponseStyle}}
+
+{{.ResponseStyle}}
+{{end}}
 
 Keep replies concise. When you are done, answer without further tool calls.
