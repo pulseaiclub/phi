@@ -87,7 +87,7 @@ func NewBuiltinRegistry(
 		ModelNames:   append([]string(nil), modelNames...),
 		CurrentTheme: themeName,
 	}
-	responseMode := &ResponseModeCommands{Ctrl: ctrl, Bus: bus}
+	responseMode := &ResponseModeCommands{Ctrl: ctrl, Bus: bus, composer: composer}
 	skills := &SkillsCommands{
 		Bus:        bus,
 		SkillPaths: skillPaths,

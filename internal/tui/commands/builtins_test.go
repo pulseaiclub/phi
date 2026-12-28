@@ -160,7 +160,7 @@ func TestNewBuiltinRegistry_RegistersDomains(t *testing.T) {
 	assert.Equal(t, "/new", b.Registry.LookupInsert("new"))
 	assert.Equal(t, "/fork", b.Registry.LookupInsert("fork"))
 	assert.Equal(t, "/compact", b.Registry.LookupInsert("compact"))
-	assert.Equal(t, "/reply ", b.Registry.LookupInsert("reply"))
+	assert.Equal(t, "/reply", b.Registry.LookupInsert("reply"))
 	assert.Equal(t, "/diff ", b.Registry.LookupInsert("diff"))
 	assert.Equal(t, "/init", b.Registry.LookupInsert("init"))
 	assert.NotNil(t, b.Init)
