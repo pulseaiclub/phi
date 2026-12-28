@@ -56,7 +56,7 @@ func (s *ResponseModeCommands) run(args []string) {
 }
 
 func (s *ResponseModeCommands) listText() string {
-	active := "brief"
+	active := "standard"
 	if s.Ctrl != nil {
 		active = s.Ctrl.ResponseStyle()
 	}

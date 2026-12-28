@@ -174,14 +174,16 @@ func TestBuildSkillCatalogHonorsDisabledSkillsUnderAgentsRoot(t *testing.T) {
 }
 
 func TestBuildResponseMode(t *testing.T) {
-	for _, blank := range []string{"", "standard", "STANDARD", "garbage", "  "} {
-		got := BuildWithResponseStyle("", nil, false, "", 0, nil, blank)
-		require.NotContains(t, got, "Reply mode:", "mode %q should add nothing", blank)
+	for _, mode := range []string{"", "standard", "STANDARD", "garbage", "  "} {
+		got := BuildWithResponseStyle("", nil, false, "", 0, nil, mode)
+		require.NotContains(t, got, "Reply mode:", "mode %q should use the default", mode)
+		require.Contains(t, got, "Keep replies concise.")
 	}
 
 	for _, mode := range []string{"brief", "detailed", "critical"} {
 		got := BuildWithResponseStyle("", nil, false, "", 0, nil, mode)
 		require.Contains(t, got, "Reply mode: "+mode)
+		require.NotContains(t, got, "Keep replies concise.")
 	}
 }
 

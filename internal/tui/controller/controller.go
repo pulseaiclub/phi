@@ -715,7 +715,7 @@ func (c *EngineController) setModel(name string) (cancelled bool, err error) {
 	return cancelled, nil
 }
 
-const defaultResponseStyle = "brief"
+const defaultResponseStyle = "standard"
 
 // ResponseStyle returns the active session response style.
 func (c *EngineController) ResponseStyle() string {
