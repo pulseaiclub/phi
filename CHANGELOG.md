@@ -125,7 +125,7 @@ This project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.htm
 - Removed assets no tracked file referenced: the old `/diff` screenshot and
   the orphaned sponsor art (`assets/infistar*.png`, `assets/sponsor/`). The
   performance charts stay — the docs site now shows them.
-- `/diff` takes one unified grammar, `/diff [local|staged|last|last@N] [@path ...]`.
+- `/diff` takes one unified grammar, `/diff [local|staged|last] [@path ...]`.
   `local` shows every uncommitted change (staged, unstaged, and untracked),
   `staged` the index, and `last` the most recent commit. Paths always use
   `@path` and are literal pathspecs, so a file named like a branch stays a
