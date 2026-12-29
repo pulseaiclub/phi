@@ -10,6 +10,9 @@ This project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.htm
 
 ### Added
 
+- **`/spec <task>`**: draft a spec in a read-only session, then review the saved
+  file and approve it to start implementation, reject it, or keep it for later.
+
 - **/init**: investigates the repository and writes an `AGENTS.md` project-context file; an existing one is refined, not replaced
 
 ### Removed

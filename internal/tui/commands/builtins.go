@@ -103,6 +103,7 @@ func NewBuiltinRegistry(
 	init := NewInitCommands(bus, cwd, submitter)
 
 	sessions.Register(r)
+	sessions.registerSpec(r)
 	init.Register(r)
 	branches.Register(r)
 	settings.Register(r)

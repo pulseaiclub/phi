@@ -316,6 +316,29 @@ func TestRemainingDraft(t *testing.T) {
 	assert.Empty(t, RemainingDraft("not a slash line"))
 }
 
+func TestSpecCommand(t *testing.T) {
+	bus := controller.NewBus(nil)
+	host := &stubHost{}
+	r := NewCommandRegistry()
+	ctx := NewContext(bus)
+	NewBuiltinRegistry(r, ctx, bus, &controller.EngineController{}, &stubBuiltinComposer{}, nil,
+		t.TempDir(), nil, nil, "", "", "", host, nil)
+
+	insert, incomplete := r.IncompleteSlash("/spec")
+	assert.True(t, incomplete)
+	assert.Equal(t, "/spec ", insert)
+	require.True(t, r.DispatchSlash("/spec  ", ctx))
+	assert.Contains(t, drainToast(t, bus), "Usage: /spec <task>")
+
+	host.stream = true
+	require.True(t, r.DispatchSlash("/spec add filters", ctx))
+	assert.Contains(t, drainToast(t, bus), "Wait")
+	host.stream = false
+	require.True(t, r.DispatchSlash("/spec add filters", ctx))
+	assert.Contains(t, drainToast(t, bus), "session directory not configured")
+	assert.Zero(t, host.activityN, "a failed draft must leave the current session intact")
+}
+
 func TestCommandRegistry_NeedsArgs(t *testing.T) {
 	r := NewCommandRegistry()
 	r.Register(Command{
