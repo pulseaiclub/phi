@@ -33,7 +33,10 @@ func SubmitTool(workspaceRoot string, now func() time.Time) tooldef.Tool {
 		tooldef.WithHandler(func(_ context.Context, args map[string]string) (tooldef.Result, error) {
 			for key := range args {
 				if key != "title" && key != "plan" {
-					return tooldef.Result{}, fmt.Errorf("submit_spec: unknown argument %q; expected title and plan", key)
+					return tooldef.Result{}, fmt.Errorf(
+						"submit_spec: unknown argument %q; expected title and plan",
+						key,
+					)
 				}
 			}
 			saved, err := SaveDraft(SaveOptions{

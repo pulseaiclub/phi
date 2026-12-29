@@ -90,6 +90,7 @@ type EngineController struct {
 	agentsEnabled atomic.Bool
 	extRunner     atomic.Pointer[core.Runner]
 	mcpPool       *mcp.Pool
+	specs         *specmode.SpecStore
 
 	// lastJobProgress remembers each slot's rendered signature so unchanged
 	// rows never re-enter the bus. Only the subscription goroutine touches it;
@@ -116,6 +117,7 @@ func NewController(bus *Bus, proj *project.Project) (controller *EngineControlle
 		modelCfg:        modelCfg,
 		roleModels:      roleModels,
 		lastJobProgress: make(map[progressSlot]progressSig),
+		specs:           specmode.NewSpecStore(proj.Root()),
 	}
 	c.agentsEnabled.Store(config.Agents.Enabled)
 
@@ -905,6 +907,26 @@ func (c *EngineController) StartSpecDraft(task string) error {
 	c.switchRunnerSession(sess, list)
 	c.activateSession(eng, sess, cfg, "new", prevID)
 	c.startPrompt(LastPrompt{Text: task}, func(gen int, values map[string]string) {
+		saved := specmode.SavedSpec{
+			ID:           values["spec_id"],
+			Title:        values["spec_title"],
+			Path:         values["spec_file_path"],
+			RelativePath: values["relative_path"],
+		}
+		if err := c.specStore().RegisterDraft(saved, sess.ID()); err != nil {
+			err = fmt.Errorf("spec metadata: register draft: %w", err)
+			debuglog.Handle(err)
+			c.publish(ToastMsg{
+				Message: fmt.Sprintf(
+					"Spec was saved, but draft registration failed: %v. The file remains at %s; inspect it and retry /spec.",
+					err,
+					saved.RelativePath,
+				),
+				Kind:     toast.ToastError,
+				Duration: 5 * time.Second,
+			})
+			return
+		}
 		c.publish(SpecReviewMsg{
 			Gen:            gen,
 			Workspace:      workspace,
@@ -915,6 +937,182 @@ func (c *EngineController) StartSpecDraft(task string) error {
 			RelativePath:   values["relative_path"],
 		})
 	})
+	return nil
+}
+
+// ApproveSpec approves a reviewed draft and starts implementation in a child
+// session. Validation and construction happen before any live session changes.
+func (c *EngineController) ApproveSpec(review SpecReviewMsg) error {
+	if err := c.validateSpecReview(review); err != nil {
+		return err
+	}
+	body, path, err := specmode.LoadSpecFile(c.proj.Root(), review.SpecFilePath)
+	if err != nil {
+		return fmt.Errorf("load spec %q: %w", review.SpecID, err)
+	}
+	store := c.specStore()
+	record, err := store.Load(review.SpecID)
+	if err != nil {
+		return err
+	}
+	if record.RelativePath != review.RelativePath || record.Path != path {
+		return fmt.Errorf("spec review does not match stored metadata for %q", review.SpecID)
+	}
+	if record.Status == specmode.SpecStatusApproved {
+		if record.ImplementationSessionID == "" {
+			return fmt.Errorf("approved spec %q has no implementation session ID", review.SpecID)
+		}
+		if _, err := session.FindSessionFile(c.proj.SessionDir(), record.ImplementationSessionID); err != nil {
+			return fmt.Errorf(
+				"approved spec %q implementation session %q is unavailable: %w",
+				review.SpecID,
+				record.ImplementationSessionID,
+				err,
+			)
+		}
+		if c.SessionID() == record.ImplementationSessionID {
+			return nil
+		}
+		if _, err := c.Resume(record.ImplementationSessionID); err != nil {
+			return fmt.Errorf("resume implementation session %q: %w", record.ImplementationSessionID, err)
+		}
+		return nil
+	}
+	if record.Status != specmode.SpecStatusDraft {
+		return fmt.Errorf("spec %q is %s and cannot be approved", review.SpecID, record.Status)
+	}
+	if c.SessionID() != review.DraftSessionID {
+		return fmt.Errorf(
+			"spec review belongs to session %q, but current session is %q",
+			review.DraftSessionID,
+			c.SessionID(),
+		)
+	}
+	cfg, err := c.resolveModel()
+	if err != nil {
+		return fmt.Errorf("resolve implementation model: %w", err)
+	}
+	implementation, err := agent.NewSession(
+		agent.WithCwd(c.proj.Root()),
+		agent.WithSessionDir(c.proj.SessionDir()),
+		agent.WithPersist(true),
+		agent.WithModel(cfg.Name),
+		agent.WithParentID(review.DraftSessionID),
+	)
+	if err != nil {
+		return fmt.Errorf("create implementation session: %w", err)
+	}
+	eng, err := c.newEngine(cfg, c.Extensions(), implementation)
+	if err != nil {
+		c.discardFork(implementation.ID())
+		return fmt.Errorf("build implementation engine: %w", err)
+	}
+	prevID, err := c.preflightSessionSwitch("spec-approve", implementation.ID())
+	if err != nil {
+		c.discardFork(implementation.ID())
+		return err
+	}
+	if _, err := store.Approve(review.SpecID, implementation.ID()); err != nil {
+		c.discardFork(implementation.ID())
+		return err
+	}
+	c.commitSessionSwitch("spec-approve", implementation.ID())
+	c.switchRunnerSession(implementation, c.coreTools(implementation, cfg.SkillPaths...))
+	c.activateSession(eng, implementation, cfg, "spec-approve", prevID)
+	c.startPrompt(
+		LastPrompt{Text: specmode.ImplementationPrompt(body, review.RelativePath, review.DraftSessionID, "")},
+		nil,
+	)
+	return nil
+}
+
+// RejectSpec rejects a reviewed draft without changing the active session.
+func (c *EngineController) RejectSpec(review SpecReviewMsg, reason string) error {
+	if err := c.validateSpecReview(review); err != nil {
+		return err
+	}
+	if c.SessionID() != review.DraftSessionID {
+		return fmt.Errorf(
+			"spec review belongs to session %q, but current session is %q",
+			review.DraftSessionID,
+			c.SessionID(),
+		)
+	}
+	_, path, err := specmode.LoadSpecFile(c.proj.Root(), review.SpecFilePath)
+	if err != nil {
+		return fmt.Errorf("load spec %q: %w", review.SpecID, err)
+	}
+	store := c.specStore()
+	record, err := store.Load(review.SpecID)
+	if err != nil {
+		return err
+	}
+	if record.Path != path || record.RelativePath != review.RelativePath {
+		return fmt.Errorf("spec review does not match stored metadata for %q", review.SpecID)
+	}
+	if _, err := store.Reject(review.SpecID, reason); err != nil {
+		return err
+	}
+	return nil
+}
+
+// RestoreNormalEngine replaces a draft engine with the normal engine for the
+// current session. It preserves the session transcript and emits no lifecycle
+// events because the session does not change.
+func (c *EngineController) RestoreNormalEngine() error {
+	if c == nil {
+		return errors.New("cannot restore normal engine: controller is unavailable")
+	}
+	if c.proj == nil {
+		return errors.New("cannot restore normal engine: project is unavailable")
+	}
+	if c.sess == nil {
+		return errors.New("cannot restore normal engine: session is unavailable")
+	}
+	cfg, err := c.resolveModel()
+	if err != nil {
+		return fmt.Errorf("resolve current model: %w", err)
+	}
+	eng, err := c.newEngine(cfg, c.Extensions(), c.sess)
+	if err != nil {
+		return fmt.Errorf("build normal engine: %w", err)
+	}
+	c.switchRunnerSession(c.sess, c.coreTools(c.sess, cfg.SkillPaths...))
+	c.installEngine(eng, c.sess, cfg)
+	return nil
+}
+
+func (c *EngineController) specStore() *specmode.SpecStore {
+	if c.specs == nil {
+		c.specs = specmode.NewSpecStore(c.proj.Root())
+	}
+	return c.specs
+}
+
+func (c *EngineController) validateSpecReview(review SpecReviewMsg) error {
+	if c == nil || c.proj == nil || c.sess == nil {
+		return errors.New("spec review requires an active workspace and session")
+	}
+	if strings.TrimSpace(review.Workspace) == "" {
+		return errors.New("spec review is missing its workspace")
+	}
+	workspace, err := filepath.Abs(strings.TrimSpace(review.Workspace))
+	if err != nil || workspace != c.proj.Root() {
+		return fmt.Errorf(
+			"spec review belongs to workspace %q, not current workspace %q",
+			review.Workspace,
+			c.proj.Root(),
+		)
+	}
+	if strings.TrimSpace(review.DraftSessionID) == "" {
+		return errors.New("spec review is missing the draft session ID")
+	}
+	if strings.TrimSpace(review.SpecID) == "" {
+		return errors.New("spec review is missing the spec ID")
+	}
+	if strings.TrimSpace(review.SpecFilePath) == "" || strings.TrimSpace(review.RelativePath) == "" {
+		return fmt.Errorf("spec review %q is missing its file path", review.SpecID)
+	}
 	return nil
 }
 

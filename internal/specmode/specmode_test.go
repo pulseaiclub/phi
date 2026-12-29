@@ -150,3 +150,39 @@ func TestSaveDraftRejectsRedirectedDirectories(t *testing.T) {
 		})
 	}
 }
+
+func TestSpecStoreLifecycle(t *testing.T) {
+	root := t.TempDir()
+	saved, err := SaveDraft(SaveOptions{WorkspaceRoot: root, Title: "Store test", Plan: "# Plan"})
+	require.NoError(t, err)
+	store := NewSpecStore(root)
+	require.NoError(t, store.RegisterDraft(saved, "draft-session"))
+
+	record, err := store.Load(saved.ID)
+	require.NoError(t, err)
+	assert.Equal(t, SpecStatusDraft, record.Status)
+	assert.Equal(t, "draft-session", record.DraftSessionID)
+	byPath, err := store.LoadByPath(saved.RelativePath)
+	require.NoError(t, err)
+	assert.Equal(t, record, byPath)
+
+	approved, err := store.Approve(saved.ID, "implementation-session")
+	require.NoError(t, err)
+	assert.Equal(t, SpecStatusApproved, approved.Status)
+	repeated, err := store.Approve(saved.ID, "different-session")
+	require.NoError(t, err)
+	assert.Equal(t, "implementation-session", repeated.ImplementationSessionID)
+	_, err = store.Reject(saved.ID, "too late")
+	require.Error(t, err)
+}
+
+func TestSpecStoreRejectsUnsafePathsAndMissingMetadata(t *testing.T) {
+	root := t.TempDir()
+	store := NewSpecStore(root)
+	_, err := store.Load("missing")
+	require.ErrorContains(t, err, "metadata")
+	_, err = store.LoadByPath(filepath.Join(root, "notes.md"))
+	require.Error(t, err)
+	_, err = store.Approve("../escape", "session")
+	require.Error(t, err)
+}

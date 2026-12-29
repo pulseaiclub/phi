@@ -38,3 +38,14 @@ func ReadonlyTools(mcpPool *mcp.Pool, skillPaths ...string) []tooldef.Tool {
 		findtool.FindTool(),
 	}
 }
+
+// SpecDraftTools limits /spec drafting to local, read-only exploration.
+// Nil MCP pools prevent read and ls from contacting external servers.
+func SpecDraftTools(skillPaths ...string) []tooldef.Tool {
+	return []tooldef.Tool{
+		readtool.ReadTool(nil, skillPaths...),
+		greptool.GrepTool(),
+		findtool.FindTool(),
+		lstool.LsTool(nil),
+	}
+}

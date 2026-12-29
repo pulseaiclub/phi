@@ -60,3 +60,18 @@ func TestDefaultToolsWithoutPoolRejectMCPURLs(t *testing.T) {
 	require.Error(t, err)
 	assert.ErrorContains(t, err, "no MCP servers configured")
 }
+
+func TestSpecDraftToolsAreLocalAndReadOnly(t *testing.T) {
+	draft := tools.SpecDraftTools()
+	var names []string
+	for _, tool := range draft {
+		names = append(names, tool.Definition.Name)
+	}
+	require.Equal(t, []string{"read", "grep", "find", "ls"}, names)
+
+	registry := tooldef.NewRegistry(draft)
+	_, err := registry["read"].Run(t.Context(), json.RawMessage(`{"path":"mcp://fake/tools/echo"}`))
+	assert.ErrorContains(t, err, "no MCP servers configured")
+	_, err = registry["ls"].Run(t.Context(), json.RawMessage(`{"path":"mcp://"}`))
+	assert.ErrorContains(t, err, "no MCP servers configured")
+}

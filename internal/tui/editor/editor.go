@@ -621,6 +621,14 @@ func (e *Editor) handleSpecKey(key xui.KeyEvent) {
 			e.toast.Show("Cannot reject spec: "+err.Error(), toast.ToastError, 4*time.Second)
 			return
 		}
+		if err := e.ctrl.RestoreNormalEngine(); err != nil {
+			e.toast.Show(
+				"Spec rejected, but normal mode could not be restored: "+err.Error()+". Keep this review open and fix the controller before continuing.",
+				toast.ToastError,
+				6*time.Second,
+			)
+			return
+		}
 		e.toast.Show("Spec rejected. The file was kept.", toast.ToastWarning, 3*time.Second)
 	case 'e':
 		e.toast.Show(
@@ -630,6 +638,14 @@ func (e *Editor) handleSpecKey(key xui.KeyEvent) {
 		)
 		return
 	case 'c':
+		if err := e.ctrl.RestoreNormalEngine(); err != nil {
+			e.toast.Show(
+				"Cannot leave spec review: normal mode could not be restored: "+err.Error()+". Fix the controller before continuing.",
+				toast.ToastError,
+				6*time.Second,
+			)
+			return
+		}
 		e.toast.Show("Draft kept at "+review.RelativePath, toast.ToastSuccess, 3*time.Second)
 	default:
 		return

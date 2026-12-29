@@ -521,15 +521,17 @@ func TestLoopToolControl(t *testing.T) {
 					return tooldef.Result{Content: "saved", Control: &control}, tc.toolErr
 				},
 			}
-			client := &stubChatClient{streams: []func(context.Context, []core.Message) iter.Seq2[core.StreamEvent, error]{
-				stubMessageStream(core.Message{
-					Role: core.RoleAssistant,
-					ToolCalls: []core.ToolCall{
-						{ID: "call_1", Type: "function", Function: core.Function{Name: "request", Arguments: `{}`}},
-					},
-				}),
-				stubMessageStream(core.Message{Role: core.RoleAssistant, Content: "done"}),
-			}}
+			client := &stubChatClient{
+				streams: []func(context.Context, []core.Message) iter.Seq2[core.StreamEvent, error]{
+					stubMessageStream(core.Message{
+						Role: core.RoleAssistant,
+						ToolCalls: []core.ToolCall{
+							{ID: "call_1", Type: "function", Function: core.Function{Name: "request", Arguments: `{}`}},
+						},
+					}),
+					stubMessageStream(core.Message{Role: core.RoleAssistant, Content: "done"}),
+				},
+			}
 			engine := newLoopEngine(t, core.ModelConfig{Name: "stub"}, sess, client, tool)
 			var opts LoopOpts
 			callbacks := 0
