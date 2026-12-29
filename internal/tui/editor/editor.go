@@ -8,6 +8,7 @@ import (
 	"strconv"
 	"strings"
 	"time"
+	"unicode"
 
 	"github.com/pulseaiclub/xui"
 
@@ -18,6 +19,7 @@ import (
 	"github.com/pulseaiclub/phi/internal/components/listpicker"
 	"github.com/pulseaiclub/phi/internal/components/listrows"
 	"github.com/pulseaiclub/phi/internal/components/pane"
+	"github.com/pulseaiclub/phi/internal/components/specreview"
 	"github.com/pulseaiclub/phi/internal/components/status"
 	"github.com/pulseaiclub/phi/internal/components/toast"
 	"github.com/pulseaiclub/phi/internal/session"
@@ -65,6 +67,8 @@ type Editor struct {
 	code       *pane.Code
 	diagram    *pane.Diagram
 	diffList   listpicker.State
+
+	pendingSpecReview *controller.SpecReviewMsg
 
 	// The TUI redraws at 60fps; the flowing status highlight moves every fourth
 	// frame, matching the ~80ms cadence status.Spinner used to declare.
@@ -196,7 +200,9 @@ func NewEditor(
 
 	// The palette draws inside the transcript area, so the draft below stays
 	// clickable; keep it from taking the keyboard. Modal dialogs own it too.
-	e.App.ModalInput = func() bool { return e.composer.PaletteOpen() || e.overlays.Active() }
+	e.App.ModalInput = func() bool {
+		return e.pendingSpecReview != nil || e.composer.PaletteOpen() || e.overlays.Active()
+	}
 
 	e.extCmds.Sync()
 	return e
@@ -211,9 +217,25 @@ func (e *Editor) Publish(m controller.Msg) {
 func (e *Editor) Update(m controller.Msg) {
 	switch msg := m.(type) {
 	case controller.SubmitMsg:
+		if e.pendingSpecReview != nil {
+			e.toast.Show("Finish the spec review before submitting another task.", toast.ToastWarning, 3*time.Second)
+			return
+		}
 		e.submitter.Submit(msg.Text)
+		// NeedsArgs refills the composer without dispatching the slash handler.
+		if strings.EqualFold(strings.TrimSpace(msg.Text), "/spec") {
+			e.toast.Show("Usage: /spec <task>", toast.ToastWarning, 3*time.Second)
+		}
 	case controller.ExtPromptMsg:
-		e.ctrl.StartExtensionPrompt(msg)
+		if e.pendingSpecReview == nil {
+			e.ctrl.StartExtensionPrompt(msg)
+		}
+	case controller.SpecReviewMsg:
+		if e.currentSpecReview(msg) {
+			e.pendingSpecReview = &msg
+			e.CloseFullScreen()
+			e.captureOverlayFocus()
+		}
 	case controller.CancelStreamMsg:
 		e.submitter.Cancel()
 	case controller.MentionResultsMsg:
@@ -389,7 +411,7 @@ func (e *Editor) SetExtensionStatus(status string) {
 // modal must wait (HostUI). It rides the submitter's guard; a nil submitter
 // (partial test wiring) means nothing is in flight.
 func (e *Editor) StreamActive() bool {
-	return e.submitter != nil && e.submitter.StreamActive()
+	return e.pendingSpecReview != nil || (e.submitter != nil && e.submitter.StreamActive())
 }
 
 func (e *Editor) applyFooterMessage(msg controller.FooterMsg) {
@@ -551,7 +573,81 @@ func (e *Editor) captureOverlayFocus() {
 	e.composer.HidePalette()
 }
 
+func (e *Editor) currentSpecReview(review controller.SpecReviewMsg) bool {
+	return review.Workspace == e.cwd && e.ctrl.CurrentLoop(review.Gen) &&
+		review.DraftSessionID != "" && review.DraftSessionID == e.ctrl.SessionID()
+}
+
+func (e *Editor) closeSpecReview() {
+	e.pendingSpecReview = nil
+	if e.overlays.Active() {
+		e.FocusEditor()
+	} else {
+		e.composer.FocusChat()
+	}
+}
+
+func (e *Editor) handleSpecKey(key xui.KeyEvent) {
+	if !key.Press || key.Mods.Has(xui.ModCtrl) || key.Mods.Has(xui.ModAlt) || key.Mods.Has(xui.ModSuper) {
+		return
+	}
+	review := *e.pendingSpecReview
+	if !e.currentSpecReview(review) {
+		e.closeSpecReview()
+		return
+	}
+	if key.Code != xui.KeyEscape && key.Code != xui.KeyRune {
+		return
+	}
+	action := unicode.ToLower(key.Rune)
+	if key.Code == xui.KeyEscape {
+		action = 'c'
+	}
+	switch action {
+	case 'a':
+		if err := e.ctrl.ApproveSpec(review); err != nil {
+			e.toast.Show("Cannot approve spec: "+err.Error(), toast.ToastError, 4*time.Second)
+			return
+		}
+		e.transcript.LoadReplay(e.ctrl.ReplaySnapshot())
+		e.transcript.ResetSubagents()
+		e.transcript.Sync()
+		e.transcript.StickToBottom()
+		e.composer.SetModelLabel(e.ctrl.ModelName(), string(e.ctrl.ThinkLevel()))
+		e.ResetActivity()
+		e.toast.Show("Spec approved — starting implementation.", toast.ToastSuccess, 3*time.Second)
+	case 'r':
+		if err := e.ctrl.RejectSpec(review, "rejected during review"); err != nil {
+			e.toast.Show("Cannot reject spec: "+err.Error(), toast.ToastError, 4*time.Second)
+			return
+		}
+		e.toast.Show("Spec rejected. The file was kept.", toast.ToastWarning, 3*time.Second)
+	case 'e':
+		e.toast.Show(
+			"Edit "+review.RelativePath+" in your editor, then approve here.",
+			toast.ToastSuccess,
+			5*time.Second,
+		)
+		return
+	case 'c':
+		e.toast.Show("Draft kept at "+review.RelativePath, toast.ToastSuccess, 3*time.Second)
+	default:
+		return
+	}
+	e.closeSpecReview()
+}
+
 func (e *Editor) Handle(ctx *components.EventContext, ev xui.Event) {
+	if e.pendingSpecReview != nil {
+		switch event := ev.(type) {
+		case xui.KeyEvent:
+			e.handleSpecKey(event)
+		case xui.MouseEvent:
+			e.transcript.HandleMouse(ctx, event, nil)
+		}
+		ctx.ConsumeAndRedraw()
+		return
+	}
 	if ke, ok := ev.(xui.KeyEvent); ok && ke.CtrlC() {
 		e.composer.Handle(ctx, ev)
 		return
@@ -700,6 +796,9 @@ func (e *Editor) Draw(ctx components.DrawContext) components.Surface {
 	e.advanceSpinner()
 	_ = e.toast.Visible()
 
+	if review := e.pendingSpecReview; review != nil && !e.currentSpecReview(*review) {
+		e.closeSpecReview()
+	}
 	if e.diff.Active() {
 		return e.drawOverlay(ctx, e.diff.Draw(ctx))
 	}
@@ -715,7 +814,11 @@ func (e *Editor) Draw(ctx components.DrawContext) components.Surface {
 
 	footerH := 1
 	var chatH int
-	if askH, overlay := e.overlays.PreferredBottomHeight(maxSize.Width, ctx.Method); overlay {
+	var panel specreview.Panel
+	if review := e.pendingSpecReview; review != nil {
+		panel = specreview.Panel{Title: review.SpecTitle, Path: review.RelativePath}
+		chatH = min(panel.PreferredHeight(maxSize.Width, ctx.Method), max(0, maxSize.Height-footerH-3))
+	} else if askH, overlay := e.overlays.PreferredBottomHeight(maxSize.Width, ctx.Method); overlay {
 		chatH = askH
 		maxChatH := maxSize.Height - footerH - 3
 		if chatH > maxChatH {
@@ -750,7 +853,9 @@ func (e *Editor) Draw(ctx components.DrawContext) components.Surface {
 	listH = e.transcript.ListHeight()
 
 	var chatSurf components.Surface
-	if surf, ok := e.overlays.DrawBottom(ctx, maxSize.Width, chatH); ok {
+	if e.pendingSpecReview != nil {
+		chatSurf = panel.Draw(e.theme, maxSize.Width, chatH, ctx.Method)
+	} else if surf, ok := e.overlays.DrawBottom(ctx, maxSize.Width, chatH); ok {
 		chatSurf = surf
 	} else {
 		chatSurf = e.composer.DrawChat(ctx, maxSize.Width, chatH)
@@ -771,7 +876,7 @@ func (e *Editor) Draw(ctx components.DrawContext) components.Surface {
 	}
 	// A picker in the painted tree can take focus on click and receive paste
 	// before Editor.Handle, even while a password dialog owns the keyboard.
-	if !e.overlays.Active() {
+	if e.pendingSpecReview == nil && !e.overlays.Active() {
 		root.Children = append(root.Children, e.composer.PickerOverlays(ctx, listH, maxSize.Width)...)
 		// Short terminals need the palette to overlap the draft to fit its rows.
 		const minPaletteOverlayHeight = 9

@@ -34,6 +34,7 @@ import (
 	"github.com/pulseaiclub/phi/internal/extension/loader"
 	"github.com/pulseaiclub/phi/internal/project"
 	"github.com/pulseaiclub/phi/internal/session"
+	"github.com/pulseaiclub/phi/internal/specmode"
 )
 
 // recordingComposer captures palette rebuilds so a test can see that the slash
@@ -998,14 +999,19 @@ func TestCompactionResultToast(t *testing.T) {
 // transcript refresh.
 func forkEditor(t *testing.T) *Editor {
 	t.Helper()
+	return sessionEditor(t, "http://127.0.0.1:9")
+}
+
+func sessionEditor(t *testing.T, baseURL string) *Editor {
+	t.Helper()
 	home := editorTestHome(t)
-	config := `models:
+	config := fmt.Sprintf(`models:
   - name: primary
     default: true
     api: OpenAI
     api_key: test-key
-    base_url: "http://127.0.0.1:9"
-`
+    base_url: %q
+`, baseURL)
 	require.NoError(t, os.WriteFile(filepath.Join(home, ".phi", "config.yaml"), []byte(config), 0o600))
 
 	dir := t.TempDir()
@@ -1017,6 +1023,150 @@ func forkEditor(t *testing.T) *Editor {
 	t.Cleanup(ctrl.Close)
 
 	return NewEditor(app.NewApp(nil), bus, ctrl, nil, components.DefaultTheme(), dir, "primary", nil, "", "", nil)
+}
+
+func TestSpecNeedsTask(t *testing.T) {
+	e := newTestEditor(t)
+	e.Update(controller.SubmitMsg{Text: "/spec "})
+	assert.Equal(t, "/spec ", e.composer.Chat.Value)
+	assert.Equal(t, toast.ToastWarning, e.toast.Kind)
+	assert.Contains(t, e.toast.Message, "/spec <task>")
+}
+
+func TestSpecDraftToImplementation(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.Header().Set("Content-Type", "text/event-stream")
+		_, _ = fmt.Fprint(w, `data: {"choices":[{"delta":{"tool_calls":[{"index":0,"id":"call_1",`+
+			`"type":"function","function":{"name":"submit_spec",`+
+			`"arguments":"{\"title\":\"Search Filters\",\"plan\":\"# Steps\"}"}}]},`+
+			`"finish_reason":"tool_calls"}]}`+"\n\ndata: [DONE]\n\n")
+	}))
+	t.Cleanup(server.Close)
+	e := sessionEditor(t, server.URL)
+	e.transcript.ApplySession(session.UserAppend{Text: "previous session"})
+	e.Update(controller.SubmitMsg{Text: "/spec add search filters"})
+	e.drainBus()
+	assert.Contains(t, e.toast.Message, "read-only")
+	require.Len(t, e.transcript.Snapshot().Messages, 1)
+	assert.Equal(t, "add search filters", e.transcript.Snapshot().Messages[0].Text)
+	require.Eventually(t, func() bool {
+		e.drainBus()
+		return e.pendingSpecReview != nil && !e.submitter.StreamActive()
+	}, 5*time.Second, 10*time.Millisecond)
+	review := *e.pendingSpecReview
+	assert.Equal(t, review.DraftSessionID, e.ctrl.SessionID())
+	assert.True(t, e.StreamActive())
+	assert.True(t, e.App.ModalInput())
+	assert.Contains(t, components.SurfaceText(frame(t, e).Children[1].Surface), "Search Filters")
+	require.True(t, e.commands.DispatchSlash("/spec another task", commands.NewContext(e.bus)))
+	e.drainBus()
+	assert.Equal(t, toast.ToastWarning, e.toast.Kind)
+	assert.Equal(t, review.DraftSessionID, e.ctrl.SessionID())
+
+	e.Handle(&components.EventContext{}, xui.KeyEvent{Code: xui.KeyRune, Rune: 'e', Press: true})
+	assert.Contains(t, e.toast.Message, review.RelativePath)
+	require.NotNil(t, e.pendingSpecReview)
+	e.Handle(&components.EventContext{}, xui.KeyEvent{Code: xui.KeyRune, Rune: 'a', Press: true})
+	require.Nil(t, e.pendingSpecReview, e.toast.Message)
+	assert.False(t, e.App.ModalInput())
+	assert.Equal(t, toast.ToastSuccess, e.toast.Kind)
+	assert.NotEqual(t, review.DraftSessionID, e.ctrl.SessionID())
+	assert.Empty(t, e.transcript.Snapshot().Messages)
+	record, err := specmode.NewSpecStore(e.cwd).Load(review.SpecID)
+	require.NoError(t, err)
+	assert.Equal(t, specmode.SpecStatusApproved, record.Status)
+	assert.Equal(t, e.ctrl.SessionID(), record.ImplementationSessionID)
+	e.Update(review)
+	assert.Nil(t, e.pendingSpecReview)
+}
+
+func TestSpecReviewOwnsInput(t *testing.T) {
+	e := forkEditor(t)
+	saved, err := specmode.SaveDraft(specmode.SaveOptions{WorkspaceRoot: e.cwd, Title: "Search", Plan: "Steps"})
+	require.NoError(t, err)
+	store := specmode.NewSpecStore(e.cwd)
+	require.NoError(t, store.RegisterDraft(saved, e.ctrl.SessionID()))
+	review := controller.SpecReviewMsg{
+		Workspace: e.cwd, DraftSessionID: e.ctrl.SessionID(), SpecID: saved.ID,
+		SpecTitle: saved.Title, SpecFilePath: saved.Path, RelativePath: saved.RelativePath,
+	}
+	e.composer.Chat.Value = "private input"
+	e.Update(controller.OverlayMsg{Kind: controller.OverlayErrorAsk, ErrorText: "other dialog"})
+	e.Update(review)
+	require.NotNil(t, e.pendingSpecReview)
+	text := components.SurfaceText(frame(t, e))
+	assert.Contains(t, text, "SPEC DRAFT READY")
+	assert.NotContains(t, text, "private input")
+	assert.NotContains(t, text, "other dialog")
+	for _, ev := range []xui.Event{
+		xui.KeyEvent{Press: true, Code: xui.KeyEnter},
+		xui.KeyEvent{Press: true, Code: xui.KeyRune, Rune: 'x'},
+		xui.KeyEvent{Press: true, Code: xui.KeyRune, Rune: 'a', Mods: xui.ModCtrl},
+		xui.KeyEvent{Code: xui.KeyRune, Rune: 'r'},
+		xui.PasteEvent{Text: "a"},
+	} {
+		ctx := &components.EventContext{}
+		e.Handle(ctx, ev)
+		assert.True(t, ctx.Consume)
+		require.NotNil(t, e.pendingSpecReview)
+	}
+	e.Handle(&components.EventContext{}, xui.KeyEvent{Press: true, Code: xui.KeyEscape})
+	assert.Nil(t, e.pendingSpecReview)
+	assert.True(t, e.overlays.Active())
+	assert.Equal(t, "private input", e.composer.Chat.Value)
+	assert.Contains(t, e.toast.Message, saved.RelativePath)
+	record, err := store.Load(saved.ID)
+	require.NoError(t, err)
+	assert.Equal(t, specmode.SpecStatusDraft, record.Status)
+	assert.FileExists(t, saved.Path)
+
+	e.Update(review)
+	e.Handle(&components.EventContext{}, xui.KeyEvent{Press: true, Code: xui.KeyRune, Rune: 'R'})
+	assert.Nil(t, e.pendingSpecReview)
+	assert.Equal(t, toast.ToastWarning, e.toast.Kind)
+	assert.Equal(t, review.DraftSessionID, e.ctrl.SessionID())
+	record, err = store.Load(saved.ID)
+	require.NoError(t, err)
+	assert.Equal(t, specmode.SpecStatusRejected, record.Status)
+	assert.Equal(t, "rejected during review", record.RejectionReason)
+}
+
+func TestSpecReviewStaleAndMissingFile(t *testing.T) {
+	e := forkEditor(t)
+	review := controller.SpecReviewMsg{
+		Workspace:      e.cwd,
+		DraftSessionID: e.ctrl.SessionID(),
+		SpecID:         "missing",
+		SpecTitle:      "Missing",
+		SpecFilePath:   filepath.Join(e.cwd, ".phi/specs/missing.md"),
+		RelativePath:   ".phi/specs/missing.md",
+	}
+	stale := review
+	stale.Gen++
+	e.Update(stale)
+	assert.Nil(t, e.pendingSpecReview)
+	stale = review
+	stale.Workspace = t.TempDir()
+	e.Update(stale)
+	assert.Nil(t, e.pendingSpecReview)
+	stale = review
+	stale.DraftSessionID = "another session"
+	e.Update(stale)
+	assert.Nil(t, e.pendingSpecReview)
+
+	e.Update(review)
+	for _, key := range "ar" {
+		e.Handle(&components.EventContext{}, xui.KeyEvent{Press: true, Code: xui.KeyRune, Rune: key})
+		assert.Equal(t, toast.ToastError, e.toast.Kind)
+		assert.Contains(t, e.toast.Message, "missing")
+		require.NotNil(t, e.pendingSpecReview)
+	}
+	e.Handle(&components.EventContext{}, xui.KeyEvent{Press: true, Code: xui.KeyRune, Rune: 'c'})
+	assert.Nil(t, e.pendingSpecReview)
+	e.Update(review)
+	e.ctrl.Cancel()
+	frame(t, e)
+	assert.Nil(t, e.pendingSpecReview)
 }
 
 func TestQueuedExtensionPromptStaysWithRunnerAndSession(t *testing.T) {
