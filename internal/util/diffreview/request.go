@@ -37,8 +37,8 @@ func ParseDiffArgs(args []string) (*DiffRequest, error) {
 		request.Mode = DiffMode(mode)
 		start = 1
 	default:
-		if strings.HasPrefix(mode, string(DiffLast)+"@") {
-			revisionText := strings.TrimPrefix(mode, string(DiffLast)+"@")
+		revisionText, hasRevision := strings.CutPrefix(mode, string(DiffLast)+"@")
+		if hasRevision {
 			if revisionText == "" || strings.IndexFunc(revisionText, func(r rune) bool {
 				return r < '0' || r > '9'
 			}) != -1 {

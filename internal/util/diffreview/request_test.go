@@ -60,10 +60,26 @@ func TestParseDiffArgs(t *testing.T) {
 			args: []string{"@"},
 			err:  "diff paths must use @path, for example: /diff local @internal/app.go",
 		},
-		{name: "last revision zero", args: []string{"last@0"}, err: "diff last revision must be a positive integer, for example: last@2"},
-		{name: "last revision negative", args: []string{"last@-1"}, err: "diff last revision must be a positive integer, for example: last@2"},
-		{name: "last revision missing", args: []string{"last@"}, err: "diff last revision must be a positive integer, for example: last@2"},
-		{name: "last revision non-numeric", args: []string{"last@abc"}, err: "diff last revision must be a positive integer, for example: last@2"},
+		{
+			name: "last revision zero",
+			args: []string{"last@0"},
+			err:  "diff last revision must be a positive integer, for example: last@2",
+		},
+		{
+			name: "last revision negative",
+			args: []string{"last@-1"},
+			err:  "diff last revision must be a positive integer, for example: last@2",
+		},
+		{
+			name: "last revision missing",
+			args: []string{"last@"},
+			err:  "diff last revision must be a positive integer, for example: last@2",
+		},
+		{
+			name: "last revision non-numeric",
+			args: []string{"last@abc"},
+			err:  "diff last revision must be a positive integer, for example: last@2",
+		},
 	}
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
