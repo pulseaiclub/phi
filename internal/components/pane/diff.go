@@ -203,7 +203,7 @@ func sameRequest(a, b *diffreview.DiffRequest) bool {
 	if a == nil || b == nil {
 		return a == b
 	}
-	return a.Mode == b.Mode && slices.Equal(a.Paths, b.Paths)
+	return a.Mode == b.Mode && a.LastRevision == b.LastRevision && slices.Equal(a.Paths, b.Paths)
 }
 
 // OpenChange reviews a changed file without treating its path as a revision.

@@ -24,7 +24,11 @@ func GitRequestArgv(request DiffRequest) []string {
 	case DiffLast:
 		// show keeps the commit preamble and works for a root commit, where a
 		// `HEAD^` range has no parent to compare against.
-		argv = append(argv, "show", "--pretty=medium", "-p", "HEAD")
+		revision := "HEAD"
+		if request.LastRevision > 1 {
+			revision = fmt.Sprintf("HEAD~%d", request.LastRevision-1)
+		}
+		argv = append(argv, "show", "--pretty=medium", "-p", revision)
 	default:
 		argv = append(argv, "diff", "HEAD")
 	}
@@ -268,6 +272,9 @@ func EmptyNoteForRequest(cwd string, request DiffRequest) string {
 	case DiffStaged:
 		return "No staged changes. The index matches HEAD; untracked files are not shown."
 	case DiffLast:
+		if request.LastRevision > 1 {
+			return fmt.Sprintf("Commit %d has no changes to show.", request.LastRevision)
+		}
 		return "Last commit has no changes to show."
 	default:
 		return "No uncommitted changes. Untracked files show up here once they exist on disk."

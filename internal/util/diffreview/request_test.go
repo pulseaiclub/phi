@@ -18,6 +18,15 @@ func TestParseDiffArgs(t *testing.T) {
 		{name: "local", args: []string{"local"}, want: &DiffRequest{Mode: DiffLocal}},
 		{name: "staged", args: []string{"staged"}, want: &DiffRequest{Mode: DiffStaged}},
 		{name: "last", args: []string{"last"}, want: &DiffRequest{Mode: DiffLast}},
+		{name: "last revision 1", args: []string{"last@1"}, want: &DiffRequest{
+			Mode: DiffLast, LastRevision: 1,
+		}},
+		{name: "last revision 2", args: []string{"last@2", "@a.go"}, want: &DiffRequest{
+			Mode: DiffLast, LastRevision: 2, Paths: []string{"a.go"},
+		}},
+		{name: "last revision 3", args: []string{"last@3"}, want: &DiffRequest{
+			Mode: DiffLast, LastRevision: 3,
+		}},
 		{name: "local paths", args: []string{"local", "@a.go", "@b.go"}, want: &DiffRequest{
 			Mode: DiffLocal, Paths: []string{"a.go", "b.go"},
 		}},
@@ -51,6 +60,10 @@ func TestParseDiffArgs(t *testing.T) {
 			args: []string{"@"},
 			err:  "diff paths must use @path, for example: /diff local @internal/app.go",
 		},
+		{name: "last revision zero", args: []string{"last@0"}, err: "diff last revision must be a positive integer, for example: last@2"},
+		{name: "last revision negative", args: []string{"last@-1"}, err: "diff last revision must be a positive integer, for example: last@2"},
+		{name: "last revision missing", args: []string{"last@"}, err: "diff last revision must be a positive integer, for example: last@2"},
+		{name: "last revision non-numeric", args: []string{"last@abc"}, err: "diff last revision must be a positive integer, for example: last@2"},
 	}
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
@@ -72,4 +85,7 @@ func TestLabelForRequest(t *testing.T) {
 		Mode: DiffStaged, Paths: []string{"a.go"},
 	}))
 	assert.Equal(t, "Last commit", LabelForRequest(DiffRequest{Mode: DiffLast}))
+	assert.Equal(t, "Commit 2 - a.go", LabelForRequest(DiffRequest{
+		Mode: DiffLast, LastRevision: 2, Paths: []string{"a.go"},
+	}))
 }

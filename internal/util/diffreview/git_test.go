@@ -70,6 +70,16 @@ func TestGitRequestArgv(t *testing.T) {
 		[]string{"git", "--literal-pathspecs", "-c", "color.ui=never", "show", "--pretty=medium", "-p", "HEAD"},
 		GitRequestArgv(DiffRequest{Mode: DiffLast}),
 	)
+	assert.Equal(
+		t,
+		[]string{"git", "--literal-pathspecs", "-c", "color.ui=never", "show", "--pretty=medium", "-p", "HEAD~1"},
+		GitRequestArgv(DiffRequest{Mode: DiffLast, LastRevision: 2}),
+	)
+	assert.Equal(
+		t,
+		[]string{"git", "--literal-pathspecs", "-c", "color.ui=never", "show", "--pretty=medium", "-p", "HEAD~2"},
+		GitRequestArgv(DiffRequest{Mode: DiffLast, LastRevision: 3}),
+	)
 	// Paths are literal pathspecs: a file named like a branch must not become
 	// a revision.
 	assert.Equal(t, []string{"git", "--literal-pathspecs", "-c", "color.ui=never", "diff", "HEAD", "--", "main"},
@@ -122,17 +132,28 @@ func TestLoadRequestLast(t *testing.T) {
 	commitAll(t, dir, "first")
 	require.NoError(t, os.WriteFile(filepath.Join(dir, "a.txt"), []byte("two\n"), 0o644))
 	commitAll(t, dir, "second")
+	require.NoError(t, os.WriteFile(filepath.Join(dir, "a.txt"), []byte("three\n"), 0o644))
+	commitAll(t, dir, "third")
 
-	text, err := LoadRequest(t.Context(), dir, DiffRequest{Mode: DiffLast})
+	text, err := LoadRequest(t.Context(), dir, DiffRequest{Mode: DiffLast, LastRevision: 2})
 	require.NoError(t, err)
+	assert.Contains(t, text, "-one")
 	assert.Contains(t, text, "+two")
-	assert.Contains(t, text, "second", "the commit preamble names the commit")
+	assert.Contains(t, text, "second")
+	assert.NotContains(t, text, "third")
+	_, err = Parse(text)
+	require.NoError(t, err)
+
+	text, err = LoadRequest(t.Context(), dir, DiffRequest{Mode: DiffLast})
+	require.NoError(t, err)
+	assert.Contains(t, text, "+three")
+	assert.Contains(t, text, "third", "the commit preamble names the commit")
 	_, err = Parse(text)
 	require.NoError(t, err)
 
 	// Paths narrow the commit to one file.
 	require.NoError(t, os.WriteFile(filepath.Join(dir, "b.txt"), []byte("b\n"), 0o644))
-	commitAll(t, dir, "third")
+	commitAll(t, dir, "fourth")
 	text, err = LoadRequest(t.Context(), dir, DiffRequest{Mode: DiffLast, Paths: []string{"a.txt"}})
 	require.NoError(t, err)
 	assert.NotContains(t, text, "b/b.txt")
