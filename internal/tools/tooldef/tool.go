@@ -7,6 +7,13 @@ import (
 	"github.com/pulseaiclub/phi/internal/core"
 )
 
+// Control requests a handoff from the agent loop after a successful tool call.
+// It is separate from model content and transcript output.
+type Control struct {
+	Kind   string
+	Values map[string]string
+}
+
 // Result is what a tool returns to the model / UI.
 type Result struct {
 	// Content is sent back to the model as the tool message body.
@@ -17,6 +24,7 @@ type Result struct {
 	Output string
 	// Expanded asks the TUI to start the tool row open.
 	Expanded bool
+	Control  *Control
 }
 
 // Handler runs a tool given raw JSON arguments.

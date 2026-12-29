@@ -60,6 +60,49 @@ func TestSaveDraftRejectsEmptyInputs(t *testing.T) {
 	assert.NoDirExists(t, filepath.Join(root, ".phi"))
 }
 
+func TestSubmitTool(t *testing.T) {
+	root := t.TempDir()
+	tool := SubmitTool(root, fixedTime)
+	assert.Equal(t, "submit_spec", tool.Definition.Name)
+	assert.False(t, tool.Definition.Readable)
+	require.NotNil(t, tool.Definition.Params)
+	assert.ElementsMatch(t, []string{"title", "plan"}, tool.Definition.Params.Required)
+
+	args := []byte(`{"title":" Review Plan ","plan":"# Goal"}`)
+	assert.Equal(t, "Review Plan", tool.DetailFromArgs(args))
+	result, err := tool.Run(t.Context(), args)
+	require.NoError(t, err)
+	const rel = ".phi/specs/2026-06-08-review-plan.md"
+	assert.Equal(t, rel, result.Detail)
+	assert.Contains(t, result.Content, rel)
+	assert.Contains(t, result.Output, rel)
+	require.NotNil(t, result.Control)
+	assert.Equal(t, "spec_review_required", result.Control.Kind)
+	assert.Equal(t, map[string]string{
+		"spec_id":        "2026-06-08-review-plan",
+		"spec_title":     "Review Plan",
+		"spec_file_path": filepath.Join(root, filepath.FromSlash(rel)),
+		"relative_path":  rel,
+	}, result.Control.Values)
+	body, _, err := LoadSpecFile(root, result.Control.Values["spec_file_path"])
+	require.NoError(t, err)
+	assert.Equal(t, "# Goal", body)
+}
+
+func TestSubmitToolInvalidArguments(t *testing.T) {
+	root := t.TempDir()
+	tool := SubmitTool(root, nil)
+	for _, input := range []string{
+		`{`, `{"title":"x"}`, `{"plan":"x"}`, `{"title":" ","plan":"x"}`, `{"title":"x","plan":null}`,
+		`{"title":1,"plan":"x"}`, `{"title":"x","plan":"y","path":"escape"}`, `{"title":"x","plan":"y"} {}`,
+	} {
+		result, err := tool.Run(t.Context(), []byte(input))
+		require.Error(t, err, "accepted %s", input)
+		assert.Nil(t, result.Control)
+	}
+	assert.NoDirExists(t, filepath.Join(root, ".phi"))
+}
+
 func TestImplementationPrompt(t *testing.T) {
 	prompt := ImplementationPrompt("# Goal\n\nShip it.", ".phi/specs/plan.md", "session1", " Keep tests focused. ")
 	for _, want := range []string{
