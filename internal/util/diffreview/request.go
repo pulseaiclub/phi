@@ -3,6 +3,7 @@ package diffreview
 import (
 	"errors"
 	"fmt"
+	"strconv"
 	"strings"
 )
 
@@ -17,8 +18,9 @@ const (
 
 // DiffRequest is the complete, Git-independent request for a diff review.
 type DiffRequest struct {
-	Mode  DiffMode
-	Paths []string
+	Mode         DiffMode
+	LastRevision int
+	Paths        []string
 }
 
 // ParseDiffArgs parses the small, user-facing /diff grammar. A nil request
@@ -29,12 +31,27 @@ func ParseDiffArgs(args []string) (*DiffRequest, error) {
 	}
 	request := &DiffRequest{Mode: DiffLocal}
 	start := 0
-	switch strings.ToLower(args[0]) {
+	mode := strings.ToLower(args[0])
+	switch mode {
 	case string(DiffLocal), string(DiffStaged), string(DiffLast):
-		request.Mode = DiffMode(strings.ToLower(args[0]))
+		request.Mode = DiffMode(mode)
 		start = 1
 	default:
-		if !strings.HasPrefix(args[0], "@") {
+		revisionText, hasRevision := strings.CutPrefix(mode, string(DiffLast)+"@")
+		if hasRevision {
+			if revisionText == "" || strings.IndexFunc(revisionText, func(r rune) bool {
+				return r < '0' || r > '9'
+			}) != -1 {
+				return nil, errors.New("diff last revision must be a positive integer, for example: last@2")
+			}
+			revision, err := strconv.Atoi(revisionText)
+			if err != nil || revision < 1 {
+				return nil, errors.New("diff last revision must be a positive integer, for example: last@2")
+			}
+			request.Mode = DiffLast
+			request.LastRevision = revision
+			start = 1
+		} else if !strings.HasPrefix(args[0], "@") {
 			return nil, fmt.Errorf("unknown diff mode %q; use local, staged, or last", args[0])
 		}
 	}
@@ -59,6 +76,9 @@ func LabelForRequest(request DiffRequest) string {
 		DiffLast:   "Last commit",
 	}
 	label := labels[request.Mode]
+	if request.Mode == DiffLast && request.LastRevision > 1 {
+		label = fmt.Sprintf("Commit %d", request.LastRevision)
+	}
 	if len(request.Paths) == 0 {
 		return label
 	}

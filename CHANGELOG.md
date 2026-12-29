@@ -16,6 +16,8 @@ This project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.htm
 
 ### Changed
 
+- `/diff last@N` now reviews the Nth most recent commit, so `last@1` is the
+  current behavior and `last@2` / `last@3` review earlier commits.
 - Sub-agent blocks in the transcript restyled: the role now trails the label
   as a quiet `⟨role⟩` tag instead of a filled pill, nested tool rows use
   compact `├─` connectors, and running jobs show a live tool count.
