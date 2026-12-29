@@ -498,6 +498,59 @@ func TestLoopResumeDoesNotAppendUserMessage(t *testing.T) {
 	require.Equal(t, messages[:1], client.calls[1])
 }
 
+func TestLoopToolControl(t *testing.T) {
+	for _, tc := range []struct {
+		name          string
+		toolErr       error
+		callback      bool
+		wantRequests  int
+		wantCallbacks int
+	}{
+		{"successful handoff", nil, true, 1, 1},
+		{"no callback still stops", nil, false, 1, 0},
+		{"tool error ignores control", errors.New("failed to save"), true, 2, 0},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			sess, err := NewSession(WithCwd(t.TempDir()))
+			require.NoError(t, err)
+			control := tooldef.Control{Kind: "review", Values: map[string]string{"id": "1"}}
+			tool := tooldef.Tool{
+				Definition: core.ToolDefinition{Name: "request"},
+				Run: func(context.Context, json.RawMessage) (tooldef.Result, error) {
+					return tooldef.Result{Content: "saved", Control: &control}, tc.toolErr
+				},
+			}
+			client := &stubChatClient{streams: []func(context.Context, []core.Message) iter.Seq2[core.StreamEvent, error]{
+				stubMessageStream(core.Message{
+					Role: core.RoleAssistant,
+					ToolCalls: []core.ToolCall{
+						{ID: "call_1", Type: "function", Function: core.Function{Name: "request", Arguments: `{}`}},
+					},
+				}),
+				stubMessageStream(core.Message{Role: core.RoleAssistant, Content: "done"}),
+			}}
+			engine := newLoopEngine(t, core.ModelConfig{Name: "stub"}, sess, client, tool)
+			var opts LoopOpts
+			callbacks := 0
+			if tc.callback {
+				opts.OnControl = func(got tooldef.Control) {
+					callbacks++
+					assert.Equal(t, control, got)
+					got.Values["id"] = "changed"
+					messages := sess.BuildContext()
+					require.Len(t, messages, 3)
+					assert.Equal(t, core.RoleTool, messages[2].Role)
+					assert.Equal(t, "saved", messages[2].Content)
+				}
+			}
+			require.NoError(t, runLoop(t, engine, t.Context(), "run it", opts))
+			assert.Len(t, client.calls, tc.wantRequests)
+			assert.Equal(t, tc.wantCallbacks, callbacks)
+			assert.Equal(t, "1", control.Values["id"])
+		})
+	}
+}
+
 func TestLoopResumeReusesCompletedToolResult(t *testing.T) {
 	sess, err := NewSession(WithCwd(t.TempDir()))
 	require.NoError(t, err)

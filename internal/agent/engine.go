@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"iter"
+	"maps"
 	"strings"
 	"time"
 
@@ -14,6 +15,7 @@ import (
 	"github.com/pulseaiclub/phi/internal/session"
 	"github.com/pulseaiclub/phi/internal/session/compaction"
 	"github.com/pulseaiclub/phi/internal/skills"
+	"github.com/pulseaiclub/phi/internal/tools/tooldef"
 )
 
 // Engine drives the agent loop: stream → tools → stream…
@@ -53,6 +55,9 @@ type LoopOpts struct {
 	// OnPromptAppended is called synchronously after the initial user message
 	// is appended successfully. It is not called for resumed loops.
 	OnPromptAppended func()
+	// OnControl receives a tool handoff after the results are appended.
+	// A handoff ends the loop even when this callback is nil.
+	OnControl func(tooldef.Control)
 }
 
 // Loop appends the user prompt and runs inference + tool rounds until the
@@ -197,7 +202,7 @@ func (engine *Engine) Loop(ctx context.Context, prompt string, opts LoopOpts) it
 			}
 
 			toolRounds++
-			toolMsgs, stop, _ := engine.executor.Run(ctx, msg.ToolCalls, func(td session.ToolData) bool {
+			toolMsgs, stop, _, control := engine.executor.Run(ctx, msg.ToolCalls, func(td session.ToolData) bool {
 				return yield(td, nil)
 			})
 			if err := engine.session.Append(toolMsgs...); err != nil {
@@ -205,7 +210,10 @@ func (engine *Engine) Loop(ctx context.Context, prompt string, opts LoopOpts) it
 				return
 			}
 			engine.executor.ext.EmitTurnEnd(toolRounds - 1)
-			if stop {
+			if control != nil && opts.OnControl != nil {
+				opts.OnControl(tooldef.Control{Kind: control.Kind, Values: maps.Clone(control.Values)})
+			}
+			if stop || control != nil {
 				return
 			}
 

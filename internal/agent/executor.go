@@ -40,6 +40,7 @@ func NewExecutor(registry tooldef.Registry, cwd string, extRunner extension.Exte
 // Run executes tool calls and yields ToolData updates via emit.
 // Returns role=tool messages for the next LLM turn (including cancel stubs).
 // stop=true means an extension PostTool asked to end the agent loop.
+// A successful tool may independently request a handoff via control.
 //
 // A batch whose calls all target read-only tools (Definition.Readable) runs
 // concurrently — read-only calls have no side effects, so parallel execution
@@ -49,7 +50,7 @@ func (e *Executor) Run(
 	ctx context.Context,
 	calls []core.ToolCall,
 	emit func(session.ToolData) bool,
-) (msgs []core.Message, stop bool, stopReason string) {
+) (msgs []core.Message, stop bool, stopReason string, control *tooldef.Control) {
 	if e.readableBatch(calls) {
 		return e.runConcurrent(ctx, calls, emit)
 	}
@@ -76,20 +77,22 @@ func (e *Executor) runSequential(
 	ctx context.Context,
 	calls []core.ToolCall,
 	emit func(session.ToolData) bool,
-) (msgs []core.Message, stop bool, stopReason string) {
+) (msgs []core.Message, stop bool, stopReason string, control *tooldef.Control) {
 	results := make([]core.Message, 0, len(calls))
 	for _, call := range calls {
-		if ctx.Err() != nil {
+		// Keep every call paired with a result without running more tools after a handoff.
+		if control != nil || ctx.Err() != nil {
 			results = append(results, e.cancelResult(call, emit))
 			continue
 		}
-		msg, halt, reason := e.runOne(ctx, call, emit)
+		msg, halt, reason, request := e.runOne(ctx, call, emit)
 		results = append(results, msg)
 		if halt {
-			return results, true, reason
+			return results, true, reason, request
 		}
+		control = request
 	}
-	return results, false, ""
+	return results, false, "", control
 }
 
 // runConcurrent executes a read-only batch in parallel, one goroutine per
@@ -101,11 +104,12 @@ func (e *Executor) runConcurrent(
 	ctx context.Context,
 	calls []core.ToolCall,
 	emit func(session.ToolData) bool,
-) (msgs []core.Message, stop bool, stopReason string) {
+) (msgs []core.Message, stop bool, stopReason string, control *tooldef.Control) {
 	type outcome struct {
-		msg    core.Message
-		halt   bool
-		reason string
+		msg     core.Message
+		halt    bool
+		reason  string
+		control *tooldef.Control
 	}
 	outcomes := make([]outcome, len(calls))
 
@@ -127,8 +131,8 @@ func (e *Executor) runConcurrent(
 	var wg sync.WaitGroup
 	for i, call := range calls {
 		wg.Go(func() {
-			msg, halt, reason := e.runOne(ctx, call, lockedEmit)
-			outcomes[i] = outcome{msg: msg, halt: halt, reason: reason}
+			o := &outcomes[i]
+			o.msg, o.halt, o.reason, o.control = e.runOne(ctx, call, lockedEmit)
 		})
 	}
 	wg.Wait()
@@ -136,18 +140,21 @@ func (e *Executor) runConcurrent(
 	msgs = make([]core.Message, 0, len(calls))
 	for _, o := range outcomes {
 		msgs = append(msgs, o.msg)
+		if control == nil {
+			control = o.control
+		}
 		if o.halt {
-			return msgs, true, o.reason
+			return msgs, true, o.reason, control
 		}
 	}
-	return msgs, false, ""
+	return msgs, false, "", control
 }
 
 func (e *Executor) runOne(
 	ctx context.Context,
 	call core.ToolCall,
 	emit func(session.ToolData) bool,
-) (core.Message, bool, string) {
+) (core.Message, bool, string, *tooldef.Control) {
 	ctx = tooldef.WithCwd(ctx, e.cwd)
 	tool, ok := e.registry[call.Function.Name]
 	args := json.RawMessage(call.Function.Arguments)
@@ -159,13 +166,13 @@ func (e *Executor) runOne(
 	}
 
 	if !emit(session.ToolData{Run: e.toolRun(call, session.ToolInProgress, detail, "", "")}) {
-		return e.toolMessage(call.ID, ToolCanceledResult), false, ""
+		return e.toolMessage(call.ID, ToolCanceledResult), false, "", nil
 	}
 
 	if !ok {
 		errText := fmt.Sprintf("tool '%s' not found", call.Function.Name)
 		_ = emit(session.ToolData{Run: e.toolRun(call, session.ToolError, detail, errText, "")})
-		return e.toolMessage(call.ID, errText), false, ""
+		return e.toolMessage(call.ID, errText), false, "", nil
 	}
 
 	e.ext.EmitToolExecutionStart(call.Function.Name, call.ID, args)
@@ -181,7 +188,7 @@ func (e *Executor) runOne(
 		}
 		reason = appendExtContext(reason, preContext)
 		e.ext.EmitToolExecutionEnd(call.Function.Name, call.ID, true)
-		return e.rejectResult(call, detail, reason, emit), false, ""
+		return e.rejectResult(call, detail, reason, emit), false, "", nil
 	}
 	if len(newArgs) > 0 {
 		args = newArgs
@@ -204,7 +211,7 @@ func (e *Executor) runOne(
 	if err != nil {
 		if ctx.Err() != nil {
 			e.ext.EmitToolExecutionEnd(call.Function.Name, call.ID, true)
-			return e.cancelResult(call, emit), false, ""
+			return e.cancelResult(call, emit), false, "", nil
 		}
 		errText = err.Error()
 		content = errText
@@ -249,12 +256,12 @@ func (e *Executor) runOne(
 
 	if err != nil {
 		_ = emit(session.ToolData{Run: e.toolRun(call, session.ToolError, detail, errText, output)})
-		return e.toolMessage(call.ID, modelContent), postStop, postReason
+		return e.toolMessage(call.ID, modelContent), postStop, postReason, nil
 	}
 	run := e.toolRun(call, session.ToolDone, detail, "", output)
 	run.Expanded = result.Expanded
 	_ = emit(session.ToolData{Run: run})
-	return e.toolMessage(call.ID, modelContent), postStop, postReason
+	return e.toolMessage(call.ID, modelContent), postStop, postReason, result.Control
 }
 
 func (e *Executor) rejectResult(

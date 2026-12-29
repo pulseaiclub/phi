@@ -43,7 +43,7 @@ func TestExecutorEmitsToolName(t *testing.T) {
 	}
 	ex := NewExecutor(reg, "", nil)
 	var names []string
-	_, _, _ = ex.Run(t.Context(), []domain.ToolCall{{
+	ex.Run(t.Context(), []domain.ToolCall{{
 		ID:       "c1",
 		Function: domain.Function{Name: "bash", Arguments: `{"command":"pwd"}`},
 	}}, func(td session.ToolData) bool {
@@ -53,6 +53,53 @@ func TestExecutorEmitsToolName(t *testing.T) {
 	require.NotEmpty(t, names, "expected tool events")
 	for _, n := range names {
 		require.Equal(t, "bash", n, "expected Name=bash on every ToolData")
+	}
+}
+
+func TestExecutorControl(t *testing.T) {
+	for _, mode := range []string{"sequential", "concurrent"} {
+		t.Run(mode, func(t *testing.T) {
+			var runs atomic.Int32
+			tool := tooldef.Tool{
+				Definition: domain.ToolDefinition{Name: "request", Readable: mode == "concurrent"},
+				Run: func(_ context.Context, args json.RawMessage) (tooldef.Result, error) {
+					runs.Add(1)
+					return tooldef.Result{
+						Content: "model", Detail: "detail", Output: "display", Expanded: true,
+						Control: &tooldef.Control{Kind: "review", Values: map[string]string{"args": string(args)}},
+					}, nil
+				},
+			}
+			ex := NewExecutor(tooldef.Registry{"request": tool}, "", nil)
+			var first session.ToolRun
+			msgs, stop, reason, control := ex.Run(t.Context(), []domain.ToolCall{
+				{ID: "c1", Function: domain.Function{Name: "request", Arguments: `{"id":1}`}},
+				{ID: "c2", Function: domain.Function{Name: "request", Arguments: `{"id":2}`}},
+			}, func(td session.ToolData) bool {
+				if td.Run.ToolUseID == "c1" {
+					first = td.Run
+				}
+				return true
+			})
+			assert.False(t, stop)
+			assert.Empty(t, reason)
+			require.NotNil(t, control)
+			assert.Equal(t, "review", control.Kind)
+			assert.Equal(t, `{"id":1}`, control.Values["args"])
+			require.Len(t, msgs, 2)
+			assert.Equal(t, "model", msgs[0].Content)
+			assert.Equal(t, session.ToolDone, first.Status)
+			assert.Equal(t, "display", first.Output)
+			assert.Equal(t, "detail", first.Detail)
+			assert.True(t, first.Expanded)
+			if mode == "sequential" {
+				assert.Equal(t, int32(1), runs.Load())
+				assert.Equal(t, ToolCanceledResult, msgs[1].Content)
+			} else {
+				assert.Equal(t, int32(2), runs.Load())
+				assert.Equal(t, "model", msgs[1].Content)
+			}
+		})
 	}
 }
 
@@ -85,7 +132,7 @@ func main() {
 `)
 	ex := NewExecutor(reg, "", r)
 	var statuses []session.ToolStatus
-	msgs, _, _ := ex.Run(t.Context(), []domain.ToolCall{{
+	msgs, _, _, _ := ex.Run(t.Context(), []domain.ToolCall{{
 		ID:       "c1",
 		Function: domain.Function{Name: "bash", Arguments: `{"command":"rm -rf /"}`},
 	}}, func(td session.ToolData) bool {
@@ -122,7 +169,7 @@ func main() {
 `)
 	ex := NewExecutor(reg, "", r)
 	var uiOut string
-	msgs, _, _ := ex.Run(t.Context(), []domain.ToolCall{{
+	msgs, _, _, _ := ex.Run(t.Context(), []domain.ToolCall{{
 		ID:       "c1",
 		Function: domain.Function{Name: "bash", Arguments: `{"command":"pwd"}`},
 	}}, func(td session.ToolData) bool {
@@ -158,7 +205,7 @@ func TestExecutorToolErrorKeepsOutputEmptyForUI(t *testing.T) {
 
 	ex := NewExecutor(reg, "", nil)
 	var last session.ToolRun
-	msgs, _, _ := ex.Run(t.Context(), []domain.ToolCall{
+	msgs, _, _, _ := ex.Run(t.Context(), []domain.ToolCall{
 		{
 			ID: "c1",
 			Function: domain.Function{
@@ -210,7 +257,7 @@ func TestExecutorRunsReadableBatchConcurrently(t *testing.T) {
 	var msgs []domain.Message
 	go func() {
 		defer close(done)
-		msgs, _, _ = ex.Run(t.Context(), []domain.ToolCall{
+		msgs, _, _, _ = ex.Run(t.Context(), []domain.ToolCall{
 			{ID: "c1", Function: domain.Function{Name: "readA", Arguments: `{}`}},
 			{ID: "c2", Function: domain.Function{Name: "readB", Arguments: `{}`}},
 		}, func(session.ToolData) bool { return true })
@@ -258,7 +305,7 @@ func TestExecutorMixedBatchStaysSequential(t *testing.T) {
 	var msgs []domain.Message
 	go func() {
 		defer close(done)
-		msgs, _, _ = ex.Run(t.Context(), []domain.ToolCall{
+		msgs, _, _, _ = ex.Run(t.Context(), []domain.ToolCall{
 			{ID: "c1", Function: domain.Function{Name: "readA", Arguments: `{}`}},
 			{ID: "c2", Function: domain.Function{Name: "bash", Arguments: `{}`}},
 		}, func(session.ToolData) bool { return true })
@@ -325,7 +372,7 @@ func main() {
 	)
 	require.NoError(t, err)
 	assert.Equal(t, parentTools, api.GetAllTools())
-	msgs, _, _ := child.executor.Run(t.Context(), []domain.ToolCall{{
+	msgs, _, _, _ := child.executor.Run(t.Context(), []domain.ToolCall{{
 		ID: "child-read", Function: domain.Function{Name: "read", Arguments: `{"path":"child.txt"}`},
 	}}, func(session.ToolData) bool { return true })
 	require.Len(t, msgs, 1)
