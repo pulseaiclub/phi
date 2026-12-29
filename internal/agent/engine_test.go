@@ -24,6 +24,7 @@ import (
 	"github.com/pulseaiclub/phi/internal/job/jobtest"
 	"github.com/pulseaiclub/phi/internal/llm"
 	llmclient "github.com/pulseaiclub/phi/internal/llm/client"
+	"github.com/pulseaiclub/phi/internal/llm/openai"
 	"github.com/pulseaiclub/phi/internal/mcp"
 	"github.com/pulseaiclub/phi/internal/session"
 	"github.com/pulseaiclub/phi/internal/tools/tooldef"
@@ -1278,6 +1279,46 @@ func main() {
 	child, err := (Runtime{}).NewEngineWithTools(testModel, sess, r, mustExploreSpec(t).Tools)
 	require.NoError(t, err)
 	assert.NotContains(t, child.executor.registry, "greet")
+}
+
+func TestRuntimeExactToolsSystemPrompt(t *testing.T) {
+	requests := make(chan openai.Request, 2)
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		var req openai.Request
+		assert.NoError(t, json.NewDecoder(r.Body).Decode(&req))
+		requests <- req
+		w.Header().Set("Content-Type", "text/event-stream")
+		_, _ = fmt.Fprint(w, sseTextChunk("ok"), "data: [DONE]\n\n")
+	}))
+	defer server.Close()
+	cfg := testModel
+	cfg.BaseURL = server.URL
+	cwd := t.TempDir()
+	require.NoError(t, os.WriteFile(filepath.Join(cwd, "AGENTS.md"), []byte("project instructions"), 0o600))
+	rt := Runtime{}
+	for _, system := range []string{"", "custom prompt"} {
+		sess, err := NewSession(WithCwd(cwd))
+		require.NoError(t, err)
+		var eng *Engine
+		if system == "" {
+			eng, err = rt.NewEngineWithTools(cfg, sess, nil, nil)
+		} else {
+			eng, err = rt.NewEngineWithToolsAndPrompt(cfg, sess, nil, nil, system)
+		}
+		require.NoError(t, err)
+		for _, err := range eng.Loop(t.Context(), "hello", LoopOpts{}) {
+			require.NoError(t, err)
+		}
+		req := <-requests
+		assert.Empty(t, req.Tools)
+		require.Len(t, req.Messages, 2)
+		assert.Equal(t, core.RoleSystem, req.Messages[0].Role)
+		if system == "" {
+			assert.Contains(t, req.Messages[0].Content, "project instructions")
+		} else {
+			assert.Equal(t, system, req.Messages[0].Content)
+		}
+	}
 }
 
 func TestCoreToolsDoesNotMutateBuiltins(t *testing.T) {

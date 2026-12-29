@@ -129,7 +129,7 @@ func (rt Runtime) NewEngine(
 	builtin []tooldef.Tool,
 ) (*Engine, error) {
 	ext = extOrDisabled(ext)
-	return rt.assemble(model, sess, ext, rt.engineTools(sess, ext, builtin, model.SkillPaths...))
+	return rt.assemble(model, sess, ext, rt.engineTools(sess, ext, builtin, model.SkillPaths...), "")
 }
 
 // NewEngineWithTools assembles an engine that runs exactly list, with no
@@ -140,7 +140,19 @@ func (rt Runtime) NewEngineWithTools(
 	ext extension.Extensions,
 	list []tooldef.Tool,
 ) (*Engine, error) {
-	return rt.assemble(model, sess, extOrDisabled(ext), list)
+	return rt.NewEngineWithToolsAndPrompt(model, sess, ext, list, "")
+}
+
+// NewEngineWithToolsAndPrompt runs exactly list. A non-empty system prompt
+// replaces the entire runtime prompt, including project and capability context.
+func (rt Runtime) NewEngineWithToolsAndPrompt(
+	model core.ModelConfig,
+	sess *Session,
+	ext extension.Extensions,
+	list []tooldef.Tool,
+	systemPrompt string,
+) (*Engine, error) {
+	return rt.assemble(model, sess, extOrDisabled(ext), list, systemPrompt)
 }
 
 func (rt Runtime) assemble(
@@ -148,23 +160,24 @@ func (rt Runtime) assemble(
 	sess *Session,
 	ext extension.Extensions,
 	list []tooldef.Tool,
+	system string,
 ) (*Engine, error) {
 	if sess == nil {
 		return nil, errors.New("agent: session is required")
 	}
-	var mcpServers []string
-	if rt.MCP != nil {
-		mcpServers = rt.MCP.ServerNames()
+	if system == "" {
+		var mcpServers []string
+		if rt.MCP != nil {
+			mcpServers = rt.MCP.ServerNames()
+		}
+		maxConcurrent := 0
+		agents := ""
+		if rt.Jobs != nil {
+			maxConcurrent = rt.Jobs.MaxConcurrent()
+			agents = agentsCatalogLine(rt.AgentPaths)
+		}
+		system = prompt.Build(sess.Cwd(), model.SkillPaths, rt.Jobs != nil, agents, maxConcurrent, mcpServers)
 	}
-	maxConcurrent := 0
-	if rt.Jobs != nil {
-		maxConcurrent = rt.Jobs.MaxConcurrent()
-	}
-	agents := ""
-	if rt.Jobs != nil {
-		agents = agentsCatalogLine(rt.AgentPaths)
-	}
-	system := prompt.Build(sess.Cwd(), model.SkillPaths, rt.Jobs != nil, agents, maxConcurrent, mcpServers)
 	defs := tooldef.Definitions(list)
 
 	var client llm.ChatClient
