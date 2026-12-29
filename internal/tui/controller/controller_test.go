@@ -23,8 +23,10 @@ import (
 	"github.com/pulseaiclub/phi/internal/components/toast"
 	"github.com/pulseaiclub/phi/internal/core"
 	"github.com/pulseaiclub/phi/internal/extension/loader"
+	"github.com/pulseaiclub/phi/internal/llm/openai"
 	"github.com/pulseaiclub/phi/internal/project"
 	"github.com/pulseaiclub/phi/internal/session"
+	"github.com/pulseaiclub/phi/internal/specmode"
 
 	"github.com/pulseaiclub/phi/internal/extension"
 
@@ -142,6 +144,96 @@ func newTestController(t *testing.T, baseURL string) *EngineController {
 	require.NoError(t, err)
 	t.Cleanup(ctrl.Close)
 	return ctrl
+}
+
+func TestStartSpecDraftPublishesReview(t *testing.T) {
+	requests := make(chan openai.Request, 1)
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		var req openai.Request
+		assert.NoError(t, json.NewDecoder(r.Body).Decode(&req))
+		select {
+		case requests <- req:
+		default:
+			http.Error(w, "unexpected request after submit_spec", http.StatusBadRequest)
+			return
+		}
+		w.Header().Set("Content-Type", "text/event-stream")
+		_, _ = fmt.Fprint(w, `data: {"choices":[{"delta":{"tool_calls":[{"index":0,"id":"call_1",`+
+			`"type":"function","function":{"name":"submit_spec",`+
+			`"arguments":"{\"title\":\"Add Search Filters\",\"plan\":\"# Steps\"}"}}]},`+
+			`"finish_reason":"tool_calls"}]}`+"\n\ndata: [DONE]\n\n")
+	}))
+	t.Cleanup(server.Close)
+	ctrl := newTestController(t, server.URL)
+	require.NoError(t, ctrl.SetAgentsEnabled(true))
+	require.NoError(t, ctrl.SetModel("secondary"))
+	parent := ctrl.sess
+	require.NoError(t, parent.Append(core.Message{Role: core.RoleAssistant, Content: "private context"}))
+	before, err := os.ReadFile(parent.File())
+	require.NoError(t, err)
+
+	require.NoError(t, ctrl.StartSpecDraft("add filters"))
+	assert.NotEqual(t, parent.ID(), ctrl.SessionID())
+	assert.Equal(t, ctrl.SessionDir(), filepath.Dir(ctrl.SessionFile()))
+	var gen int
+	var reviews []SpecReviewMsg
+	msg := waitLoopMsg(t, ctrl.bus, func(m Msg) bool {
+		switch v := m.(type) {
+		case LoopStartedMsg:
+			gen = v.Gen
+		case SpecReviewMsg:
+			reviews = append(reviews, v)
+		case LoopFinishedMsg:
+			return true
+		}
+		return false
+	}, "spec draft did not finish")
+	require.Equal(t, LoopFinishedMsg{Gen: gen}, msg)
+	require.True(t, ctrl.CurrentLoop(gen))
+	require.Len(t, reviews, 1)
+	review := reviews[0]
+	assert.Equal(t, gen, review.Gen)
+	assert.Equal(t, ctrl.proj.Root(), review.Workspace)
+	assert.Equal(t, ctrl.SessionID(), review.DraftSessionID)
+	assert.Equal(t, "Add Search Filters", review.SpecTitle)
+	assert.Contains(t, review.SpecID, "add-search-filters")
+	assert.Equal(t, ".phi/specs/"+review.SpecID+".md", review.RelativePath)
+	assert.Equal(t, filepath.Join(review.Workspace, review.RelativePath), review.SpecFilePath)
+	plan, err := os.ReadFile(review.SpecFilePath)
+	require.NoError(t, err)
+	assert.Equal(t, "# Steps\n", string(plan))
+	assert.Equal(t, parent.ID(), forkHeader(t, ctrl.SessionFile()).ParentSession)
+	after, err := os.ReadFile(parent.File())
+	require.NoError(t, err)
+	assert.Equal(t, before, after)
+
+	req := <-requests
+	assert.Equal(t, "secondary", req.Model)
+	require.Len(t, req.Messages, 2)
+	assert.Equal(t, specmode.DraftSystemPrompt, req.Messages[0].Content)
+	assert.Equal(t, "add filters", req.Messages[1].Content)
+	var names []string
+	for _, tool := range req.Tools {
+		names = append(names, tool.Function.Name)
+	}
+	assert.ElementsMatch(t, []string{"read", "grep", "find", "ls", "submit_spec"}, names)
+}
+
+func TestStartSpecDraftRejectsEmptyTaskAndExtensionModel(t *testing.T) {
+	r := loadResolveModelRunner(t)
+	ctrl := newTestController(t, "http://127.0.0.1:9")
+	ctrl.swapExtensionRunner(r)
+	cfg, err := resolveModelConfig(ctrl.proj.Config(), r, "echo")
+	require.NoError(t, err)
+	eng, err := ctrl.newEngine(cfg, r, ctrl.sess)
+	require.NoError(t, err)
+	ctrl.installEngine(eng, ctrl.sess, cfg)
+	parent := ctrl.sess
+	require.ErrorContains(t, ctrl.StartSpecDraft(" \t\n"), "task")
+	require.ErrorContains(t, ctrl.StartSpecDraft("add filters"), `extension-served model "echo"`)
+	assert.Same(t, parent, ctrl.sess)
+	assert.Same(t, eng, ctrl.engine)
+	assert.True(t, ctrl.CurrentLoop(0))
 }
 
 func TestNewSessionRetainsThinking(t *testing.T) {

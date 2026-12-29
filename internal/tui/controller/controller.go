@@ -26,6 +26,8 @@ import (
 	"github.com/pulseaiclub/phi/internal/project"
 	"github.com/pulseaiclub/phi/internal/project/model"
 	"github.com/pulseaiclub/phi/internal/session"
+	"github.com/pulseaiclub/phi/internal/specmode"
+	"github.com/pulseaiclub/phi/internal/tools"
 	"github.com/pulseaiclub/phi/internal/tools/tooldef"
 )
 
@@ -858,8 +860,61 @@ func (c *EngineController) NewSession() error {
 		return err
 	}
 	c.commitSessionSwitch("new", "")
-	c.switchRunnerSession(sess, cfg.SkillPaths...)
+	c.switchRunnerSession(sess, c.coreTools(sess, cfg.SkillPaths...))
 	c.activateSession(engine, sess, cfg, "new", prevID)
+	return nil
+}
+
+// StartSpecDraft runs a single drafting task in a fresh child session. The
+// runner still receives lifecycle events, but cannot hook the draft engine.
+func (c *EngineController) StartSpecDraft(task string) error {
+	task = strings.TrimSpace(task)
+	if task == "" {
+		return errors.New("spec draft requires a task")
+	}
+	prevID, err := c.preflightSessionSwitch("new", "")
+	if err != nil {
+		return err
+	}
+	cfg, err := c.resolveModel()
+	if err != nil {
+		return err
+	}
+	if route, ok := c.Extensions().LookupModel(cfg.Name); ok && route.ExtConn() {
+		return fmt.Errorf("spec draft cannot use extension-served model %q; select a direct model", cfg.Name)
+	}
+	workspace := c.proj.Root()
+	sess, err := agent.NewSession(
+		agent.WithCwd(workspace),
+		agent.WithSessionDir(c.proj.SessionDir()),
+		agent.WithPersist(true),
+		agent.WithModel(cfg.Name),
+		agent.WithParentID(prevID),
+	)
+	if err != nil {
+		return err
+	}
+	list := append(tools.SpecDraftTools(cfg.SkillPaths...), specmode.SubmitTool(workspace, nil))
+	eng, err := (agent.Runtime{}).NewEngineWithToolsAndPrompt(
+		cfg, sess, extension.DisabledExtensions(), list, specmode.DraftSystemPrompt,
+	)
+	if err != nil {
+		return err
+	}
+	c.commitSessionSwitch("new", "")
+	c.switchRunnerSession(sess, list)
+	c.activateSession(eng, sess, cfg, "new", prevID)
+	c.startPrompt(LastPrompt{Text: task}, func(gen int, values map[string]string) {
+		c.publish(SpecReviewMsg{
+			Gen:            gen,
+			Workspace:      workspace,
+			DraftSessionID: sess.ID(),
+			SpecID:         values["spec_id"],
+			SpecTitle:      values["spec_title"],
+			SpecFilePath:   values["spec_file_path"],
+			RelativePath:   values["relative_path"],
+		})
+	})
 	return nil
 }
 
@@ -888,7 +943,7 @@ func (c *EngineController) ForkSession() (string, error) {
 		return "", err
 	}
 	c.commitSessionSwitch("fork", forked.ID())
-	c.switchRunnerSession(forked, cfg.SkillPaths...)
+	c.switchRunnerSession(forked, c.coreTools(forked, cfg.SkillPaths...))
 	c.activateSession(eng, forked, cfg, "fork", prevID)
 	return forked.ID(), nil
 }
@@ -959,15 +1014,14 @@ func (c *EngineController) resolveModel() (coretypes.ModelConfig, error) {
 	return c.proj.Config().Model(), nil
 }
 
-func (c *EngineController) switchRunnerSession(sess *agent.Session, skillPaths ...string) {
+func (c *EngineController) switchRunnerSession(sess *agent.Session, base []tooldef.Tool) {
 	r := c.Extensions()
-	r.SetBaseTools(c.coreTools(sess, skillPaths...))
+	r.SetBaseTools(base)
 	r.SetMeta(sess.ID(), sess.Cwd())
 }
 
 // newEngine binds a session to a fresh engine on the controller-wide gate,
-// jobs, extensions, MCP pool and hooks. Every session switch funnels through
-// here, so a forked session runs on exactly the wiring of a resumed one.
+// jobs, extensions, MCP pool and hooks. Draft runs use a bare runtime instead.
 func (c *EngineController) newEngine(
 	cfg coretypes.ModelConfig,
 	extRunner extension.Extensions,
@@ -976,7 +1030,7 @@ func (c *EngineController) newEngine(
 	return c.runtime().NewEngine(cfg, sess, extRunner, nil)
 }
 
-// runtime is the capability set every session of this controller shares: its
+// runtime is the capability set ordinary sessions of this controller share: its
 // MCP pool and, while sub-agents are on, the job manager.
 func (c *EngineController) runtime() agent.Runtime {
 	return agent.Runtime{MCP: c.mcpPool, Jobs: c.engineJobs(), AgentPaths: c.proj.Config().AgentPaths}
@@ -993,18 +1047,24 @@ func (c *EngineController) ReplaySnapshot() session.Snapshot {
 }
 
 func (c *EngineController) StartPrompt(text string, pendingSkills []string, images []coretypes.Image) {
-	c.streamMu.Lock()
-	defer c.streamMu.Unlock()
-	c.lastPrompt = LastPrompt{
+	c.startPrompt(LastPrompt{
 		Text:   text,
 		Skills: append([]string(nil), pendingSkills...),
 		Images: append([]coretypes.Image(nil), images...),
-	}
-	c.promptAppended = false
-	c.startPromptLocked()
+	}, nil)
 }
 
-func (c *EngineController) startPromptLocked() {
+type specReviewHandler func(gen int, values map[string]string)
+
+func (c *EngineController) startPrompt(prompt LastPrompt, onReview specReviewHandler) {
+	c.streamMu.Lock()
+	defer c.streamMu.Unlock()
+	c.lastPrompt = prompt
+	c.promptAppended = false
+	c.startPromptLocked(onReview)
+}
+
+func (c *EngineController) startPromptLocked(onReview specReviewHandler) {
 	if c.streamCancel != nil {
 		c.streamCancel()
 	}
@@ -1013,7 +1073,7 @@ func (c *EngineController) startPromptLocked() {
 	c.streamGen++
 	c.retryReady = false
 	c.publish(LoopStartedMsg{Gen: c.streamGen})
-	go c.runLoop(ctx, c.streamGen, c.engine, c.lastPrompt, c.promptAppended)
+	go c.runLoop(ctx, c.streamGen, c.engine, c.lastPrompt, c.promptAppended, onReview)
 }
 
 // Compact runs a manual context compaction for the active session.
@@ -1087,7 +1147,7 @@ func (c *EngineController) RetryLastPrompt() bool {
 	if !c.retryReady {
 		return false
 	}
-	c.startPromptLocked()
+	c.startPromptLocked(nil)
 	return true
 }
 
@@ -1123,7 +1183,7 @@ func (c *EngineController) RetryLastPromptWithModel(name string) (bool, error) {
 	if c.streamGen != gen+1 {
 		return false, nil
 	}
-	c.startPromptLocked()
+	c.startPromptLocked(nil)
 	return true, nil
 }
 
@@ -1243,7 +1303,9 @@ func (c *EngineController) finishLoop(ctx context.Context, gen int, err error) {
 	c.publish(LoopFinishedMsg{Gen: gen, ErrorText: errText, Cancelled: cancelled})
 }
 
-func (c *EngineController) runLoop(ctx context.Context, gen int, engine *agent.Engine, prompt LastPrompt, resume bool) {
+func (c *EngineController) runLoop(
+	ctx context.Context, gen int, engine *agent.Engine, prompt LastPrompt, resume bool, onReview specReviewHandler,
+) {
 	if !c.waitOrDone(ctx, gen, loopStartGrace) {
 		return
 	}
@@ -1255,6 +1317,16 @@ func (c *EngineController) runLoop(ctx context.Context, gen int, engine *agent.E
 		PendingSkills: prompt.Skills,
 		Images:        prompt.Images,
 		Resume:        resume,
+		OnControl: func(control tooldef.Control) {
+			if onReview == nil || control.Kind != specmode.ControlSpecReviewRequired {
+				return
+			}
+			c.streamMu.Lock()
+			defer c.streamMu.Unlock()
+			if c.streamGen == gen {
+				onReview(gen, control.Values)
+			}
+		},
 		OnPromptAppended: func() {
 			c.streamMu.Lock()
 			defer c.streamMu.Unlock()

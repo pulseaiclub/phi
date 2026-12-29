@@ -49,6 +49,19 @@ type LoopFinishedMsg struct {
 
 func (LoopFinishedMsg) isMsg() {}
 
+// SpecReviewMsg asks the UI to review a saved draft from the current loop.
+type SpecReviewMsg struct {
+	Gen            int
+	Workspace      string
+	DraftSessionID string
+	SpecID         string
+	SpecTitle      string
+	SpecFilePath   string
+	RelativePath   string
+}
+
+func (SpecReviewMsg) isMsg() {}
+
 // CompactionFinishedMsg reports a manual compaction result for UI presentation.
 type CompactionFinishedMsg struct {
 	Compacted    bool
