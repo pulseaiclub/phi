@@ -4,9 +4,11 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"regexp"
+	"slices"
 	"sort"
 
 	"github.com/pulseaiclub/lug"
@@ -75,18 +77,18 @@ func makeSchemaAPI(env *lug.Env) *lug.Table {
 	)
 	schema.Set(lug.String("enum"), schemaFunction(env, "__phi_schema_enum", func(args []lug.Value) (lug.Value, error) {
 		if len(args) != 1 && len(args) != 2 {
-			return lug.Nil, fmt.Errorf("schema.enum expects values and optional description")
+			return lug.Nil, errors.New("schema.enum expects values and optional description")
 		}
 		values := args[0].Table()
 		if values == nil || values.Len() == 0 {
-			return lug.Nil, fmt.Errorf("schema.enum values must be a non-empty array")
+			return lug.Nil, errors.New("schema.enum values must be a non-empty array")
 		}
 		t := schemaTable("enum")
 		copy := lug.NewTableCap(values.Len(), 0)
 		for i := 1; i <= values.Len(); i++ {
 			v := values.Get(lug.Int(int64(i)))
 			if v.Type() != "string" && v.Type() != "number" && v.Type() != "boolean" {
-				return lug.Nil, fmt.Errorf("schema.enum values must be strings, numbers, or booleans")
+				return lug.Nil, errors.New("schema.enum values must be strings, numbers, or booleans")
 			}
 			copy.Set(lug.Int(int64(i)), v)
 		}
@@ -94,7 +96,7 @@ func makeSchemaAPI(env *lug.Env) *lug.Table {
 		if len(args) == 2 {
 			description, ok := lug.AsString(args[1])
 			if !ok {
-				return lug.Nil, fmt.Errorf("schema.enum description must be a string")
+				return lug.Nil, errors.New("schema.enum description must be a string")
 			}
 			t.Set(lug.String("description"), lug.String(description))
 		}
@@ -104,17 +106,17 @@ func makeSchemaAPI(env *lug.Env) *lug.Table {
 		lug.String("array"),
 		schemaFunction(env, "__phi_schema_array", func(args []lug.Value) (lug.Value, error) {
 			if len(args) != 1 && len(args) != 2 {
-				return lug.Nil, fmt.Errorf("schema.array expects item and optional description")
+				return lug.Nil, errors.New("schema.array expects item and optional description")
 			}
 			if args[0].Table() == nil || args[0].Table().Get(lug.String(schemaMarker)).IsNil() {
-				return lug.Nil, fmt.Errorf("schema.array item must be a schema")
+				return lug.Nil, errors.New("schema.array item must be a schema")
 			}
 			t := schemaTable("array")
 			t.Set(lug.String("item"), args[0])
 			if len(args) == 2 {
 				description, ok := lug.AsString(args[1])
 				if !ok {
-					return lug.Nil, fmt.Errorf("schema.array description must be a string")
+					return lug.Nil, errors.New("schema.array description must be a string")
 				}
 				t.Set(lug.String("description"), lug.String(description))
 			}
@@ -125,18 +127,18 @@ func makeSchemaAPI(env *lug.Env) *lug.Table {
 		lug.String("object"),
 		schemaFunction(env, "__phi_schema_object", func(args []lug.Value) (lug.Value, error) {
 			if len(args) != 1 && len(args) != 2 {
-				return lug.Nil, fmt.Errorf("schema.object expects fields and optional description")
+				return lug.Nil, errors.New("schema.object expects fields and optional description")
 			}
 			fields := args[0].Table()
 			if fields == nil {
-				return lug.Nil, fmt.Errorf("schema.object fields must be a table")
+				return lug.Nil, errors.New("schema.object fields must be a table")
 			}
 			t := schemaTable("object")
 			t.Set(lug.String("fields"), args[0])
 			if len(args) == 2 {
 				description, ok := lug.AsString(args[1])
 				if !ok {
-					return lug.Nil, fmt.Errorf("schema.object description must be a string")
+					return lug.Nil, errors.New("schema.object description must be a string")
 				}
 				t.Set(lug.String("description"), lug.String(description))
 			}
@@ -147,7 +149,7 @@ func makeSchemaAPI(env *lug.Env) *lug.Table {
 		lug.String("optional"),
 		schemaFunction(env, "__phi_schema_optional", func(args []lug.Value) (lug.Value, error) {
 			if len(args) != 1 || args[0].Table() == nil || args[0].Table().Get(lug.String(schemaMarker)).IsNil() {
-				return lug.Nil, fmt.Errorf("schema.optional expects a schema")
+				return lug.Nil, errors.New("schema.optional expects a schema")
 			}
 			t := schemaTable("optional")
 			t.Set(lug.String("schema"), args[0])
@@ -257,7 +259,7 @@ func luaScalar(value lug.Value) any {
 
 func schemaParameters(schema *luaSchema) (*core.FunctionParameters, error) {
 	if schema == nil || schema.kind != "object" || schema.optional {
-		return nil, fmt.Errorf("input schema must be a non-optional object")
+		return nil, errors.New("input schema must be a non-optional object")
 	}
 	properties := make(core.Object, len(schema.fields))
 	params := &core.FunctionParameters{Type: "object", Properties: properties}
@@ -308,7 +310,7 @@ func decodeInput(raw json.RawMessage, schema *luaSchema) (lug.Value, error) {
 	var extra any
 	if err := decoder.Decode(&extra); err != io.EOF {
 		if err == nil {
-			return lug.Nil, fmt.Errorf("invalid JSON input: multiple documents")
+			return lug.Nil, errors.New("invalid JSON input: multiple documents")
 		}
 		return lug.Nil, fmt.Errorf("invalid JSON input: %w", err)
 	}
@@ -372,10 +374,8 @@ func validateJSON(value any, schema *luaSchema, path string) error {
 			return fmt.Errorf("%s must be integer", path)
 		}
 	case "enum":
-		for _, allowed := range schema.enum {
-			if allowed == value {
-				return nil
-			}
+		if slices.Contains(schema.enum, value) {
+			return nil
 		}
 		return fmt.Errorf("%s is not an allowed enum value", path)
 	}
@@ -417,7 +417,7 @@ func jsonValue(value any) (lug.Value, error) {
 	}
 }
 
-func parseTool(table *lug.Table, runtime *PluginRuntime) (pendingTool, error) {
+func parseTool(table *lug.Table) (pendingTool, error) {
 	allowed := map[string]bool{"name": true, "description": true, "input": true, "readable": true, "run": true}
 	for key, _, ok := table.Next(lug.Nil); ok; key, _, ok = table.Next(key) {
 		name, isString := lug.AsString(key)
@@ -427,7 +427,7 @@ func parseTool(table *lug.Table, runtime *PluginRuntime) (pendingTool, error) {
 	}
 	name, ok := lug.AsString(table.Get(lug.String("name")))
 	if !ok || name == "" || !toolNamePattern.MatchString(name) {
-		return pendingTool{}, fmt.Errorf("tool name must match [a-zA-Z0-9_.-]+ and be non-empty")
+		return pendingTool{}, errors.New("tool name must match [a-zA-Z0-9_.-]+ and be non-empty")
 	}
 	description, ok := lug.AsString(table.Get(lug.String("description")))
 	if !ok {

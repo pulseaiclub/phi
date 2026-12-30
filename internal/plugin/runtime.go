@@ -141,8 +141,10 @@ func (m *PluginManager) Load(ctx context.Context, packages []Package) (*Snapshot
 	old := m.runtimes
 	m.runtimes = nil
 	m.mu.Unlock()
-	closeRuntimes(old)
+	// Best effort: the old generation is already replaced; its close errors are not load errors.
+	_ = closeRuntimes(old)
 	snapshot := &Snapshot{}
+
 	for _, pkg := range packages {
 		if err := ctx.Err(); err != nil {
 			snapshot.Diagnostics = append(snapshot.Diagnostics, Diagnostic{PluginID: pkg.Name, Phase: "load", Err: err})
@@ -151,10 +153,10 @@ func (m *PluginManager) Load(ctx context.Context, packages []Package) (*Snapshot
 		runtime, tools, err := m.loadOne(ctx, pkg, generation)
 		if err != nil {
 			phase := "load"
-			var setupErr *setupError
-			if errors.As(err, &setupErr) {
+			if _, isSetup := errors.AsType[*setupError](err); isSetup {
 				phase = "setup"
 			}
+
 			snapshot.Diagnostics = append(snapshot.Diagnostics, Diagnostic{PluginID: pkg.Name, Phase: phase, Err: err})
 			continue
 		}
@@ -283,14 +285,14 @@ func setupTools(env *lug.Env, module *lug.Table, runtime *PluginRuntime) ([]tool
 		return nil, nil
 	}
 	if setup.Type() != "function" {
-		return nil, fmt.Errorf("setup must be a function")
+		return nil, errors.New("setup must be a function")
 	}
 	pending := make([]pendingTool, 0)
 	lug.Bind(env, "__phi_tool", func(args ...lug.Value) (lug.Value, error) {
 		if len(args) != 1 || args[0].Table() == nil {
-			return lug.Nil, fmt.Errorf("host.tool expects one table")
+			return lug.Nil, errors.New("host.tool expects one table")
 		}
-		tool, err := parseTool(args[0].Table(), runtime)
+		tool, err := parseTool(args[0].Table())
 		if err != nil {
 			return lug.Nil, err
 		}

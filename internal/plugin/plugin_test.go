@@ -17,6 +17,9 @@ import (
 	"github.com/pulseaiclub/phi/internal/tools/tooldef"
 )
 
+// runtimeContextKey namespaces context values set by the runtime tests.
+type runtimeContextKey string
+
 func TestPluginManagerLoadsMetadataAndKeepsPackagesIsolated(t *testing.T) {
 	root := t.TempDir()
 	writePlugin(t, root, "first", `
@@ -30,7 +33,7 @@ return { id = "second", api = 1 }
 `)
 
 	manager := NewPluginManager(root)
-	snapshot, err := manager.Load(context.Background(), []Package{
+	snapshot, err := manager.Load(t.Context(), []Package{
 		{Name: "first", Root: "first"},
 		{Name: "second", Root: "second"},
 	})
@@ -63,7 +66,7 @@ func TestPluginManagerIsolatesInvalidMetadata(t *testing.T) {
 	}
 
 	manager := NewPluginManager(root)
-	snapshot, err := manager.Load(context.Background(), packages)
+	snapshot, err := manager.Load(t.Context(), packages)
 	require.NoError(t, err)
 	assert.Empty(t, snapshot.Runtimes)
 	require.Len(t, snapshot.Diagnostics, len(cases))
@@ -82,7 +85,7 @@ func TestPluginManagerRejectsInvalidPackageList(t *testing.T) {
 		"missing root": {{Name: "a"}},
 	} {
 		t.Run(name, func(t *testing.T) {
-			_, err := manager.Load(context.Background(), packages)
+			_, err := manager.Load(t.Context(), packages)
 			require.Error(t, err)
 		})
 	}
@@ -91,7 +94,7 @@ func TestPluginManagerRejectsInvalidPackageList(t *testing.T) {
 func TestPluginManagerDoesNotLoadCancelledContext(t *testing.T) {
 	root := t.TempDir()
 	writePlugin(t, root, "cancelled", `error("must not load")`)
-	ctx, cancel := context.WithCancel(context.Background())
+	ctx, cancel := context.WithCancel(t.Context())
 	cancel()
 
 	snapshot, err := NewPluginManager(root).Load(ctx, []Package{{Name: "cancelled", Root: "cancelled"}})
@@ -128,7 +131,7 @@ end
 return M
 `)
 
-	snapshot, err := NewPluginManager(root).Load(context.Background(), []Package{{Name: "tools", Root: "tools"}})
+	snapshot, err := NewPluginManager(root).Load(t.Context(), []Package{{Name: "tools", Root: "tools"}})
 	require.NoError(t, err)
 	require.Len(t, snapshot.Runtimes, 1)
 	require.Len(t, snapshot.Tools, 1)
@@ -150,7 +153,7 @@ return M
 		"enum":        []any{"fast", "slow"},
 	}, tool.Definition.Params.Properties["mode"])
 
-	result, err := tool.Run(context.Background(), json.RawMessage(`{"value":"hello"}`))
+	result, err := tool.Run(t.Context(), json.RawMessage(`{"value":"hello"}`))
 	require.NoError(t, err)
 	assert.Equal(t, "hello", result.Content)
 }
@@ -169,7 +172,7 @@ return M
 `)
 
 	manager := NewPluginManager(root)
-	snapshot, err := manager.Load(context.Background(), []Package{
+	snapshot, err := manager.Load(t.Context(), []Package{
 		{Name: "missing", Root: "missing"},
 		{Name: "not-function", Root: "not-function"},
 		{Name: "partial", Root: "partial"},
@@ -194,7 +197,7 @@ func TestPluginDuplicateToolsDiscardAllConflictingPlugins(t *testing.T) {
 	writePlugin(t, root, "three", pluginWithTool("three", "unique"))
 
 	manager := NewPluginManager(root)
-	snapshot, err := manager.Load(context.Background(), []Package{
+	snapshot, err := manager.Load(t.Context(), []Package{
 		{Name: "one", Root: "one"}, {Name: "two", Root: "two"}, {Name: "three", Root: "three"},
 	})
 	require.NoError(t, err)
@@ -223,17 +226,17 @@ M.setup = function(host)
 end
 return M
 `)
-	snapshot, err := NewPluginManager(root).Load(context.Background(), []Package{{Name: "handlers", Root: "handlers"}})
+	snapshot, err := NewPluginManager(root).Load(t.Context(), []Package{{Name: "handlers", Root: "handlers"}})
 	require.NoError(t, err)
 	tools := map[string]tooldef.Tool{}
 	for _, tool := range snapshot.Tools {
 		tools[tool.Definition.Name] = tool
 	}
 
-	result, err := tools["string"].Run(context.Background(), json.RawMessage(`{"value":"ok"}`))
+	result, err := tools["string"].Run(t.Context(), json.RawMessage(`{"value":"ok"}`))
 	require.NoError(t, err)
 	assert.Equal(t, "ok", result.Content)
-	result, err = tools["table"].Run(context.Background(), json.RawMessage(`{}`))
+	result, err = tools["table"].Run(t.Context(), json.RawMessage(`{}`))
 	require.NoError(t, err)
 	assert.Equal(t, "table result", result.Content)
 
@@ -253,12 +256,12 @@ return M
 		if name == "nested" {
 			toolName = "nested"
 		}
-		_, err := tools[toolName].Run(context.Background(), json.RawMessage(input))
+		_, err := tools[toolName].Run(t.Context(), json.RawMessage(input))
 		assert.Error(t, err, name)
 	}
-	_, err = tools["bad"].Run(context.Background(), json.RawMessage(`{}`))
+	_, err = tools["bad"].Run(t.Context(), json.RawMessage(`{}`))
 	assert.Error(t, err)
-	_, err = tools["panic"].Run(context.Background(), json.RawMessage(`{}`))
+	_, err = tools["panic"].Run(t.Context(), json.RawMessage(`{}`))
 	assert.Error(t, err)
 }
 
@@ -273,17 +276,17 @@ end
 return M
 `)
 	manager := NewPluginManager(root)
-	snapshot, err := manager.Load(context.Background(), []Package{{Name: "lifecycle", Root: "lifecycle"}})
+	snapshot, err := manager.Load(t.Context(), []Package{{Name: "lifecycle", Root: "lifecycle"}})
 	require.NoError(t, err)
 	tools := map[string]tooldef.Tool{}
 	for _, tool := range snapshot.Tools {
 		tools[tool.Definition.Name] = tool
 	}
-	cancelled, cancel := context.WithCancel(context.Background())
+	cancelled, cancel := context.WithCancel(t.Context())
 	cancel()
 	_, err = tools["count"].Run(cancelled, json.RawMessage(`{}`))
 	require.ErrorIs(t, err, context.Canceled)
-	result, err := tools["count"].Run(context.Background(), json.RawMessage(`{}`))
+	result, err := tools["count"].Run(t.Context(), json.RawMessage(`{}`))
 	require.NoError(t, err)
 	assert.Equal(t, "1", result.Content)
 	entered := make(chan struct{})
@@ -295,7 +298,7 @@ return M
 	})
 	handlerDone := make(chan error, 1)
 	go func() {
-		_, callErr := tools["block"].Run(context.Background(), json.RawMessage(`{}`))
+		_, callErr := tools["block"].Run(t.Context(), json.RawMessage(`{}`))
 		handlerDone <- callErr
 	}()
 	<-entered
@@ -309,7 +312,7 @@ return M
 	close(release)
 	require.NoError(t, <-closeDone)
 	assert.NoError(t, <-handlerDone)
-	_, err = tools["count"].Run(context.Background(), json.RawMessage(`{}`))
+	_, err = tools["count"].Run(t.Context(), json.RawMessage(`{}`))
 	assert.Error(t, err)
 }
 
@@ -329,21 +332,19 @@ end
 return M
 `)
 	manager := NewPluginManager(root)
-	snapshot, err := manager.Load(context.Background(), []Package{{Name: "serial", Root: "serial"}})
+	snapshot, err := manager.Load(t.Context(), []Package{{Name: "serial", Root: "serial"}})
 	require.NoError(t, err)
 	tool := snapshot.Tools[0]
-	original := context.WithValue(context.Background(), struct{}{}, "original")
+	original := context.WithValue(t.Context(), runtimeContextKey("restore"), "original")
 	snapshot.Runtimes[0].Env.SetContext(original)
-	ctx := context.WithValue(context.Background(), struct{}{}, "call")
+	ctx := context.WithValue(t.Context(), runtimeContextKey("restore"), "call")
 	var wg sync.WaitGroup
 	errs := make(chan error, 2)
 	for range 2 {
-		wg.Add(1)
-		go func() {
-			defer wg.Done()
+		wg.Go(func() {
 			_, callErr := tool.Run(ctx, json.RawMessage(`{}`))
 			errs <- callErr
-		}()
+		})
 	}
 	wg.Wait()
 	close(errs)
