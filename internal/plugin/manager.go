@@ -4,35 +4,16 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"os"
 	"path/filepath"
 	"strings"
 	"sync"
 
 	"github.com/pulseaiclub/lug"
-
-	"github.com/pulseaiclub/phi/internal/tools/tooldef"
 )
 
-type Diagnostic struct {
-	PluginID string
-	Phase    string
-	Err      error
-}
-
-func (d Diagnostic) Error() string {
-	if d.PluginID == "" {
-		return fmt.Sprintf("plugin phase %s: %v", d.Phase, d.Err)
-	}
-	return fmt.Sprintf("plugin %q phase %s: %v", d.PluginID, d.Phase, d.Err)
-}
-
-type Snapshot struct {
-	Runtimes     []*PluginRuntime
-	Tools        []tooldef.Tool
-	toolRuntimes []*PluginRuntime
-	Diagnostics  []Diagnostic
-}
-
+// PluginManager loads plugin packages into generations: each Load replaces the
+// previous generation of runtimes wholesale.
 type PluginManager struct {
 	root       string
 	loadMu     sync.Mutex
@@ -43,6 +24,9 @@ type PluginManager struct {
 
 func NewPluginManager(root string) *PluginManager { return &PluginManager{root: root} }
 
+// Load validates the package list, replaces the previous generation, and loads
+// each package. Packages that fail contribute diagnostics, never partial
+// declarations; conflicting declarations drop the whole plugin.
 func (m *PluginManager) Load(ctx context.Context, packages []Package) (*Snapshot, error) {
 	m.loadMu.Lock()
 	defer m.loadMu.Unlock()
@@ -60,13 +44,13 @@ func (m *PluginManager) Load(ctx context.Context, packages []Package) (*Snapshot
 	m.mu.Unlock()
 	// Best effort: the old generation is already replaced; its close errors are not load errors.
 	_ = closeRuntimes(old)
-	snapshot := &Snapshot{}
+	snapshot := newSnapshot()
 	for _, pkg := range packages {
 		if err := ctx.Err(); err != nil {
 			snapshot.Diagnostics = append(snapshot.Diagnostics, Diagnostic{PluginID: pkg.Name, Phase: "load", Err: err})
 			continue
 		}
-		runtime, tools, err := m.loadOne(ctx, pkg, generation)
+		runtime, err := m.loadOne(ctx, pkg, generation, snapshot.kinds)
 		if err != nil {
 			phase := "load"
 			if _, isSetup := errors.AsType[*setupError](err); isSetup {
@@ -75,13 +59,9 @@ func (m *PluginManager) Load(ctx context.Context, packages []Package) (*Snapshot
 			snapshot.Diagnostics = append(snapshot.Diagnostics, Diagnostic{PluginID: pkg.Name, Phase: phase, Err: err})
 			continue
 		}
-		snapshot.Runtimes = append(snapshot.Runtimes, runtime)
-		snapshot.Tools = append(snapshot.Tools, tools...)
-		for range tools {
-			snapshot.toolRuntimes = append(snapshot.toolRuntimes, runtime)
-		}
+		snapshot.attach(runtime)
 	}
-	registerTools(snapshot)
+	snapshot.register()
 	m.mu.Lock()
 	m.runtimes = append([]*PluginRuntime(nil), snapshot.Runtimes...)
 	m.mu.Unlock()
@@ -99,6 +79,33 @@ func (m *PluginManager) Close() error {
 	m.runtimes = nil
 	m.mu.Unlock()
 	return closeRuntimes(runtimes)
+}
+
+// Discover enumerates the loadable packages under a plugins root: every
+// subdirectory with an src/<name>/init.lua entry is one package named after
+// its directory. The sdk/ library root and directories without an entry file
+// are skipped, so dropping a plugin into the root is enough. A missing root
+// yields no packages.
+func Discover(root string) ([]Package, error) {
+	entries, err := os.ReadDir(root)
+	if err != nil {
+		if os.IsNotExist(err) {
+			return nil, nil
+		}
+		return nil, fmt.Errorf("read plugins root %s: %w", root, err)
+	}
+	packages := make([]Package, 0, len(entries))
+	for _, entry := range entries {
+		if !entry.IsDir() {
+			continue
+		}
+		entryFile := filepath.Join(root, entry.Name(), "src", entry.Name(), "init.lua")
+		if _, err := os.Stat(entryFile); err != nil {
+			continue
+		}
+		packages = append(packages, Package{Name: entry.Name(), Root: entry.Name()})
+	}
+	return packages, nil
 }
 
 func validatePackages(packages []Package) error {
@@ -125,7 +132,8 @@ func (m *PluginManager) loadOne(
 	ctx context.Context,
 	pkg Package,
 	generation uint64,
-) (*PluginRuntime, []tooldef.Tool, error) {
+	kinds []set,
+) (*PluginRuntime, error) {
 	root := pkg.Root
 	if !filepath.IsAbs(root) {
 		root = filepath.Join(m.root, root)
@@ -146,79 +154,32 @@ func (m *PluginManager) loadOne(
 		}
 	}()
 	if err := ctx.Err(); err != nil {
-		return nil, nil, err
+		return nil, err
 	}
-	env.Set("plugin_package_path", lug.String(pluginPackagePath(root)))
+	env.Set("plugin_package_path", lug.String(sdkPackagePath(m.root)+pluginPackagePath(root)))
 	env.Set("plugin_entry", lug.String(pkg.Name))
 	rets, err := lug.DoString(env, `package.path = plugin_package_path
 return require(plugin_entry)`)
 	if err != nil {
-		return nil, nil, fmt.Errorf("require %q: %w", pkg.Name, err)
+		return nil, fmt.Errorf("require %q: %w", pkg.Name, err)
 	}
 	if len(rets) == 0 {
-		return nil, nil, fmt.Errorf("entry %q returned no module", pkg.Name)
+		return nil, fmt.Errorf("entry %q returned no module", pkg.Name)
 	}
 	module := rets[0].Table()
 	if module == nil {
-		return nil, nil, fmt.Errorf("entry %q returned %s, want table", pkg.Name, rets[0].Type())
+		return nil, fmt.Errorf("entry %q returned %s, want table", pkg.Name, rets[0].Type())
 	}
 	metadata, err := readMetadata(module, pkg.Name)
 	if err != nil {
-		return nil, nil, fmt.Errorf("entry %q: %w", pkg.Name, err)
+		return nil, fmt.Errorf("entry %q: %w", pkg.Name, err)
 	}
 	runtime.Metadata = metadata
-	tools, err := setupTools(env, module, runtime)
-	if err != nil {
-		return nil, nil, &setupError{err: fmt.Errorf("entry %q setup: %w", pkg.Name, err)}
+	if err := runSetup(env, module, runtime, kinds); err != nil {
+		return nil, &setupError{err: fmt.Errorf("entry %q setup: %w", pkg.Name, err)}
 	}
 	ok = true
-	return runtime, tools, nil
-}
-
-func registerTools(snapshot *Snapshot) {
-	seen := make(map[string][]int)
-	for i, tool := range snapshot.Tools {
-		seen[tool.Definition.Name] = append(seen[tool.Definition.Name], i)
-	}
-	bad := make(map[*PluginRuntime]bool)
-	for i, tool := range snapshot.Tools {
-		indices := seen[tool.Definition.Name]
-		if len(indices) < 2 || indices[0] != i {
-			continue
-		}
-		for _, duplicate := range indices {
-			runtime := snapshot.toolRuntimes[duplicate]
-			bad[runtime] = true
-			snapshot.Diagnostics = append(
-				snapshot.Diagnostics,
-				Diagnostic{
-					PluginID: runtime.Metadata.ID,
-					Phase:    "register",
-					Err:      fmt.Errorf("duplicate tool name %q", tool.Definition.Name),
-				},
-			)
-		}
-	}
-	if len(bad) == 0 {
-		return
-	}
-	newTools := make([]tooldef.Tool, 0, len(snapshot.Tools))
-	newAssoc := make([]*PluginRuntime, 0, len(snapshot.Tools))
-	newRuntimes := make([]*PluginRuntime, 0, len(snapshot.Runtimes))
-	for i, tool := range snapshot.Tools {
-		if !bad[snapshot.toolRuntimes[i]] {
-			newTools = append(newTools, tool)
-			newAssoc = append(newAssoc, snapshot.toolRuntimes[i])
-		}
-	}
-	for _, runtime := range snapshot.Runtimes {
-		if bad[runtime] {
-			_ = runtime.Close()
-		} else {
-			newRuntimes = append(newRuntimes, runtime)
-		}
-	}
-	snapshot.Tools, snapshot.toolRuntimes, snapshot.Runtimes = newTools, newAssoc, newRuntimes
+	return runtime, nil
 }
 
 func closeRuntimes(runtimes []*PluginRuntime) error {

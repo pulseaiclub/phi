@@ -17,7 +17,7 @@ import (
 	"github.com/pulseaiclub/phi/internal/tools/tooldef"
 )
 
-const schemaMarker = "__phi_plugin_schema"
+const schemaMarker = "__plugin_plugin_schema"
 
 var toolNamePattern = regexp.MustCompile(`^[A-Za-z0-9_.-]+$`)
 
@@ -30,12 +30,6 @@ type luaSchema struct {
 	fields      map[string]*luaSchema
 }
 
-type pendingTool struct {
-	definition core.ToolDefinition
-	schema     *luaSchema
-	run        lug.Value
-}
-
 func schemaTable(kind string) *lug.Table {
 	t := lug.NewTableCap(0, 1)
 	t.Set(lug.String(schemaMarker), lug.String(kind))
@@ -43,64 +37,64 @@ func schemaTable(kind string) *lug.Table {
 }
 
 func schemaFunction(env *lug.Env, name string, fn func([]lug.Value) (lug.Value, error)) lug.Value {
-	lug.Bind(env, name, func(args ...lug.Value) (lug.Value, error) { return fn(args) })
-	value := env.Get(name)
-	env.Set(name, lug.Nil)
-	return value
+	return bindTemp(env, name, func(args ...lug.Value) (lug.Value, error) { return fn(args) })
 }
 
 func makeSchemaAPI(env *lug.Env) *lug.Table {
 	schema := lug.NewTableCap(0, 7)
 	schema.Set(
 		lug.String("string"),
-		schemaFunction(env, "__phi_schema_string", func(args []lug.Value) (lug.Value, error) {
+		schemaFunction(env, "__plugin_schema_string", func(args []lug.Value) (lug.Value, error) {
 			return scalarSchema(args, "string")
 		}),
 	)
 	schema.Set(
 		lug.String("integer"),
-		schemaFunction(env, "__phi_schema_integer", func(args []lug.Value) (lug.Value, error) {
+		schemaFunction(env, "__plugin_schema_integer", func(args []lug.Value) (lug.Value, error) {
 			return scalarSchema(args, "integer")
 		}),
 	)
 	schema.Set(
 		lug.String("number"),
-		schemaFunction(env, "__phi_schema_number", func(args []lug.Value) (lug.Value, error) {
+		schemaFunction(env, "__plugin_schema_number", func(args []lug.Value) (lug.Value, error) {
 			return scalarSchema(args, "number")
 		}),
 	)
 	schema.Set(
 		lug.String("boolean"),
-		schemaFunction(env, "__phi_schema_boolean", func(args []lug.Value) (lug.Value, error) {
+		schemaFunction(env, "__plugin_schema_boolean", func(args []lug.Value) (lug.Value, error) {
 			return scalarSchema(args, "boolean")
 		}),
 	)
-	schema.Set(lug.String("enum"), schemaFunction(env, "__phi_schema_enum", func(args []lug.Value) (lug.Value, error) {
-		if len(args) < 1 || len(args) > 3 {
-			return lug.Nil, errors.New("schema.enum expects values, optional description, and options")
-		}
-		values := args[0].Table()
-		if values == nil || values.Len() == 0 {
-			return lug.Nil, errors.New("schema.enum values must be a non-empty array")
-		}
-		t := schemaTable("enum")
-		copy := lug.NewTableCap(values.Len(), 0)
-		for i := 1; i <= values.Len(); i++ {
-			v := values.Get(lug.Int(int64(i)))
-			if v.Type() != "string" && v.Type() != "number" && v.Type() != "boolean" {
-				return lug.Nil, errors.New("schema.enum values must be strings, numbers, or booleans")
+	schema.Set(
+		lug.String("enum"),
+		schemaFunction(env, "__plugin_schema_enum", func(args []lug.Value) (lug.Value, error) {
+			if len(args) < 1 || len(args) > 3 {
+				return lug.Nil, errors.New("schema.enum expects values, optional description, and options")
 			}
-			copy.Set(lug.Int(int64(i)), v)
-		}
-		t.Set(lug.String("values"), lug.TableVal(copy))
-		if err := applySchemaOptions("enum", t, argOrNil(args, 1), argOrNil(args, 2)); err != nil {
-			return lug.Nil, err
-		}
-		return lug.TableVal(t), nil
-	}))
+			values := args[0].Table()
+			if values == nil || values.Len() == 0 {
+				return lug.Nil, errors.New("schema.enum values must be a non-empty array")
+			}
+			t := schemaTable("enum")
+			copy := lug.NewTableCap(values.Len(), 0)
+			for i := 1; i <= values.Len(); i++ {
+				v := values.Get(lug.Int(int64(i)))
+				if v.Type() != "string" && v.Type() != "number" && v.Type() != "boolean" {
+					return lug.Nil, errors.New("schema.enum values must be strings, numbers, or booleans")
+				}
+				copy.Set(lug.Int(int64(i)), v)
+			}
+			t.Set(lug.String("values"), lug.TableVal(copy))
+			if err := applySchemaOptions("enum", t, argOrNil(args, 1), argOrNil(args, 2)); err != nil {
+				return lug.Nil, err
+			}
+			return lug.TableVal(t), nil
+		}),
+	)
 	schema.Set(
 		lug.String("array"),
-		schemaFunction(env, "__phi_schema_array", func(args []lug.Value) (lug.Value, error) {
+		schemaFunction(env, "__plugin_schema_array", func(args []lug.Value) (lug.Value, error) {
 			if len(args) < 1 || len(args) > 3 {
 				return lug.Nil, errors.New("schema.array expects item, optional description, and options")
 			}
@@ -117,7 +111,7 @@ func makeSchemaAPI(env *lug.Env) *lug.Table {
 	)
 	schema.Set(
 		lug.String("object"),
-		schemaFunction(env, "__phi_schema_object", func(args []lug.Value) (lug.Value, error) {
+		schemaFunction(env, "__plugin_schema_object", func(args []lug.Value) (lug.Value, error) {
 			if len(args) < 1 || len(args) > 3 {
 				return lug.Nil, errors.New("schema.object expects fields, optional description, and options")
 			}
@@ -443,59 +437,51 @@ func jsonValue(value any) (lug.Value, error) {
 	}
 }
 
-func parseTool(table *lug.Table) (pendingTool, error) {
+// parseTool validates one plugin.tool{...} declaration and binds it to runtime.
+func parseTool(table *lug.Table, runtime *PluginRuntime) (tooldef.Tool, error) {
 	allowed := map[string]bool{"name": true, "description": true, "input": true, "readable": true, "run": true}
 	for key, _, ok := table.Next(lug.Nil); ok; key, _, ok = table.Next(key) {
 		name, isString := lug.AsString(key)
 		if !isString || !allowed[name] {
-			return pendingTool{}, fmt.Errorf("tool has unknown field %q", name)
+			return tooldef.Tool{}, fmt.Errorf("tool has unknown field %q", name)
 		}
 	}
 	name, ok := lug.AsString(table.Get(lug.String("name")))
 	if !ok || name == "" || !toolNamePattern.MatchString(name) {
-		return pendingTool{}, errors.New("tool name must match [a-zA-Z0-9_.-]+ and be non-empty")
+		return tooldef.Tool{}, errors.New("tool name must match [a-zA-Z0-9_.-]+ and be non-empty")
 	}
 	description, ok := lug.AsString(table.Get(lug.String("description")))
 	if !ok {
-		return pendingTool{}, fmt.Errorf("tool %q description must be a string", name)
+		return tooldef.Tool{}, fmt.Errorf("tool %q description must be a string", name)
 	}
 	schema, err := compileSchema(toolInputSchema(table.Get(lug.String("input"))), "tool "+name+" input")
 	if err != nil {
-		return pendingTool{}, err
+		return tooldef.Tool{}, err
 	}
-
 	params, err := schemaParameters(schema)
 	if err != nil {
-		return pendingTool{}, fmt.Errorf("tool %q: %w", name, err)
+		return tooldef.Tool{}, fmt.Errorf("tool %q: %w", name, err)
 	}
 	run := table.Get(lug.String("run"))
 	if run.Type() != "function" {
-		return pendingTool{}, fmt.Errorf("tool %q run must be a function", name)
+		return tooldef.Tool{}, fmt.Errorf("tool %q run must be a function", name)
 	}
 	readable := false
 	if value := table.Get(lug.String("readable")); !value.IsNil() {
 		var readableOK bool
 		readable, readableOK = lug.AsBool(value)
 		if !readableOK {
-			return pendingTool{}, fmt.Errorf("tool %q readable must be boolean", name)
+			return tooldef.Tool{}, fmt.Errorf("tool %q readable must be boolean", name)
 		}
 	}
-	return pendingTool{
-		definition: core.ToolDefinition{Name: name, Description: description, Params: params, Readable: readable},
-		schema:     schema,
-		run:        run,
-	}, nil
-}
-
-func (p pendingTool) tool(runtime *PluginRuntime) tooldef.Tool {
 	return tooldef.Tool{
-		Definition: p.definition,
+		Definition: core.ToolDefinition{Name: name, Description: description, Params: params, Readable: readable},
 		Run: func(ctx context.Context, input json.RawMessage) (result tooldef.Result, err error) {
-			luaInput, err := decodeInput(input, p.schema)
+			luaInput, err := decodeInput(input, schema)
 			if err != nil {
 				return tooldef.Result{}, err
 			}
-			return runtime.invoke(ctx, p.run, luaInput)
+			return runtime.invoke(ctx, run, luaInput)
 		},
-	}
+	}, nil
 }

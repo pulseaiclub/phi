@@ -2,7 +2,6 @@ package plugin
 
 import (
 	"context"
-	"errors"
 	"fmt"
 	"path/filepath"
 	"regexp"
@@ -47,27 +46,42 @@ func (r *PluginRuntime) Close() error {
 	return r.closeErr
 }
 
-func (r *PluginRuntime) invoke(ctx context.Context, fn, input lug.Value) (result tooldef.Result, err error) {
+// call invokes fn under the runtime lock with ctx installed for the duration.
+func (r *PluginRuntime) call(ctx context.Context, fn lug.Value, args ...lug.Value) ([]lug.Value, error) {
+	return r.locked(ctx, func() ([]lug.Value, error) {
+		return lug.CallErr(r.Env, fn, args...)
+	})
+}
+
+// locked runs work with the runtime's callback lock held and the caller's
+// context installed. Per-call Go callbacks (emit, ...) must be bound inside
+// the same locked section as the call, or concurrent invocations could swap
+// the bound globals under each other.
+func (r *PluginRuntime) locked(ctx context.Context, work func() ([]lug.Value, error)) (rets []lug.Value, err error) {
 	if err := ctx.Err(); err != nil {
-		return tooldef.Result{}, err
+		return nil, err
 	}
 	r.callbackMu.Lock()
 	defer r.callbackMu.Unlock()
 	if r.Env == nil || r.Env.Closed() {
-		return tooldef.Result{}, fmt.Errorf("plugin %q runtime is closed", r.Metadata.ID)
+		return nil, fmt.Errorf("plugin %q runtime is closed", r.Metadata.ID)
 	}
 	if err := ctx.Err(); err != nil {
-		return tooldef.Result{}, err
+		return nil, err
 	}
 	defer func() {
 		if recovered := recover(); recovered != nil {
-			result = tooldef.Result{}
-			err = fmt.Errorf("plugin %q tool panic: %v", r.Metadata.ID, recovered)
+			rets = nil
+			err = fmt.Errorf("plugin %q callback panic: %v", r.Metadata.ID, recovered)
 		}
 	}()
 	previousContext := r.Env.SetContext(ctx)
 	defer r.Env.SetContext(previousContext)
-	rets, err := lug.CallErr(r.Env, fn, input)
+	return work()
+}
+
+func (r *PluginRuntime) invoke(ctx context.Context, fn, input lug.Value) (result tooldef.Result, err error) {
+	rets, err := r.call(ctx, fn, input)
 	if err != nil {
 		return tooldef.Result{}, fmt.Errorf("plugin %q tool: %w", r.Metadata.ID, err)
 	}
@@ -113,39 +127,13 @@ func pluginPackagePath(root string) string {
 	)
 }
 
-func setupTools(env *lug.Env, module *lug.Table, runtime *PluginRuntime) ([]tooldef.Tool, error) {
-	setup := module.Get(lug.String("setup"))
-	if setup.IsNil() {
-		return nil, nil
-	}
-	if setup.Type() != "function" {
-		return nil, errors.New("setup must be a function")
-	}
-	pending := make([]pendingTool, 0)
-	lug.Bind(env, "__phi_tool", func(args ...lug.Value) (lug.Value, error) {
-		if len(args) != 1 || args[0].Table() == nil {
-			return lug.Nil, errors.New("host.tool expects one table")
-		}
-		tool, err := parseTool(args[0].Table())
-		if err != nil {
-			return lug.Nil, err
-		}
-		pending = append(pending, tool)
-		return lug.Nil, nil
-	})
-	toolFn := env.Get("__phi_tool")
-	env.Set("__phi_tool", lug.Nil)
-	host := lug.NewTableCap(0, 2)
-	host.Set(lug.String("tool"), toolFn)
-	host.Set(lug.String("schema"), lug.TableVal(makeSchemaAPI(env)))
-	if _, err := lug.CallErr(env, setup, lug.TableVal(host)); err != nil {
-		return nil, err
-	}
-	tools := make([]tooldef.Tool, len(pending))
-	for i, tool := range pending {
-		tools[i] = tool.tool(runtime)
-	}
-	return tools, nil
+// sdkPackagePath extends every plugin's package.path with the shared SDK under
+// the manager root so plugins can require("plugin"). Appended last: a package
+// shipping its own plugin module overrides the shared SDK. Entries pointing at
+// a missing directory are simply skipped by require.
+func sdkPackagePath(root string) string {
+	return filepath.Join(root, "sdk", "src", "?.lua") + ";" +
+		filepath.Join(root, "sdk", "src", "?", "init.lua") + ";"
 }
 
 func readMetadata(module *lug.Table, packageName string) (Metadata, error) {

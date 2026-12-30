@@ -16,7 +16,10 @@ type ConfigDoc struct {
 	Models []ModelDoc `yaml:"models"`
 	// Theme names the built-in TUI palette to start with (components.ThemeNames;
 	// aliases and any case are accepted). Empty keeps the product default.
-	Theme     string     `yaml:"theme,omitempty"`
+	Theme string `yaml:"theme,omitempty"`
+	// Plugins lists plugin roots (directories of plugin packages, each with an
+	// optional sdk/ library). Empty loads ~/.phi/plugins when it exists.
+	Plugins   []string   `yaml:"plugins,omitempty"`
 	SkillPath *string    `yaml:"skill_path,omitempty"`
 	Agents    *AgentsDoc `yaml:"agents,omitempty"`
 }
