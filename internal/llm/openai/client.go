@@ -88,6 +88,18 @@ type ThinkingConfig struct {
 type streamChunk struct {
 	Choices []streamChoice `json:"choices"`
 	Usage   *usageWire     `json:"usage,omitempty"`
+	// Error stays raw: endpoints send an object, some a plain string.
+	Error json.RawMessage `json:"error,omitempty"`
+}
+
+// failed reports whether the chunk carries a provider error. Some gateways put
+// a null "error" on every chunk, so an empty value is not a failure.
+func (c streamChunk) failed() bool {
+	switch string(c.Error) {
+	case "", "null", "false", "0", `""`, "{}", "[]":
+		return false
+	}
+	return true
 }
 
 // usageWire is the provider's usage block. Vendors disagree on where cache hits
@@ -364,7 +376,16 @@ func StreamChatCompletion(
 			}
 
 			var chunk streamChunk
-			if err := json.Unmarshal(decodeData, &chunk); err != nil {
+			decodeErr := json.Unmarshal(decodeData, &chunk)
+			// The 200 is already out, so a provider that fails from here on can
+			// only say so inside the stream. This comes before decodeErr because
+			// Unmarshal still fills Error when another field has the wrong type.
+			if chunk.failed() {
+				err := fmt.Errorf("LLM stream error: %s", llm.APIErrorMessage(decodeData))
+				yield(core.StreamEvent{Type: core.StreamEventTypeError, Err: err.Error()}, err)
+				return
+			}
+			if decodeErr != nil {
 				continue
 			}
 			if chunk.Usage != nil {

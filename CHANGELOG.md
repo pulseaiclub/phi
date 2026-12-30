@@ -33,6 +33,10 @@ This project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.htm
 - `grep` and `find` no longer return files from the `.git` directory (sample
   hooks, logs, refs), which could use up the result limit. A `path` inside
   `.git` still works.
+- An error that an OpenAI-compatible provider sends inside the stream, after the
+  HTTP 200, now fails the turn with the provider's message. It used to be
+  dropped, so a cut-off reply counted as complete and `phi run` exited 0
+  ([#784](https://github.com/pulseaiclub/phi/issues/784)).
 
 ### Security
 

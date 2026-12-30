@@ -2,6 +2,7 @@ package openai
 
 import (
 	"encoding/json"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"testing"
@@ -202,4 +203,101 @@ func TestMessageDomainContent(t *testing.T) {
 	_, err = parts.domain()
 	require.Error(t, err)
 	assert.Contains(t, err.Error(), "message content is []interface {}, want string")
+}
+
+// streamChunks serves chunks as one SSE reply and collects what the client
+// yields for it.
+func streamChunks(t *testing.T, chunks ...string) ([]core.StreamEvent, error) {
+	t.Helper()
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.Header().Set("Content-Type", "text/event-stream")
+		for _, chunk := range chunks {
+			_, _ = io.WriteString(w, "data: "+chunk+"\n\n")
+		}
+		_, _ = io.WriteString(w, "data: [DONE]\n\n")
+	}))
+	defer srv.Close()
+
+	cfg := core.ModelConfig{Name: "gateway-model", BaseURL: srv.URL}
+	req := BuildRequest(cfg, "", []core.Message{{Role: core.RoleUser, Content: "hi"}}, nil)
+	var events []core.StreamEvent
+	var streamErr error
+	for ev, err := range StreamChatCompletion(t.Context(), srv.Client(), cfg, req) {
+		events = append(events, ev)
+		streamErr = err
+	}
+	return events, streamErr
+}
+
+func TestStreamErrorInsideSuccessfulResponse(t *testing.T) {
+	const partial = `{"choices":[{"delta":{"role":"assistant","content":"partial"}}]}`
+	cases := []struct {
+		name  string
+		chunk string
+		want  string
+	}{
+		{
+			name:  "error object",
+			chunk: `{"error":{"message":"Overloaded","type":"server_error"}}`,
+			want:  "LLM stream error: Overloaded",
+		},
+		{
+			name: "error next to choices", // the shape OpenRouter documents
+			chunk: `{"error":{"code":502,"message":"Provider disconnected unexpectedly"},` +
+				`"choices":[{"index":0,"delta":{"content":""},"finish_reason":"error"}]}`,
+			want: "LLM stream error: Provider disconnected unexpectedly",
+		},
+		{
+			name:  "plain string",
+			chunk: `{"error":"model crashed"}`,
+			want:  "LLM stream error: model crashed",
+		},
+		{
+			name:  "no message",
+			chunk: `{"error":{"code":"overloaded"}}`,
+			want:  `LLM stream error: {"error":{"code":"overloaded"}}`,
+		},
+		{
+			name:  "raw tab in the message",
+			chunk: "{\"error\":{\"message\":\"out of\tmemory\"}}",
+			want:  "LLM stream error: out of memory",
+		},
+		{
+			name:  "another field has the wrong type",
+			chunk: `{"choices":"","error":{"message":"Overloaded"}}`,
+			want:  "LLM stream error: Overloaded",
+		},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			events, err := streamChunks(t, partial, tc.chunk)
+			require.EqualError(t, err, tc.want)
+			require.Len(t, events, 2)
+			assert.Equal(t, "partial", events[0].Delta.Content)
+			assert.Equal(t, core.StreamEventTypeError, events[1].Type)
+			assert.Equal(t, tc.want, events[1].Err)
+			assert.Nil(t, events[1].Final, "stream failure must not produce an assistant completion")
+
+			// The error can also be the first and only event.
+			events, err = streamChunks(t, tc.chunk)
+			require.EqualError(t, err, tc.want)
+			require.Len(t, events, 1)
+		})
+	}
+}
+
+// Some gateways put a null "error" on every chunk of a healthy reply.
+func TestStreamIgnoresEmptyError(t *testing.T) {
+	for _, empty := range []string{`null`, `false`, `0`, `""`, `{}`, `[]`} {
+		t.Run(empty, func(t *testing.T) {
+			events, err := streamChunks(t,
+				`{"error":`+empty+`,"choices":[{"delta":{"role":"assistant","content":"all "}}]}`,
+				`{"error":`+empty+`,"choices":[{"delta":{"content":"good"}}]}`,
+			)
+			require.NoError(t, err)
+			require.Len(t, events, 3)
+			require.NotNil(t, events[2].Final)
+			assert.Equal(t, "all good", events[2].Final.Content)
+		})
+	}
 }
