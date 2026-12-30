@@ -50,7 +50,7 @@ func schemaFunction(env *lug.Env, name string, fn func([]lug.Value) (lug.Value, 
 }
 
 func makeSchemaAPI(env *lug.Env) *lug.Table {
-	schema := lug.NewTableCap(0, 8)
+	schema := lug.NewTableCap(0, 7)
 	schema.Set(
 		lug.String("string"),
 		schemaFunction(env, "__phi_schema_string", func(args []lug.Value) (lug.Value, error) {
@@ -76,8 +76,8 @@ func makeSchemaAPI(env *lug.Env) *lug.Table {
 		}),
 	)
 	schema.Set(lug.String("enum"), schemaFunction(env, "__phi_schema_enum", func(args []lug.Value) (lug.Value, error) {
-		if len(args) != 1 && len(args) != 2 {
-			return lug.Nil, errors.New("schema.enum expects values and optional description")
+		if len(args) < 1 || len(args) > 3 {
+			return lug.Nil, errors.New("schema.enum expects values, optional description, and options")
 		}
 		values := args[0].Table()
 		if values == nil || values.Len() == 0 {
@@ -93,32 +93,24 @@ func makeSchemaAPI(env *lug.Env) *lug.Table {
 			copy.Set(lug.Int(int64(i)), v)
 		}
 		t.Set(lug.String("values"), lug.TableVal(copy))
-		if len(args) == 2 {
-			description, ok := lug.AsString(args[1])
-			if !ok {
-				return lug.Nil, errors.New("schema.enum description must be a string")
-			}
-			t.Set(lug.String("description"), lug.String(description))
+		if err := applySchemaOptions("enum", t, argOrNil(args, 1), argOrNil(args, 2)); err != nil {
+			return lug.Nil, err
 		}
 		return lug.TableVal(t), nil
 	}))
 	schema.Set(
 		lug.String("array"),
 		schemaFunction(env, "__phi_schema_array", func(args []lug.Value) (lug.Value, error) {
-			if len(args) != 1 && len(args) != 2 {
-				return lug.Nil, errors.New("schema.array expects item and optional description")
+			if len(args) < 1 || len(args) > 3 {
+				return lug.Nil, errors.New("schema.array expects item, optional description, and options")
 			}
 			if args[0].Table() == nil || args[0].Table().Get(lug.String(schemaMarker)).IsNil() {
 				return lug.Nil, errors.New("schema.array item must be a schema")
 			}
 			t := schemaTable("array")
 			t.Set(lug.String("item"), args[0])
-			if len(args) == 2 {
-				description, ok := lug.AsString(args[1])
-				if !ok {
-					return lug.Nil, errors.New("schema.array description must be a string")
-				}
-				t.Set(lug.String("description"), lug.String(description))
+			if err := applySchemaOptions("array", t, argOrNil(args, 1), argOrNil(args, 2)); err != nil {
+				return lug.Nil, err
 			}
 			return lug.TableVal(t), nil
 		}),
@@ -126,8 +118,8 @@ func makeSchemaAPI(env *lug.Env) *lug.Table {
 	schema.Set(
 		lug.String("object"),
 		schemaFunction(env, "__phi_schema_object", func(args []lug.Value) (lug.Value, error) {
-			if len(args) != 1 && len(args) != 2 {
-				return lug.Nil, errors.New("schema.object expects fields and optional description")
+			if len(args) < 1 || len(args) > 3 {
+				return lug.Nil, errors.New("schema.object expects fields, optional description, and options")
 			}
 			fields := args[0].Table()
 			if fields == nil {
@@ -135,43 +127,77 @@ func makeSchemaAPI(env *lug.Env) *lug.Table {
 			}
 			t := schemaTable("object")
 			t.Set(lug.String("fields"), args[0])
-			if len(args) == 2 {
-				description, ok := lug.AsString(args[1])
-				if !ok {
-					return lug.Nil, errors.New("schema.object description must be a string")
-				}
-				t.Set(lug.String("description"), lug.String(description))
+			if err := applySchemaOptions("object", t, argOrNil(args, 1), argOrNil(args, 2)); err != nil {
+				return lug.Nil, err
 			}
-			return lug.TableVal(t), nil
-		}),
-	)
-	schema.Set(
-		lug.String("optional"),
-		schemaFunction(env, "__phi_schema_optional", func(args []lug.Value) (lug.Value, error) {
-			if len(args) != 1 || args[0].Table() == nil || args[0].Table().Get(lug.String(schemaMarker)).IsNil() {
-				return lug.Nil, errors.New("schema.optional expects a schema")
-			}
-			t := schemaTable("optional")
-			t.Set(lug.String("schema"), args[0])
 			return lug.TableVal(t), nil
 		}),
 	)
 	return schema
 }
 
+func argOrNil(args []lug.Value, i int) lug.Value {
+	if i < len(args) {
+		return args[i]
+	}
+	return lug.Nil
+}
+
+// applySchemaOptions reads the shared constructor tail: an optional description
+// string followed by an options table (currently only `optional = true`).
+func applySchemaOptions(kind string, t *lug.Table, description, opts lug.Value) error {
+	if !description.IsNil() {
+		text, ok := lug.AsString(description)
+		if !ok {
+			return fmt.Errorf("schema.%s description must be a string", kind)
+		}
+		t.Set(lug.String("description"), lug.String(text))
+	}
+	if opts.IsNil() {
+		return nil
+	}
+	options := opts.Table()
+	if options == nil {
+		return fmt.Errorf("schema.%s options must be a table", kind)
+	}
+	for key, value, ok := options.Next(lug.Nil); ok; key, value, ok = options.Next(key) {
+		name, isString := lug.AsString(key)
+		if !isString || name != "optional" {
+			return fmt.Errorf("schema.%s options has unknown field %q", kind, name)
+		}
+		optional, ok := lug.AsBool(value)
+		if !ok {
+			return fmt.Errorf("schema.%s options optional must be a boolean", kind)
+		}
+		if optional {
+			t.Set(lug.String("optional"), lug.Bool(true))
+		}
+	}
+	return nil
+}
+
+// scalarSchema builds a leaf schema: (description?, options?).
 func scalarSchema(args []lug.Value, kind string) (lug.Value, error) {
-	if len(args) > 1 {
-		return lug.Nil, fmt.Errorf("schema.%s expects an optional description", kind)
+	if len(args) > 2 {
+		return lug.Nil, fmt.Errorf("schema.%s expects an optional description and options", kind)
 	}
 	t := schemaTable(kind)
-	if len(args) == 1 {
-		description, ok := lug.AsString(args[0])
-		if !ok {
-			return lug.Nil, fmt.Errorf("schema.%s description must be a string", kind)
-		}
-		t.Set(lug.String("description"), lug.String(description))
+	if err := applySchemaOptions(kind, t, argOrNil(args, 0), argOrNil(args, 1)); err != nil {
+		return lug.Nil, err
 	}
 	return lug.TableVal(t), nil
+}
+
+// toolInputSchema lets tools declare `input = { field = schema }`: a plain
+// fields table (no schema marker) is wrapped as an object schema.
+func toolInputSchema(value lug.Value) lug.Value {
+	t := value.Table()
+	if t == nil || !t.Get(lug.String(schemaMarker)).IsNil() {
+		return value
+	}
+	obj := schemaTable("object")
+	obj.Set(lug.String("fields"), value)
+	return lug.TableVal(obj)
 }
 
 func compileSchema(value lug.Value, path string) (*luaSchema, error) {
@@ -189,6 +215,13 @@ func compileSchema(value lug.Value, path string) (*luaSchema, error) {
 		result.description, ok = lug.AsString(description)
 		if !ok {
 			return nil, fmt.Errorf("%s description must be a string", path)
+		}
+	}
+	if flag := table.Get(lug.String("optional")); !flag.IsNil() {
+		var ok bool
+		result.optional, ok = lug.AsBool(flag)
+		if !ok {
+			return nil, fmt.Errorf("%s optional must be a boolean", path)
 		}
 	}
 	switch kind {
@@ -231,13 +264,6 @@ func compileSchema(value lug.Value, path string) (*luaSchema, error) {
 			}
 			result.fields[name] = field
 		}
-	case "optional":
-		inner, err := compileSchema(table.Get(lug.String("schema")), path)
-		if err != nil {
-			return nil, err
-		}
-		inner.optional = true
-		return inner, nil
 	default:
 		return nil, fmt.Errorf("%s has unknown schema kind %q", path, kind)
 	}
@@ -433,10 +459,11 @@ func parseTool(table *lug.Table) (pendingTool, error) {
 	if !ok {
 		return pendingTool{}, fmt.Errorf("tool %q description must be a string", name)
 	}
-	schema, err := compileSchema(table.Get(lug.String("input")), "tool "+name+" input")
+	schema, err := compileSchema(toolInputSchema(table.Get(lug.String("input"))), "tool "+name+" input")
 	if err != nil {
 		return pendingTool{}, err
 	}
+
 	params, err := schemaParameters(schema)
 	if err != nil {
 		return pendingTool{}, fmt.Errorf("tool %q: %w", name, err)

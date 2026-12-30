@@ -119,10 +119,10 @@ local M = { id = "tools", api = 1 }
 M.setup = function(host)
   host.tool({
     name = "echo", description = "echo value", readable = true,
-    input = host.schema.object({
+    input = {
       value = host.schema.string("the value"),
-      mode = host.schema.optional(host.schema.enum({"fast", "slow"}, "mode")),
-    }),
+      mode = host.schema.enum({"fast", "slow"}, "mode", {optional = true}),
+    },
     run = function(input)
       return input.value
     end,
@@ -170,24 +170,33 @@ M.setup = function(host)
 end
 return M
 `)
+	writePlugin(t, root, "bad-opts", `
+local M = { id = "bad-opts", api = 1 }
+M.setup = function(host)
+  host.tool({name = "bad-opts", description = "bad", input = {x = host.schema.string("d", {bogus = true})}, run = function() return "x" end})
+end
+return M
+`)
 
 	manager := NewPluginManager(root)
 	snapshot, err := manager.Load(t.Context(), []Package{
 		{Name: "missing", Root: "missing"},
 		{Name: "not-function", Root: "not-function"},
 		{Name: "partial", Root: "partial"},
+		{Name: "bad-opts", Root: "bad-opts"},
 	})
 	require.NoError(t, err)
 	assert.Len(t, snapshot.Runtimes, 1)
 	assert.Equal(t, "missing", snapshot.Runtimes[0].Metadata.ID)
 	assert.Empty(t, snapshot.Tools)
-	require.Len(t, snapshot.Diagnostics, 2)
+	require.Len(t, snapshot.Diagnostics, 3)
 	phases := map[string]string{}
 	for _, diagnostic := range snapshot.Diagnostics {
 		phases[diagnostic.PluginID] = diagnostic.Phase
 	}
 	assert.Equal(t, "setup", phases["not-function"])
 	assert.Equal(t, "setup", phases["partial"])
+	assert.Equal(t, "setup", phases["bad-opts"])
 }
 
 func TestPluginDuplicateToolsDiscardAllConflictingPlugins(t *testing.T) {
@@ -353,6 +362,37 @@ return M
 	}
 	assert.Equal(t, original, snapshot.Runtimes[0].Env.Context())
 	assert.NoError(t, manager.Close())
+}
+
+// Regression guard: example plugins must stay valid Lua 5.4 and load through
+// the real manager, not just parse in an editor.
+func TestExamplePluginsLoad(t *testing.T) {
+	examples := filepath.Join("..", "..", "examples", "plugins")
+	entries, err := os.ReadDir(examples)
+	require.NoError(t, err)
+	packages := make([]Package, 0, len(entries))
+	for _, entry := range entries {
+		if entry.IsDir() {
+			packages = append(packages, Package{Name: entry.Name(), Root: entry.Name()})
+		}
+	}
+	require.NotEmpty(t, packages)
+
+	manager := NewPluginManager(examples)
+	snapshot, err := manager.Load(t.Context(), packages)
+	require.NoError(t, err)
+	assert.Empty(t, snapshot.Diagnostics)
+	require.Len(t, snapshot.Tools, 1)
+	tool := snapshot.Tools[0]
+	require.Equal(t, "hello", tool.Definition.Name)
+	result, err := tool.Run(t.Context(), json.RawMessage(`{"name":"world"}`))
+	require.NoError(t, err)
+	assert.Equal(t, "Hello, world!", result.Content)
+	result, err = tool.Run(t.Context(), json.RawMessage(`{"name":"world","punctuation":"?"}`))
+	require.NoError(t, err)
+	assert.Equal(t, "Hello, world?", result.Content)
+
+	require.NoError(t, manager.Close())
 }
 
 func pluginWithTool(pluginID, toolName string) string {
