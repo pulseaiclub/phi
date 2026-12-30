@@ -39,24 +39,19 @@ func ParseDataStream(body io.Reader) iter.Seq2[[]byte, error] {
 		scanner.Buffer(*bufPtr, MaxSSETokenSize)
 
 		prefix := []byte(sseDataPrefix)
-		// plain collects the lines that are not SSE, up to the next payload or to
-		// a line that starts with "{": a new object, since nested ones are indented.
-		var plain []byte
+		var plain []byte // the lines since the last payload that are not SSE
 		for scanner.Scan() {
 			line := scanner.Bytes()
-			isData := bytes.HasPrefix(line, prefix)
-			if isData || bytes.HasPrefix(line, []byte("{")) {
-				if obj := jsonError(plain); obj != nil && !yield(obj, nil) {
-					return
-				}
-				plain = plain[:0]
-			}
-			if !isData {
+			if !bytes.HasPrefix(line, prefix) {
 				if !isSSELine(line) && len(plain) < MaxSSETokenSize {
 					plain = append(append(plain, line...), '\n')
 				}
 				continue
 			}
+			if !yieldJSONErrors(plain, yield) {
+				return
+			}
+			plain = plain[:0]
 			data := line[len(prefix):]
 			if len(data) > 0 && data[0] == ' ' {
 				data = data[1:]
@@ -66,7 +61,7 @@ func ParseDataStream(body io.Reader) iter.Seq2[[]byte, error] {
 			}
 		}
 		// Before the read error: a provider that fails may also cut the connection.
-		if obj := jsonError(plain); obj != nil && !yield(obj, nil) {
+		if !yieldJSONErrors(plain, yield) {
 			return
 		}
 		if err := scanner.Err(); err != nil {
@@ -86,20 +81,24 @@ func isSSELine(line []byte) bool {
 	return false
 }
 
-// jsonError returns the JSON object at the start of plain if it has an "error"
-// that is not null, else nil. Other empty values are left to the caller, as in
-// an event.
-func jsonError(plain []byte) []byte {
+// yieldJSONErrors yields the JSON objects at the start of plain that have an
+// "error" that is not null, and reports whether to go on. Other empty values are
+// left to the caller, as in an event. An object after other text does not count:
+// it may be a part of JSON that is broken or cut off.
+func yieldJSONErrors(plain []byte, yield func([]byte, error) bool) bool {
 	if len(plain) == 0 {
-		return nil
-	}
-	var obj struct {
-		Error any `json:"error"`
+		return true
 	}
 	dec := json.NewDecoder(bytes.NewReader(plain))
-	_ = dec.Decode(&obj)
-	if obj.Error == nil {
-		return nil
+	for start := int64(0); ; start = dec.InputOffset() {
+		var obj struct {
+			Error any `json:"error"`
+		}
+		if dec.Decode(&obj) != nil {
+			return true
+		}
+		if obj.Error != nil && !yield(bytes.TrimSpace(plain[start:dec.InputOffset()]), nil) {
+			return false
+		}
 	}
-	return plain[:dec.InputOffset()]
 }

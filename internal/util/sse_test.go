@@ -101,6 +101,11 @@ func TestParseDataStream(t *testing.T) {
 			want: []string{"one", "{\n  \"error\": {\n    \"code\": 503\n  }\n}"},
 		},
 		{
+			name: "JSON error without indentation",
+			body: "{\n\"error\":\n{\n\"code\": 503\n}\n}\n",
+			want: []string{"{\n\"error\":\n{\n\"code\": 503\n}\n}"},
+		},
+		{
 			name: "JSON error as the whole body",
 			body: `{"error":"overloaded"}`,
 			want: []string{`{"error":"overloaded"}`},
@@ -111,8 +116,8 @@ func TestParseDataStream(t *testing.T) {
 			want: []string{`{"error":"overloaded"}`, "[DONE]"},
 		},
 		{
-			name: "text around a JSON error",
-			body: "ping\n" + `{"error":"overloaded"}` + "\nupstream closed\n",
+			name: "text after a JSON error",
+			body: `{"error":"overloaded"}` + "\nupstream closed\n",
 			want: []string{`{"error":"overloaded"}`},
 		},
 		{
@@ -230,7 +235,10 @@ func TestParseDataStreamSkipsOtherPlainText(t *testing.T) {
 		"not JSON":             "<html>Bad gateway</html>",
 		"truncated JSON":       `{"error":{"message":"overl`,
 		"object without error": `{"choices":[]}`,
-		"error further inside": `{"choices":[{"error":"overloaded"}]}`,
+		"error further inside": "{\"choices\":[\n{\"error\":\"overloaded\"}\n]}",
+		"error in broken JSON": "{\"choices\":[\n{\"error\":\"overloaded\"},\n]}",
+		"error in cut JSON":    "{\"choices\":[\n{\"error\":\"overloaded\"}",
+		"rest of an event":     "\"choices\":[\n{\"error\":\"overloaded\"}\n]}",
 		"null error":           `{"error":null,"choices":[]}`,
 		"longer than an event": "{\n" + padding + `"error":"overloaded"}`,
 	}
