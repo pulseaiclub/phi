@@ -141,6 +141,16 @@ func TestProcessStreamErrorShapes(t *testing.T) {
 			want: "Error Code server_error: Overloaded",
 		},
 		{
+			name: "event with a nested message",
+			body: `data: {"type":"error","error":{"type":"server_error","code":null,"message":"Overloaded"}}`,
+			want: "Overloaded",
+		},
+		{
+			name: "event without a message",
+			body: `data: {"type":"error","error":null}`,
+			want: "unknown Responses stream error",
+		},
+		{
 			name: "event without type",
 			body: `data: {"error":{"message":"Overloaded"}}`,
 			want: "LLM stream error: Overloaded",
@@ -154,6 +164,11 @@ func TestProcessStreamErrorShapes(t *testing.T) {
 			name: "JSON without data:",
 			body: `{"error":{"message":"Overloaded"}}`,
 			want: "LLM stream error: Overloaded",
+		},
+		{
+			name: "event without data:",
+			body: `{"type":"error","error":{"message":"Overloaded"}}`,
+			want: "Overloaded",
 		},
 	}
 	for _, tc := range cases {

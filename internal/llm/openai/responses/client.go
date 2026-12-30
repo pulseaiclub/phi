@@ -330,6 +330,10 @@ func processStream(body io.Reader, yield func(core.StreamEvent, error) bool) {
 
 		case "error":
 			msg := ev.Message
+			if msg == "" && ev.Error != nil {
+				// OpenAI can nest it, unlike in its API reference.
+				msg = llm.APIErrorMessage(payload)
+			}
 			if msg == "" {
 				msg = "unknown Responses stream error"
 			}
