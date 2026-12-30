@@ -9,7 +9,6 @@ import (
 	"strings"
 
 	"github.com/pulseaiclub/phi/internal/core"
-	"github.com/pulseaiclub/phi/internal/extension"
 	"github.com/pulseaiclub/phi/internal/job"
 	"github.com/pulseaiclub/phi/internal/session"
 	"github.com/pulseaiclub/phi/internal/tools/tooldef"
@@ -18,23 +17,18 @@ import (
 // EngineRunner runs a child [Engine.Loop] as a [job.Runner].
 //
 // Each Run creates a fresh Engine with a persisted session under <job.Dir>/session/.
-// Child engines do not receive Jobs, so they have no agent_* tools, and they
-// never inherit the parent's RegisterTool tools. The job manager supplies a
-// model snapshot for each run.
+// Child engines do not receive Jobs, so they have no agent_* tools. The job
+// manager supplies a model snapshot for each run.
 //
-// The zero value is valid: role spec tools (see SpecForRole) and no extensions.
+// The zero value uses the role spec tools (see SpecForRole).
 type EngineRunner struct {
-	tools  []tooldef.Tool
-	getExt func() extension.Extensions
+	tools []tooldef.Tool
 }
 
 // NewEngineRunner builds a runner for sub-agent jobs. tools replaces the role
-// spec tools when non-nil. getExt supplies the parent's extension runner so
-// tool_call handlers apply to children; it is called on every run, so pass a
-// live getter and a reload reaches sub-agents too. A nil getExt disables
-// extensions in children.
-func NewEngineRunner(tools []tooldef.Tool, getExt func() extension.Extensions) EngineRunner {
-	return EngineRunner{tools: tools, getExt: getExt}
+// spec tools when non-nil.
+func NewEngineRunner(tools []tooldef.Tool) EngineRunner {
+	return EngineRunner{tools: tools}
 }
 
 // Run implements [job.Runner]: it streams job.EventProgress updates while the
@@ -132,11 +126,6 @@ func (r EngineRunner) newEngine(meta job.Meta, cfg core.ModelConfig, spec ChildS
 		toolList = spec.Tools
 	}
 
-	var extRunner extension.Extensions
-	if r.getExt != nil {
-		extRunner = r.getExt()
-	}
-
 	sess, err := NewSession(
 		WithCwd(cwd),
 		WithSessionDir(filepath.Join(meta.Dir, "session")),
@@ -146,8 +135,6 @@ func (r EngineRunner) newEngine(meta job.Meta, cfg core.ModelConfig, spec ChildS
 	if err != nil {
 		return nil, err
 	}
-	// A child inherits the runner (tool_call handlers) but no capability:
-	// no MCP pool, no jobs, and the role tool list verbatim — extension tools
-	// are never inherited.
-	return Runtime{}.NewEngineWithTools(cfg, sess, extRunner, toolList)
+	// A child has no MCP pool, no jobs, and uses the role tool list verbatim.
+	return Runtime{}.NewEngineWithTools(cfg, sess, toolList)
 }

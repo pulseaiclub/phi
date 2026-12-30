@@ -10,16 +10,6 @@ import (
 	"github.com/pulseaiclub/phi/internal/components"
 )
 
-func TestDrawExtensionStatus(t *testing.T) {
-	f := NewFooterChrome(components.DefaultTheme())
-	row := components.SurfaceText(f.Draw(components.DrawContext{Method: xui.WidthUnicode}, 40, State{
-		ExtensionStatus: " review ",
-	}))
-	assert.Contains(t, row, "review")
-	assert.NotContains(t, row, "job")
-	assert.NotContains(t, row, "Stopped")
-}
-
 func TestDrawEmptyFooter(t *testing.T) {
 	f := NewFooterChrome(components.DefaultTheme())
 
@@ -36,12 +26,11 @@ func TestDrawUpdateHintStaysRightAligned(t *testing.T) {
 	assert.True(t, strings.HasSuffix(strings.TrimSpace(row), "v1.2.3 available"), "hint hugs the right edge")
 }
 
-// A hint that cannot fit beside the status is dropped, not clipped into it.
+// A hint too wide for the footer is dropped, not clipped.
 func TestDrawUpdateHintDroppedWhenItCannotFit(t *testing.T) {
 	f := NewFooterChrome(components.DefaultTheme())
 	row := components.SurfaceText(f.Draw(components.DrawContext{Method: xui.WidthUnicode}, 12, State{
-		ExtensionStatus: "working",
-		UpdateHint:      "v9.9.9 available",
+		UpdateHint: "v9.9.9 available",
 	}))
 	assert.NotContains(t, row, "available")
 }

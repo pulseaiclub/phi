@@ -8,12 +8,12 @@ import (
 )
 
 func TestNamespacedURL(t *testing.T) {
-	input := "MCP://plugin:name/a%20b/../c?x=1&x=2#part"
+	input := "MCP://scoped:name/a%20b/../c?x=1&x=2#part"
 	u, err := ParseInternalURL(input)
 	require.NoError(t, err)
 	assert.Equal(t, "mcp:", u.Protocol)
-	assert.Equal(t, "plugin:name", u.Host)
-	assert.Equal(t, "plugin:name", u.RawHost)
+	assert.Equal(t, "scoped:name", u.Host)
+	assert.Equal(t, "scoped:name", u.RawHost)
 	assert.Equal(t, "/a%20b/../c", u.RawPathname)
 	assert.Equal(t, u.RawPathname, u.Pathname)
 	assert.Equal(t, "?x=1&x=2", u.Search)

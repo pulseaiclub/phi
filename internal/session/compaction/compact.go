@@ -3,7 +3,6 @@ package compaction
 import (
 	"context"
 	"fmt"
-	"maps"
 	"slices"
 	"strings"
 	"sync"
@@ -29,10 +28,8 @@ type CompactionPreparation struct {
 	// It only decides when compaction starts; it does not size the summary.
 	ReserveTokens int
 	// Limits size each summary request from the model's output limit.
-	Limits OutputLimits
-	// PreviousPreserveData carries hook preserveData forward across compaction rounds.
-	PreviousPreserveData map[string]any
-	FileOps              FileOperation
+	Limits  OutputLimits
+	FileOps FileOperation
 }
 
 // PrepareCompact analyzes pathEntries and settings to decide what to
@@ -115,7 +112,6 @@ func PrepareCompact(
 
 	previousSummary := ""
 	previousFileOperations := ""
-	var previousPreserveData map[string]any
 	if preCompactionIndex >= 0 {
 		prevCompaction := pathEntries[preCompactionIndex].(session.CompactionEntry)
 		previousSummary = prevCompaction.Compaction.Summary
@@ -123,7 +119,6 @@ func PrepareCompact(
 			prevCompaction.Compaction.Details.ReadFiles,
 			prevCompaction.Compaction.Details.ModifiedFiles,
 		)
-		previousPreserveData = prevCompaction.Compaction.PreserveData
 	}
 
 	// File operations must cover every bucket the cut drops, which is the history
@@ -148,7 +143,6 @@ func PrepareCompact(
 		TokensBefore:           tokenBefore,
 		PreviousSummary:        previousSummary,
 		PreviousFileOperations: previousFileOperations,
-		PreviousPreserveData:   previousPreserveData,
 		FileOps:                *fileOps,
 		IsMidTurnCut:           cutPoint.isMidTurnCut,
 		ReserveTokens:          settings.reverseTokens,
@@ -181,11 +175,6 @@ func Compact(
 		summary += fileOperations // formatFileOperations returns its own separator
 	}
 
-	var preserveData map[string]any
-	if preparation.PreviousPreserveData != nil {
-		preserveData = maps.Clone(preparation.PreviousPreserveData)
-	}
-
 	return session.Compaction{
 		Summary:          summary,
 		FirstKeptEntryID: preparation.FirstKeptEntryId,
@@ -194,7 +183,6 @@ func Compact(
 			ReadFiles:     readFiles,
 			ModifiedFiles: modifiedFiles,
 		},
-		PreserveData: preserveData,
 	}, nil
 }
 

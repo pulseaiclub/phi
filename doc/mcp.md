@@ -48,7 +48,7 @@ User prompt
   → ls mcp://<server>/tools/
   → lazy Client → spawn → initialize → tools/list → names only
   → read mcp://<server>/tools/<tool> → compact param summary
-  → write mcp://… + JSON args → Executor → PreHooks → tools/call → result to model
+  → write mcp://… + JSON args → Executor → tools/call → result to model
 ```
 
 Human CLI and the agent share the same `internal/mcp` stack:

@@ -43,7 +43,6 @@ func TestRunLoopTimeoutCancelsLLMRequest(t *testing.T) {
 		},
 		sess,
 		nil,
-		nil,
 	)
 	require.NoError(t, err)
 

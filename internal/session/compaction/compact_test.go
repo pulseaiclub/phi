@@ -118,7 +118,6 @@ func TestPrepareCompact_NoPreviousCompaction_SplitsByKeepRecentTokens(t *testing
 	// estimated message sizes the cut uses.
 	assert.Equal(t, 20, prep.TokensBefore)
 	assert.Empty(t, prep.PreviousSummary)
-	assert.Nil(t, prep.PreviousPreserveData)
 }
 
 // Everything fits in keepRecentTokens, so there is nothing to summarize: the
@@ -140,14 +139,11 @@ func TestPrepareCompact_UnderTokenLimit_ReturnsEmptyPreparation(t *testing.T) {
 	assert.Empty(t, prep.TurnPrefixMessages)
 }
 
-func TestPrepareCompact_WithPreviousCompaction_SetsSummaryAndPreserveData(t *testing.T) {
+func TestPrepareCompact_WithPreviousCompaction_SetsSummary(t *testing.T) {
 	entries := []session.MessageEntry{
 		session.CompactionEntry{
 			SessionBaseEntry: session.SessionBaseEntry{ID: "comp1"},
-			Compaction: session.Compaction{
-				Summary:      "old summary",
-				PreserveData: map[string]any{"k": "v"},
-			},
+			Compaction:       session.Compaction{Summary: "old summary"},
 		},
 		msgEntry("e1", core.RoleUser, 10, 0),
 		msgEntry("e2", core.RoleAssistant, 10, 10),
@@ -163,7 +159,6 @@ func TestPrepareCompact_WithPreviousCompaction_SetsSummaryAndPreserveData(t *tes
 	require.NoError(t, err)
 	require.NotNil(t, prep)
 	assert.Equal(t, "old summary", prep.PreviousSummary)
-	assert.Equal(t, map[string]any{"k": "v"}, prep.PreviousPreserveData)
 	assert.Equal(t, "e3", prep.FirstKeptEntryId)
 	assert.False(t, prep.IsMidTurnCut)
 	assert.Len(t, prep.MessagesToSummarize, 2)
@@ -337,54 +332,4 @@ func TestCompact_AppendsFileOpsBlock(t *testing.T) {
 	assert.NotContains(t, comp.Summary, "\n\n\n\n")
 	assert.Equal(t, []string{"history.go", "prefix.go"}, comp.Details.ModifiedFiles)
 	assert.Empty(t, comp.Details.ReadFiles)
-}
-
-func TestCompact_PreservesDataAcrossRounds(t *testing.T) {
-	preserveData := map[string]any{"hook_key": "val1", "count": 42}
-	entries := []session.MessageEntry{
-		session.CompactionEntry{
-			SessionBaseEntry: session.SessionBaseEntry{ID: "comp0"},
-			Compaction: session.Compaction{
-				Summary:      "initial summary",
-				PreserveData: preserveData,
-			},
-		},
-		msgEntry("e1", core.RoleUser, 10, 0),
-		msgEntry("e2", core.RoleAssistant, 10, 10),
-		msgEntry("e3", core.RoleUser, 10, 0),
-		msgEntry("e4", core.RoleAssistant, 10, 40),
-	}
-
-	settings := Settings{keepRecentTokens: 20}
-	compactor := &captureCompactor{text: "round 1 summary"}
-
-	// Round 1
-	prep1, err := PrepareCompact(entries, settings)
-	require.NoError(t, err)
-	assert.Equal(t, preserveData, prep1.PreviousPreserveData)
-
-	comp1, err := Compact(t.Context(), *prep1, compactor)
-	require.NoError(t, err)
-	assert.Equal(t, preserveData, comp1.PreserveData, "round 1 compaction must preserve data")
-
-	// Round 2: append comp1 and more messages to entries
-	round2Entries := []session.MessageEntry{
-		session.CompactionEntry{
-			SessionBaseEntry: session.SessionBaseEntry{ID: "comp1"},
-			Compaction:       comp1,
-		},
-		msgEntry("e5", core.RoleUser, 10, 0),
-		msgEntry("e6", core.RoleAssistant, 10, 10),
-		msgEntry("e7", core.RoleUser, 10, 0),
-		msgEntry("e8", core.RoleAssistant, 10, 40),
-	}
-
-	compactor2 := &captureCompactor{text: "round 2 summary"}
-	prep2, err := PrepareCompact(round2Entries, settings)
-	require.NoError(t, err)
-	assert.Equal(t, preserveData, prep2.PreviousPreserveData, "round 2 preparation must see previous preserve data")
-
-	comp2, err := Compact(t.Context(), *prep2, compactor2)
-	require.NoError(t, err)
-	assert.Equal(t, preserveData, comp2.PreserveData, "round 2 compaction must preserve data across rounds")
 }

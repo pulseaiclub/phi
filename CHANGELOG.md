@@ -14,6 +14,8 @@ This project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.htm
 
 ### Removed
 
+- Removed the PXB extension/plugin runtime, SDKs, CLI, and documentation.
+
 ### Changed
 
 - `/diff last@N` now reviews the Nth most recent commit, so `last@1` is the

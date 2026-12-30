@@ -1,5 +1,5 @@
-// Package footer draws the bottom row: an optional extension status on the left
-// and an optional update hint on the right. The composer's status and token
+// Package footer draws the bottom row with an optional update hint on the
+// right. The composer's status and token
 // readout is not a footer: it belongs to the composer frame (composer.Status).
 package footer
 
@@ -19,8 +19,7 @@ type FooterChrome struct {
 
 // State contains the ambient text rendered on the bottom row.
 type State struct {
-	ExtensionStatus string
-	UpdateHint      string
+	UpdateHint string
 }
 
 // NewFooterChrome builds footer drawing configuration.
@@ -36,15 +35,7 @@ func (f *FooterChrome) SetTheme(th components.Theme) {
 // Draw renders the bottom row.
 func (f *FooterChrome) Draw(ctx components.DrawContext, width int, state State) components.Surface {
 	footer := components.NewSurface(width, 1, nil)
-	dim := f.theme.Muted
-	msg := strings.TrimSpace(state.ExtensionStatus)
-
 	x := 1
-	if msg != "" {
-		footer.Print(x, 0, msg, dim, ctx.Method)
-		x += xui.StringWidth(msg, ctx.Method)
-	}
-
 	hint := strings.TrimSpace(state.UpdateHint)
 	if hint != "" {
 		hw := xui.StringWidth(hint, ctx.Method)

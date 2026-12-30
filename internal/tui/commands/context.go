@@ -13,7 +13,7 @@ import (
 //
 // A nested palette page is not part of this surface: only the composer holds
 // a live palette, so it hands its own PushPalette to the domain that nests
-// (ExtCommands) instead of every handler routing a callback back out.
+// (palette refreshes) instead of every handler routing a callback back out.
 type Context interface {
 	Bus() *controller.Bus
 	Toast(msg string, kind toast.ToastKind, d time.Duration)
