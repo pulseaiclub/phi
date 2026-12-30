@@ -88,18 +88,26 @@ type ThinkingConfig struct {
 type streamChunk struct {
 	Choices []streamChoice `json:"choices"`
 	Usage   *usageWire     `json:"usage,omitempty"`
-	// Error stays raw: endpoints send an object, some a plain string.
-	Error json.RawMessage `json:"error,omitempty"`
+	// Error is an object on most endpoints and a plain string on some.
+	Error any `json:"error,omitempty"`
 }
 
 // failed reports whether the chunk carries a provider error. Some gateways put
 // a null "error" on every chunk, so an empty value is not a failure.
 func (c streamChunk) failed() bool {
-	switch string(c.Error) {
-	case "", "null", "false", "0", `""`, "{}", "[]":
-		return false
+	switch e := c.Error.(type) {
+	case map[string]any:
+		return len(e) > 0
+	case string:
+		return e != ""
+	case []any:
+		return len(e) > 0
+	case float64:
+		return e != 0
+	case bool:
+		return e
 	}
-	return true
+	return false
 }
 
 // usageWire is the provider's usage block. Vendors disagree on where cache hits

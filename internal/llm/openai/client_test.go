@@ -267,6 +267,9 @@ func TestStreamErrorInsideSuccessfulResponse(t *testing.T) {
 			chunk: `{"choices":"","error":{"message":"Overloaded"}}`,
 			want:  "LLM stream error: Overloaded",
 		},
+		{name: "true", chunk: `{"error":true,"message":"Overloaded"}`, want: "LLM stream error: Overloaded"},
+		{name: "number", chunk: `{"error":500,"message":"Overloaded"}`, want: "LLM stream error: Overloaded"},
+		{name: "array", chunk: `{"error":["Overloaded"]}`, want: `LLM stream error: {"error":["Overloaded"]}`},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
@@ -288,7 +291,7 @@ func TestStreamErrorInsideSuccessfulResponse(t *testing.T) {
 
 // Some gateways put a null "error" on every chunk of a healthy reply.
 func TestStreamIgnoresEmptyError(t *testing.T) {
-	for _, empty := range []string{`null`, `false`, `0`, `""`, `{}`, `[]`} {
+	for _, empty := range []string{`null`, `false`, `0`, `0.0`, `""`, `{}`, `{ }`, `[]`, `[ ]`} {
 		t.Run(empty, func(t *testing.T) {
 			events, err := streamChunks(t,
 				`{"error":`+empty+`,"choices":[{"delta":{"role":"assistant","content":"all "}}]}`,
