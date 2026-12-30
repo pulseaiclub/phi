@@ -165,6 +165,7 @@ type streamEvent struct {
 	} `json:"response,omitempty"`
 	Code    string `json:"code,omitempty"`
 	Message string `json:"message,omitempty"`
+	Error   any    `json:"error,omitempty"`
 }
 
 func processStream(body io.Reader, yield func(core.StreamEvent, error) bool) {
@@ -188,7 +189,15 @@ func processStream(body io.Reader, yield func(core.StreamEvent, error) bool) {
 		}
 
 		var ev streamEvent
-		if err := json.Unmarshal(payload, &ev); err != nil {
+		decodeErr := json.Unmarshal(payload, &ev)
+		// Every event has a type, a gateway's own error may not.
+		if ev.Type == "" {
+			if err := llm.StreamError("LLM", ev.Error, payload); err != nil {
+				yield(core.StreamEvent{}, err)
+				return
+			}
+		}
+		if decodeErr != nil {
 			continue
 		}
 

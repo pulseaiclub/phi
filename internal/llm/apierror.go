@@ -35,6 +35,34 @@ func APIErrorMessage(body []byte) string {
 	return msg
 }
 
+// StreamError returns the error a provider reports inside a 200 reply, or nil.
+// errValue is the payload's decoded "error". Check it before the decode error:
+// Unmarshal still fills errValue when another field has the wrong type.
+func StreamError(provider string, errValue any, payload []byte) error {
+	if !failed(errValue) {
+		return nil
+	}
+	return fmt.Errorf("%s stream error: %s", provider, APIErrorMessage(payload))
+}
+
+// failed reports whether a decoded "error" value is a failure. Some gateways
+// put a null "error" on every chunk, so an empty value is not one.
+func failed(errValue any) bool {
+	switch e := errValue.(type) {
+	case map[string]any:
+		return len(e) > 0
+	case string:
+		return e != ""
+	case []any:
+		return len(e) > 0
+	case float64:
+		return e != 0
+	case bool:
+		return e
+	}
+	return false
+}
+
 // apiErrorMessage extracts the human-readable message from a provider error
 // JSON body. OpenAI-compatible, Anthropic, and Gemini APIs all nest the
 // reason under "error" as either an object with a "message" field or a plain

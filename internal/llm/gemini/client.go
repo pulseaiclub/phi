@@ -403,6 +403,8 @@ type chunk struct {
 		ThoughtsTokenCount      int `json:"thoughtsTokenCount"`
 		TotalTokenCount         int `json:"totalTokenCount"`
 	} `json:"usageMetadata"`
+
+	Error any `json:"error"`
 }
 
 func processStream(body io.Reader, yield func(core.StreamEvent, error) bool) {
@@ -423,7 +425,12 @@ func processStream(body io.Reader, yield func(core.StreamEvent, error) bool) {
 		}
 
 		var ck chunk
-		if err := json.Unmarshal(line, &ck); err != nil {
+		decodeErr := json.Unmarshal(line, &ck)
+		if err := llm.StreamError("gemini", ck.Error, line); err != nil {
+			yield(core.StreamEvent{Type: core.StreamEventTypeError, Err: err.Error()}, err)
+			return
+		}
+		if decodeErr != nil {
 			continue
 		}
 
