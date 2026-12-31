@@ -7,6 +7,7 @@ import (
 	"github.com/pulseaiclub/phi/internal/agent/prompt"
 	"github.com/pulseaiclub/phi/internal/core"
 	"github.com/pulseaiclub/phi/internal/job"
+	"github.com/pulseaiclub/phi/internal/llm"
 	llmclient "github.com/pulseaiclub/phi/internal/llm/client"
 	"github.com/pulseaiclub/phi/internal/mcp"
 	modelcfg "github.com/pulseaiclub/phi/internal/project/model"
@@ -28,23 +29,26 @@ type Runtime struct {
 }
 
 // CoreTools returns the session's base tool list: the default built-in set (or
-// builtin when non-nil, as narrowed by `phi run --tools`) plus agent_* tools
-// when Jobs is set. AgentPaths feeds the agent_spawn role catalog.
+// builtin when non-nil, as narrowed by `phi run --tools`), the externally
+// registered plugin tools, plus agent_* tools when Jobs is set. AgentPaths
+// feeds the agent_spawn role catalog.
 func (rt Runtime) CoreTools(sess *Session, builtin []tooldef.Tool, skillPaths ...string) []tooldef.Tool {
 	base := builtin
 	if base == nil {
 		base = tools.DefaultTools(rt.MCP, skillPaths...)
 	}
+	extras := tools.ExtraTools()
 	if rt.Jobs == nil {
-		return base
+		return append(base, extras...)
 	}
 	agentTools := agenttool.AgentTools(
 		agenttool.WithManager(rt.Jobs),
 		agenttool.WithParentID(sess.ID),
 		agenttool.WithCatalog(roleCatalog(rt.AgentPaths)),
 	)
-	out := make([]tooldef.Tool, 0, len(base)+len(agentTools))
+	out := make([]tooldef.Tool, 0, len(base)+len(extras)+len(agentTools))
 	out = append(out, base...)
+	out = append(out, extras...)
 	return append(out, agentTools...)
 }
 
@@ -119,7 +123,12 @@ func (rt Runtime) assemble(
 	system := prompt.Build(sess.Cwd(), model.SkillPaths, rt.Jobs != nil, agents, maxConcurrent, mcpServers)
 	defs := tooldef.Definitions(list)
 
-	client := llmclient.NewClient(model, modelcfg.HooksForConfig(model), defs, system)
+	// A plugin-served model replaces the standard provider client entirely:
+	// its Lua stream function produces the events the loop consumes.
+	var client llm.ChatClient = llmclient.NewClient(model, modelcfg.HooksForConfig(model), defs, system)
+	if factory, ok := modelcfg.ClientForConfig(model); ok {
+		client = factory(defs, system)
+	}
 	executor := NewExecutor(tooldef.NewRegistry(list), sess.Cwd())
 	return NewEngine(model, sess, client, executor)
 }

@@ -48,6 +48,9 @@ func binCandidates(path string) []string {
 // SkillsDir returns the directory for SKILL.md files.
 func (g GlobalLayout) SkillsDir() string { return filepath.Join(g.root, "skills") }
 
+// PluginsDir returns the default directory for Lua plugin packages.
+func (g GlobalLayout) PluginsDir() string { return filepath.Join(g.root, "plugins") }
+
 // AgentsDir is the user-level directory holding sub-agent role specs that
 // apply to every project; project roots (.phi/agents) override it.
 func (g GlobalLayout) AgentsDir() string { return filepath.Join(g.root, agentSpecDirName) }

@@ -89,6 +89,7 @@
 | Path | Purpose |
 | ---- | ------- |
 | [`mcp.md`](mcp.md) | MCP: zero schema pollution, mcp:// URLs, config, CLI |
+| [`plugins.md`](plugins.md) | Lua plugins: packages, tools, model providers, plugin-served chat streams |
 | [`models.md`](models.md) | Supported models, presets, explicit `api`, thinking config |
 | [`tui.md`](tui.md) | TUI: package layout, aggregation, interaction flows |
 | [`session-context-building.md`](session-context-building.md) | Sessions: tree model, compaction, context building |

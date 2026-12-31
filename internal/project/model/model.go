@@ -28,6 +28,11 @@ func Lookup(name string) (Preset, bool) {
 			return p, true
 		}
 	}
+	// Externally registered models (Lua plugins) are exact names: aliases and
+	// gateway heuristics must not override a deliberate registration.
+	if p, ok := lookupExtra(name); ok {
+		return p, true
+	}
 	// A model-like namespace must not override a later model segment. Slashes
 	// inside colon or bracket qualifiers belong to the qualifier, not the route.
 	route := name

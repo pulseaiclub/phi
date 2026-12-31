@@ -24,6 +24,7 @@ func runTUI() error {
 		fmt.Fprintln(os.Stderr, "or set PHI_MODEL and PHI_API_KEY.")
 		return exitCode(ExitUsage)
 	}
+	loadPlugins(proj.Config())
 
 	// Download fd/rg in the background so a cold install does not block the
 	// first TUI frame. Failures stay non-fatal (tools fall back to PATH).

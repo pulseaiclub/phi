@@ -10,6 +10,7 @@ This project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.htm
 
 ### Added
 
+- **Lua plugins**: drop a package into the project's `.phi/plugins` or `~/.phi/plugins` and its `setup(phi)` registers tools (live in every session), endpoint models that stream through the normal SSE client path (`ollama/<model id>`), and `phi.chat` models whose Lua `stream(request, emit)` produces the event stream itself; project plugins win over same-named user-level ones
 - **/init**: investigates the repository and writes an `AGENTS.md` project-context file; an existing one is refined, not replaced
 
 ### Removed

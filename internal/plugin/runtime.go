@@ -2,7 +2,6 @@ package plugin
 
 import (
 	"context"
-	"errors"
 	"fmt"
 	"path/filepath"
 	"regexp"
@@ -47,30 +46,42 @@ func (r *PluginRuntime) Close() error {
 	return r.closeErr
 }
 
-func (r *PluginRuntime) invoke(ctx context.Context, fn, input lug.Value) (result tooldef.Result, err error) {
-	if ctx == nil {
-		ctx = context.Background()
-	}
+// call invokes fn under the runtime lock with ctx installed for the duration.
+func (r *PluginRuntime) call(ctx context.Context, fn lug.Value, args ...lug.Value) ([]lug.Value, error) {
+	return r.locked(ctx, func() ([]lug.Value, error) {
+		return lug.CallErr(r.Env, fn, args...)
+	})
+}
+
+// locked runs work with the runtime's callback lock held and the caller's
+// context installed. Per-call Go callbacks (emit, ...) must be bound inside
+// the same locked section as the call, or concurrent invocations could swap
+// the bound globals under each other.
+func (r *PluginRuntime) locked(ctx context.Context, work func() ([]lug.Value, error)) (rets []lug.Value, err error) {
 	if err := ctx.Err(); err != nil {
-		return tooldef.Result{}, err
+		return nil, err
 	}
 	r.callbackMu.Lock()
 	defer r.callbackMu.Unlock()
 	if r.Env == nil || r.Env.Closed() {
-		return tooldef.Result{}, fmt.Errorf("plugin %q runtime is closed", r.Metadata.ID)
+		return nil, fmt.Errorf("plugin %q runtime is closed", r.Metadata.ID)
 	}
 	if err := ctx.Err(); err != nil {
-		return tooldef.Result{}, err
+		return nil, err
 	}
 	defer func() {
 		if recovered := recover(); recovered != nil {
-			result = tooldef.Result{}
-			err = fmt.Errorf("plugin %q tool panic: %v", r.Metadata.ID, recovered)
+			rets = nil
+			err = fmt.Errorf("plugin %q callback panic: %v", r.Metadata.ID, recovered)
 		}
 	}()
 	previousContext := r.Env.SetContext(ctx)
 	defer r.Env.SetContext(previousContext)
-	rets, err := lug.CallErr(r.Env, fn, input)
+	return work()
+}
+
+func (r *PluginRuntime) invoke(ctx context.Context, fn, input lug.Value) (result tooldef.Result, err error) {
+	rets, err := r.call(ctx, fn, input)
 	if err != nil {
 		return tooldef.Result{}, fmt.Errorf("plugin %q tool: %w", r.Metadata.ID, err)
 	}
@@ -97,167 +108,6 @@ func (r *PluginRuntime) invoke(ctx context.Context, fn, input lug.Value) (result
 	return tooldef.Result{Content: content}, nil
 }
 
-type Diagnostic struct {
-	PluginID string
-	Phase    string
-	Err      error
-}
-
-func (d Diagnostic) Error() string {
-	if d.PluginID == "" {
-		return fmt.Sprintf("plugin phase %s: %v", d.Phase, d.Err)
-	}
-	return fmt.Sprintf("plugin %q phase %s: %v", d.PluginID, d.Phase, d.Err)
-}
-
-type Snapshot struct {
-	Runtimes     []*PluginRuntime
-	Tools        []tooldef.Tool
-	toolRuntimes []*PluginRuntime
-	Diagnostics  []Diagnostic
-}
-type PluginManager struct {
-	root       string
-	loadMu     sync.Mutex
-	mu         sync.Mutex
-	runtimes   []*PluginRuntime
-	generation uint64
-}
-
-func NewPluginManager(root string) *PluginManager { return &PluginManager{root: root} }
-
-func (m *PluginManager) Load(ctx context.Context, packages []Package) (*Snapshot, error) {
-	m.loadMu.Lock()
-	defer m.loadMu.Unlock()
-	if err := validatePackages(packages); err != nil {
-		return nil, err
-	}
-	if ctx == nil {
-		ctx = context.Background()
-	}
-	m.mu.Lock()
-	m.generation++
-	generation := m.generation
-	old := m.runtimes
-	m.runtimes = nil
-	m.mu.Unlock()
-	closeRuntimes(old)
-	snapshot := &Snapshot{}
-	for _, pkg := range packages {
-		if err := ctx.Err(); err != nil {
-			snapshot.Diagnostics = append(snapshot.Diagnostics, Diagnostic{PluginID: pkg.Name, Phase: "load", Err: err})
-			continue
-		}
-		runtime, tools, err := m.loadOne(ctx, pkg, generation)
-		if err != nil {
-			phase := "load"
-			var setupErr *setupError
-			if errors.As(err, &setupErr) {
-				phase = "setup"
-			}
-			snapshot.Diagnostics = append(snapshot.Diagnostics, Diagnostic{PluginID: pkg.Name, Phase: phase, Err: err})
-			continue
-		}
-		snapshot.Runtimes = append(snapshot.Runtimes, runtime)
-		snapshot.Tools = append(snapshot.Tools, tools...)
-		for range tools {
-			snapshot.toolRuntimes = append(snapshot.toolRuntimes, runtime)
-		}
-	}
-	registerTools(snapshot)
-	m.mu.Lock()
-	m.runtimes = append([]*PluginRuntime(nil), snapshot.Runtimes...)
-	m.mu.Unlock()
-	return snapshot, nil
-}
-
-func (m *PluginManager) Close() error {
-	if m == nil {
-		return nil
-	}
-	m.loadMu.Lock()
-	defer m.loadMu.Unlock()
-	m.mu.Lock()
-	runtimes := m.runtimes
-	m.runtimes = nil
-	m.mu.Unlock()
-	return closeRuntimes(runtimes)
-}
-
-func validatePackages(packages []Package) error {
-	seen := make(map[string]struct{}, len(packages))
-	for i, pkg := range packages {
-		if strings.TrimSpace(pkg.Name) == "" {
-			return fmt.Errorf("package %d: name is required", i)
-		}
-		if !packageNamePattern.MatchString(pkg.Name) {
-			return fmt.Errorf("package %d: invalid name %q; use letters, numbers, '.', '-' or '_'", i, pkg.Name)
-		}
-		if strings.TrimSpace(pkg.Root) == "" {
-			return fmt.Errorf("package %d (%s): root is required", i, pkg.Name)
-		}
-		if _, ok := seen[pkg.Name]; ok {
-			return fmt.Errorf("package %d: duplicate package name %q", i, pkg.Name)
-		}
-		seen[pkg.Name] = struct{}{}
-	}
-	return nil
-}
-
-func (m *PluginManager) loadOne(
-	ctx context.Context,
-	pkg Package,
-	generation uint64,
-) (*PluginRuntime, []tooldef.Tool, error) {
-	root := pkg.Root
-	if !filepath.IsAbs(root) {
-		root = filepath.Join(m.root, root)
-	}
-	env := lug.NewWithLibraries(
-		lug.BaseLibrary,
-		lug.StringLibrary,
-		lug.TableLibrary,
-		lug.LoadLibrary,
-		lug.PackageLibrary,
-	)
-	env.SetContext(ctx)
-	runtime := &PluginRuntime{Env: env, Generation: generation}
-	ok := false
-	defer func() {
-		if !ok {
-			_ = runtime.Close()
-		}
-	}()
-	if err := ctx.Err(); err != nil {
-		return nil, nil, err
-	}
-	env.Set("plugin_package_path", lug.String(pluginPackagePath(root)))
-	env.Set("plugin_entry", lug.String(pkg.Name))
-	rets, err := lug.DoString(env, `package.path = plugin_package_path
-return require(plugin_entry)`)
-	if err != nil {
-		return nil, nil, fmt.Errorf("require %q: %w", pkg.Name, err)
-	}
-	if len(rets) == 0 {
-		return nil, nil, fmt.Errorf("entry %q returned no module", pkg.Name)
-	}
-	module := rets[0].Table()
-	if module == nil {
-		return nil, nil, fmt.Errorf("entry %q returned %s, want table", pkg.Name, rets[0].Type())
-	}
-	metadata, err := readMetadata(module, pkg.Name)
-	if err != nil {
-		return nil, nil, fmt.Errorf("entry %q: %w", pkg.Name, err)
-	}
-	runtime.Metadata = metadata
-	tools, err := setupTools(env, module, runtime)
-	if err != nil {
-		return nil, nil, &setupError{err: fmt.Errorf("entry %q setup: %w", pkg.Name, err)}
-	}
-	ok = true
-	return runtime, tools, nil
-}
-
 type setupError struct {
 	err error
 }
@@ -277,39 +127,13 @@ func pluginPackagePath(root string) string {
 	)
 }
 
-func setupTools(env *lug.Env, module *lug.Table, runtime *PluginRuntime) ([]tooldef.Tool, error) {
-	setup := module.Get(lug.String("setup"))
-	if setup.IsNil() {
-		return nil, nil
-	}
-	if setup.Type() != "function" {
-		return nil, fmt.Errorf("setup must be a function")
-	}
-	pending := make([]pendingTool, 0)
-	lug.Bind(env, "__phi_tool", func(args ...lug.Value) (lug.Value, error) {
-		if len(args) != 1 || args[0].Table() == nil {
-			return lug.Nil, fmt.Errorf("host.tool expects one table")
-		}
-		tool, err := parseTool(args[0].Table(), runtime)
-		if err != nil {
-			return lug.Nil, err
-		}
-		pending = append(pending, tool)
-		return lug.Nil, nil
-	})
-	toolFn := env.Get("__phi_tool")
-	env.Set("__phi_tool", lug.Nil)
-	host := lug.NewTableCap(0, 2)
-	host.Set(lug.String("tool"), toolFn)
-	host.Set(lug.String("schema"), lug.TableVal(makeSchemaAPI(env)))
-	if _, err := lug.CallErr(env, setup, lug.TableVal(host)); err != nil {
-		return nil, err
-	}
-	tools := make([]tooldef.Tool, len(pending))
-	for i, tool := range pending {
-		tools[i] = tool.tool(runtime)
-	}
-	return tools, nil
+// sdkPackagePath extends every plugin's package.path with the shared SDK under
+// the manager root so plugins can require("plugin"). Appended last: a package
+// shipping its own plugin module overrides the shared SDK. Entries pointing at
+// a missing directory are simply skipped by require.
+func sdkPackagePath(root string) string {
+	return filepath.Join(root, "sdk", "src", "?.lua") + ";" +
+		filepath.Join(root, "sdk", "src", "?", "init.lua") + ";"
 }
 
 func readMetadata(module *lug.Table, packageName string) (Metadata, error) {
@@ -338,67 +162,4 @@ func readMetadata(module *lug.Table, packageName string) (Metadata, error) {
 		}
 	}
 	return Metadata{ID: id, API: int(api), Version: version}, nil
-}
-
-func registerTools(snapshot *Snapshot) {
-	seen := make(map[string][]int)
-	for i, tool := range snapshot.Tools {
-		seen[tool.Definition.Name] = append(seen[tool.Definition.Name], i)
-	}
-	bad := make(map[*PluginRuntime]bool)
-	for i, tool := range snapshot.Tools {
-		indices := seen[tool.Definition.Name]
-		if len(indices) < 2 || indices[0] != i {
-			continue
-		}
-		for _, duplicate := range indices {
-			runtime := snapshot.toolRuntimes[duplicate]
-			bad[runtime] = true
-			snapshot.Diagnostics = append(
-				snapshot.Diagnostics,
-				Diagnostic{
-					PluginID: runtime.Metadata.ID,
-					Phase:    "register",
-					Err:      fmt.Errorf("duplicate tool name %q", tool.Definition.Name),
-				},
-			)
-		}
-	}
-	if len(bad) == 0 {
-		return
-	}
-	newTools := make([]tooldef.Tool, 0, len(snapshot.Tools))
-	newAssoc := make([]*PluginRuntime, 0, len(snapshot.Tools))
-	newRuntimes := make([]*PluginRuntime, 0, len(snapshot.Runtimes))
-	for i, tool := range snapshot.Tools {
-		if !bad[snapshot.toolRuntimes[i]] {
-			newTools = append(newTools, tool)
-			newAssoc = append(newAssoc, snapshot.toolRuntimes[i])
-		}
-	}
-	for _, runtime := range snapshot.Runtimes {
-		if bad[runtime] {
-			_ = runtime.Close()
-		} else {
-			newRuntimes = append(newRuntimes, runtime)
-		}
-	}
-	snapshot.Tools, snapshot.toolRuntimes, snapshot.Runtimes = newTools, newAssoc, newRuntimes
-}
-
-func closeRuntimes(runtimes []*PluginRuntime) error {
-	var errs []error
-	for _, runtime := range runtimes {
-		if err := runtime.Close(); err != nil {
-			errs = append(errs, err)
-		}
-	}
-	return joinErrors(errs)
-}
-
-func joinErrors(errs []error) error {
-	if len(errs) == 0 {
-		return nil
-	}
-	return fmt.Errorf("close plugin runtimes: %v", errs)
 }

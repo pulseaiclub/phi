@@ -17,11 +17,14 @@ import (
 	"github.com/pulseaiclub/phi/internal/tools/tooldef"
 )
 
+// runtimeContextKey namespaces context values set by the runtime tests.
+type runtimeContextKey string
+
 func TestPluginManagerLoadsMetadataAndKeepsPackagesIsolated(t *testing.T) {
 	root := t.TempDir()
 	writePlugin(t, root, "first", `
 local M = { id = "first", api = 1, version = "1.0.0" }
-M.setup = function(host) end
+M.setup = function(plugin) end
 return M
 `)
 	writePlugin(t, root, "second", `
@@ -30,7 +33,7 @@ return { id = "second", api = 1 }
 `)
 
 	manager := NewPluginManager(root)
-	snapshot, err := manager.Load(context.Background(), []Package{
+	snapshot, err := manager.Load(t.Context(), []Package{
 		{Name: "first", Root: "first"},
 		{Name: "second", Root: "second"},
 	})
@@ -63,7 +66,7 @@ func TestPluginManagerIsolatesInvalidMetadata(t *testing.T) {
 	}
 
 	manager := NewPluginManager(root)
-	snapshot, err := manager.Load(context.Background(), packages)
+	snapshot, err := manager.Load(t.Context(), packages)
 	require.NoError(t, err)
 	assert.Empty(t, snapshot.Runtimes)
 	require.Len(t, snapshot.Diagnostics, len(cases))
@@ -82,7 +85,7 @@ func TestPluginManagerRejectsInvalidPackageList(t *testing.T) {
 		"missing root": {{Name: "a"}},
 	} {
 		t.Run(name, func(t *testing.T) {
-			_, err := manager.Load(context.Background(), packages)
+			_, err := manager.Load(t.Context(), packages)
 			require.Error(t, err)
 		})
 	}
@@ -91,7 +94,7 @@ func TestPluginManagerRejectsInvalidPackageList(t *testing.T) {
 func TestPluginManagerDoesNotLoadCancelledContext(t *testing.T) {
 	root := t.TempDir()
 	writePlugin(t, root, "cancelled", `error("must not load")`)
-	ctx, cancel := context.WithCancel(context.Background())
+	ctx, cancel := context.WithCancel(t.Context())
 	cancel()
 
 	snapshot, err := NewPluginManager(root).Load(ctx, []Package{{Name: "cancelled", Root: "cancelled"}})
@@ -113,13 +116,13 @@ func TestPluginToolsExposeSchemaAndInvoke(t *testing.T) {
 	root := t.TempDir()
 	writePlugin(t, root, "tools", `
 local M = { id = "tools", api = 1 }
-M.setup = function(host)
-  host.tool({
+M.setup = function(plugin)
+  plugin.tool({
     name = "echo", description = "echo value", readable = true,
-    input = host.schema.object({
-      value = host.schema.string("the value"),
-      mode = host.schema.optional(host.schema.enum({"fast", "slow"}, "mode")),
-    }),
+    input = {
+      value = plugin.schema.string("the value"),
+      mode = plugin.schema.enum({"fast", "slow"}, "mode", {optional = true}),
+    },
     run = function(input)
       return input.value
     end,
@@ -128,12 +131,12 @@ end
 return M
 `)
 
-	snapshot, err := NewPluginManager(root).Load(context.Background(), []Package{{Name: "tools", Root: "tools"}})
+	snapshot, err := NewPluginManager(root).Load(t.Context(), []Package{{Name: "tools", Root: "tools"}})
 	require.NoError(t, err)
 	require.Len(t, snapshot.Runtimes, 1)
-	require.Len(t, snapshot.Tools, 1)
+	require.Len(t, snapshot.Tools(), 1)
 	require.Empty(t, snapshot.Diagnostics)
-	tool := snapshot.Tools[0]
+	tool := snapshot.Tools()[0]
 	assert.Equal(t, "echo", tool.Definition.Name)
 	assert.Equal(t, "echo value", tool.Definition.Description)
 	assert.True(t, tool.Definition.Readable)
@@ -150,7 +153,7 @@ return M
 		"enum":        []any{"fast", "slow"},
 	}, tool.Definition.Params.Properties["mode"])
 
-	result, err := tool.Run(context.Background(), json.RawMessage(`{"value":"hello"}`))
+	result, err := tool.Run(t.Context(), json.RawMessage(`{"value":"hello"}`))
 	require.NoError(t, err)
 	assert.Equal(t, "hello", result.Content)
 }
@@ -161,30 +164,39 @@ func TestPluginSetupDiagnosticsAndAtomicToolRegistration(t *testing.T) {
 	writePlugin(t, root, "not-function", `return { id = "not-function", api = 1, setup = "no" }`)
 	writePlugin(t, root, "partial", `
 local M = { id = "partial", api = 1 }
-M.setup = function(host)
-  host.tool({name = "valid", description = "valid", input = host.schema.object({}), run = function() return "ok" end})
-  host.tool({name = "invalid", description = "invalid", input = host.schema.string(), run = function() return "bad" end})
+M.setup = function(plugin)
+  plugin.tool({name = "valid", description = "valid", input = plugin.schema.object({}), run = function() return "ok" end})
+  plugin.tool({name = "invalid", description = "invalid", input = plugin.schema.string(), run = function() return "bad" end})
+end
+return M
+`)
+	writePlugin(t, root, "bad-opts", `
+local M = { id = "bad-opts", api = 1 }
+M.setup = function(plugin)
+  plugin.tool({name = "bad-opts", description = "bad", input = {x = plugin.schema.string("d", {bogus = true})}, run = function() return "x" end})
 end
 return M
 `)
 
 	manager := NewPluginManager(root)
-	snapshot, err := manager.Load(context.Background(), []Package{
+	snapshot, err := manager.Load(t.Context(), []Package{
 		{Name: "missing", Root: "missing"},
 		{Name: "not-function", Root: "not-function"},
 		{Name: "partial", Root: "partial"},
+		{Name: "bad-opts", Root: "bad-opts"},
 	})
 	require.NoError(t, err)
 	assert.Len(t, snapshot.Runtimes, 1)
 	assert.Equal(t, "missing", snapshot.Runtimes[0].Metadata.ID)
-	assert.Empty(t, snapshot.Tools)
-	require.Len(t, snapshot.Diagnostics, 2)
+	assert.Empty(t, snapshot.Tools())
+	require.Len(t, snapshot.Diagnostics, 3)
 	phases := map[string]string{}
 	for _, diagnostic := range snapshot.Diagnostics {
 		phases[diagnostic.PluginID] = diagnostic.Phase
 	}
 	assert.Equal(t, "setup", phases["not-function"])
 	assert.Equal(t, "setup", phases["partial"])
+	assert.Equal(t, "setup", phases["bad-opts"])
 }
 
 func TestPluginDuplicateToolsDiscardAllConflictingPlugins(t *testing.T) {
@@ -194,14 +206,14 @@ func TestPluginDuplicateToolsDiscardAllConflictingPlugins(t *testing.T) {
 	writePlugin(t, root, "three", pluginWithTool("three", "unique"))
 
 	manager := NewPluginManager(root)
-	snapshot, err := manager.Load(context.Background(), []Package{
+	snapshot, err := manager.Load(t.Context(), []Package{
 		{Name: "one", Root: "one"}, {Name: "two", Root: "two"}, {Name: "three", Root: "three"},
 	})
 	require.NoError(t, err)
 	require.Len(t, snapshot.Runtimes, 1)
-	require.Len(t, snapshot.Tools, 1)
+	require.Len(t, snapshot.Tools(), 1)
 	assert.Equal(t, "three", snapshot.Runtimes[0].Metadata.ID)
-	assert.Equal(t, "unique", snapshot.Tools[0].Definition.Name)
+	assert.Equal(t, "unique", snapshot.Tools()[0].Definition.Name)
 	require.Len(t, snapshot.Diagnostics, 2)
 	for _, diagnostic := range snapshot.Diagnostics {
 		assert.Equal(t, "register", diagnostic.Phase)
@@ -213,27 +225,27 @@ func TestPluginToolInputAndResults(t *testing.T) {
 	root := t.TempDir()
 	writePlugin(t, root, "handlers", `
 local M = { id = "handlers", api = 1 }
-M.setup = function(host)
-  host.tool({name = "string", description = "string", input = host.schema.object({value = host.schema.string()}), run = function(input) return input.value end})
-  host.tool({name = "table", description = "table", input = host.schema.object({}), run = function() return {content = "table result"} end})
-  host.tool({name = "enum", description = "enum", input = host.schema.object({value = host.schema.enum({"a", "b"})}), run = function() return "ok" end})
-  host.tool({name = "nested", description = "nested", input = host.schema.object({value = host.schema.object({items = host.schema.array(host.schema.integer())})}), run = function() return "ok" end})
-  host.tool({name = "bad", description = "bad", input = host.schema.object({}), run = function() return 42 end})
-  host.tool({name = "panic", description = "panic", input = host.schema.object({}), run = function() error("boom") end})
+M.setup = function(plugin)
+  plugin.tool({name = "string", description = "string", input = plugin.schema.object({value = plugin.schema.string()}), run = function(input) return input.value end})
+  plugin.tool({name = "table", description = "table", input = plugin.schema.object({}), run = function() return {content = "table result"} end})
+  plugin.tool({name = "enum", description = "enum", input = plugin.schema.object({value = plugin.schema.enum({"a", "b"})}), run = function() return "ok" end})
+  plugin.tool({name = "nested", description = "nested", input = plugin.schema.object({value = plugin.schema.object({items = plugin.schema.array(plugin.schema.integer())})}), run = function() return "ok" end})
+  plugin.tool({name = "bad", description = "bad", input = plugin.schema.object({}), run = function() return 42 end})
+  plugin.tool({name = "panic", description = "panic", input = plugin.schema.object({}), run = function() error("boom") end})
 end
 return M
 `)
-	snapshot, err := NewPluginManager(root).Load(context.Background(), []Package{{Name: "handlers", Root: "handlers"}})
+	snapshot, err := NewPluginManager(root).Load(t.Context(), []Package{{Name: "handlers", Root: "handlers"}})
 	require.NoError(t, err)
 	tools := map[string]tooldef.Tool{}
-	for _, tool := range snapshot.Tools {
+	for _, tool := range snapshot.Tools() {
 		tools[tool.Definition.Name] = tool
 	}
 
-	result, err := tools["string"].Run(context.Background(), json.RawMessage(`{"value":"ok"}`))
+	result, err := tools["string"].Run(t.Context(), json.RawMessage(`{"value":"ok"}`))
 	require.NoError(t, err)
 	assert.Equal(t, "ok", result.Content)
-	result, err = tools["table"].Run(context.Background(), json.RawMessage(`{}`))
+	result, err = tools["table"].Run(t.Context(), json.RawMessage(`{}`))
 	require.NoError(t, err)
 	assert.Equal(t, "table result", result.Content)
 
@@ -253,12 +265,12 @@ return M
 		if name == "nested" {
 			toolName = "nested"
 		}
-		_, err := tools[toolName].Run(context.Background(), json.RawMessage(input))
+		_, err := tools[toolName].Run(t.Context(), json.RawMessage(input))
 		assert.Error(t, err, name)
 	}
-	_, err = tools["bad"].Run(context.Background(), json.RawMessage(`{}`))
+	_, err = tools["bad"].Run(t.Context(), json.RawMessage(`{}`))
 	assert.Error(t, err)
-	_, err = tools["panic"].Run(context.Background(), json.RawMessage(`{}`))
+	_, err = tools["panic"].Run(t.Context(), json.RawMessage(`{}`))
 	assert.Error(t, err)
 }
 
@@ -266,24 +278,24 @@ func TestPluginToolLifecycleContextCancellationAndClose(t *testing.T) {
 	root := t.TempDir()
 	writePlugin(t, root, "lifecycle", `
 local M = { id = "lifecycle", api = 1, calls = 0 }
-M.setup = function(host)
-  host.tool({name = "count", description = "count", input = host.schema.object({}), run = function() M.calls = M.calls + 1; return tostring(M.calls) end})
-  host.tool({name = "block", description = "block", input = host.schema.object({}), run = function() return block() end})
+M.setup = function(plugin)
+  plugin.tool({name = "count", description = "count", input = plugin.schema.object({}), run = function() M.calls = M.calls + 1; return tostring(M.calls) end})
+  plugin.tool({name = "block", description = "block", input = plugin.schema.object({}), run = function() return block() end})
 end
 return M
 `)
 	manager := NewPluginManager(root)
-	snapshot, err := manager.Load(context.Background(), []Package{{Name: "lifecycle", Root: "lifecycle"}})
+	snapshot, err := manager.Load(t.Context(), []Package{{Name: "lifecycle", Root: "lifecycle"}})
 	require.NoError(t, err)
 	tools := map[string]tooldef.Tool{}
-	for _, tool := range snapshot.Tools {
+	for _, tool := range snapshot.Tools() {
 		tools[tool.Definition.Name] = tool
 	}
-	cancelled, cancel := context.WithCancel(context.Background())
+	cancelled, cancel := context.WithCancel(t.Context())
 	cancel()
 	_, err = tools["count"].Run(cancelled, json.RawMessage(`{}`))
 	require.ErrorIs(t, err, context.Canceled)
-	result, err := tools["count"].Run(context.Background(), json.RawMessage(`{}`))
+	result, err := tools["count"].Run(t.Context(), json.RawMessage(`{}`))
 	require.NoError(t, err)
 	assert.Equal(t, "1", result.Content)
 	entered := make(chan struct{})
@@ -295,7 +307,7 @@ return M
 	})
 	handlerDone := make(chan error, 1)
 	go func() {
-		_, callErr := tools["block"].Run(context.Background(), json.RawMessage(`{}`))
+		_, callErr := tools["block"].Run(t.Context(), json.RawMessage(`{}`))
 		handlerDone <- callErr
 	}()
 	<-entered
@@ -309,7 +321,7 @@ return M
 	close(release)
 	require.NoError(t, <-closeDone)
 	assert.NoError(t, <-handlerDone)
-	_, err = tools["count"].Run(context.Background(), json.RawMessage(`{}`))
+	_, err = tools["count"].Run(t.Context(), json.RawMessage(`{}`))
 	assert.Error(t, err)
 }
 
@@ -317,8 +329,8 @@ func TestPluginToolCallsAreSerializedAndRestoreContext(t *testing.T) {
 	root := t.TempDir()
 	writePlugin(t, root, "serial", `
 local M = { id = "serial", api = 1, active = 0 }
-M.setup = function(host)
-  host.tool({name = "serial", description = "serial", input = host.schema.object({}), run = function()
+M.setup = function(plugin)
+  plugin.tool({name = "serial", description = "serial", input = plugin.schema.object({}), run = function()
     M.active = M.active + 1
     if M.active > 1 then error("concurrent Lua callback") end
     for i = 1, 1000000 do end
@@ -329,21 +341,19 @@ end
 return M
 `)
 	manager := NewPluginManager(root)
-	snapshot, err := manager.Load(context.Background(), []Package{{Name: "serial", Root: "serial"}})
+	snapshot, err := manager.Load(t.Context(), []Package{{Name: "serial", Root: "serial"}})
 	require.NoError(t, err)
-	tool := snapshot.Tools[0]
-	original := context.WithValue(context.Background(), struct{}{}, "original")
+	tool := snapshot.Tools()[0]
+	original := context.WithValue(t.Context(), runtimeContextKey("restore"), "original")
 	snapshot.Runtimes[0].Env.SetContext(original)
-	ctx := context.WithValue(context.Background(), struct{}{}, "call")
+	ctx := context.WithValue(t.Context(), runtimeContextKey("restore"), "call")
 	var wg sync.WaitGroup
 	errs := make(chan error, 2)
 	for range 2 {
-		wg.Add(1)
-		go func() {
-			defer wg.Done()
+		wg.Go(func() {
 			_, callErr := tool.Run(ctx, json.RawMessage(`{}`))
 			errs <- callErr
-		}()
+		})
 	}
 	wg.Wait()
 	close(errs)
@@ -356,8 +366,8 @@ return M
 
 func pluginWithTool(pluginID, toolName string) string {
 	entry := `local M = { id = "PLUGIN", api = 1 }
-M.setup = function(host)
-  host.tool({name = "NAME", description = "tool", input = host.schema.object({}), run = function() return "ok" end})
+M.setup = function(plugin)
+  plugin.tool({name = "NAME", description = "tool", input = plugin.schema.object({}), run = function() return "ok" end})
 end
 return M
 `
