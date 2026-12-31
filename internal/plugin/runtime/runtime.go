@@ -3,6 +3,7 @@ package runtime
 import (
 	"context"
 	"fmt"
+	"os"
 	"path/filepath"
 	"strings"
 	"sync"
@@ -48,9 +49,21 @@ func Load(ctx context.Context, spec LoadSpec) (*PluginRuntime, *lug.Table, error
 	if err := ctx.Err(); err != nil {
 		return nil, nil, err
 	}
+	// Use the same entry as discovery, even if package.path contains a namesake.
+	entry := filepath.Join(spec.Root, "src", spec.PackageName, "init.lua")
 	env.Set("plugin_package_path", lug.String(sdkPackagePath(spec.SDKRoot)+pluginPackagePath(spec.Root)))
 	env.Set("plugin_entry", lug.String(spec.PackageName))
+	// Explicit package lists can still use a noncanonical entry on package.path.
+	if _, err := os.Stat(entry); !os.IsNotExist(err) {
+		env.Set("plugin_entry_path", lug.String(entry))
+	}
 	rets, err := lug.DoString(env, `package.path = plugin_package_path
+if plugin_entry_path then
+  local path = plugin_entry_path
+  package.preload[plugin_entry] = function(...)
+    return assert(loadfile(path))(...)
+  end
+end
 return require(plugin_entry)`)
 	if err != nil {
 		return nil, nil, fmt.Errorf("require %q: %w", spec.PackageName, err)

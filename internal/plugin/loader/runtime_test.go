@@ -3,6 +3,8 @@ package loader
 import (
 	"context"
 	"encoding/json"
+	"os"
+	"path/filepath"
 	"sync"
 	"testing"
 	"time"
@@ -14,6 +16,22 @@ import (
 	"github.com/pulseaiclub/phi/internal/plugin/discover"
 	"github.com/pulseaiclub/phi/internal/tools/tooldef"
 )
+
+func TestExplicitPackageCanLoadNoncanonicalEntry(t *testing.T) {
+	root := t.TempDir()
+	packageDir := filepath.Join(root, "example", "src")
+	require.NoError(t, os.MkdirAll(packageDir, 0o755))
+	source := []byte(`return { id = "example", api = 1 }`)
+	require.NoError(t, os.WriteFile(filepath.Join(packageDir, "example.lua"), source, 0o644))
+	manager := NewPluginManager(root)
+	t.Cleanup(func() { assert.NoError(t, manager.Close()) })
+
+	snapshot, err := manager.Load(t.Context(), []discover.Package{{Name: "example", Root: "example"}})
+	require.NoError(t, err)
+	require.Empty(t, snapshot.Diagnostics)
+	require.Len(t, snapshot.Runtimes, 1)
+	assert.Equal(t, "example", snapshot.Runtimes[0].Metadata.ID)
+}
 
 func TestPluginToolLifecycleContextCancellationAndClose(t *testing.T) {
 	root := t.TempDir()

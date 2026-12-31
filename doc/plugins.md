@@ -7,6 +7,23 @@ source tree with an `init.lua` entry that returns a module table (`id`, `api`, `
 `tooldef.Tool` values; Lua callbacks run inside the host process, serialized per runtime, with contexts
 propagated from the caller.
 
+## Create a plugin
+
+With the default plugin paths, Phi discovers project plugins under `.phi/plugins` on startup:
+
+```sh
+mkdir -p .phi/plugins/my-plugin
+cd .phi/plugins/my-plugin
+phi plugin init
+```
+
+`phi plugin init` uses the current directory name as the plugin ID. Start the name with an
+ASCII letter or digit and use only ASCII letters, digits, `-`, and `_`. The command creates
+`src/<id>/init.lua` with a working echo tool and never overwrites an existing entry.
+To share a plugin across projects, put its directory under `~/.phi/plugins` instead.
+If you configured custom `plugins` paths, put the plugin directory under one of those roots.
+`phi plugin init` does not change your configuration.
+
 ## SDK
 
 Every package's `package.path` includes `<manager root>/sdk/src` (appended
