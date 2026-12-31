@@ -85,3 +85,20 @@ func (m *Manager) persistEvent(meta Meta, msg string) {
 	_ = m.store.AppendEvent(meta.ID, msg)
 }
 ```
+
+**4. Do not over-defend against invalid inputs that violate the function contract.** Trust callers to satisfy documented preconditions; add validation only when it is required for a clear error or a real safety boundary.
+
+```go
+// Bad: silently replaces an invalid input and hides a caller bug.
+func run(ctx context.Context, name string) error {
+	if ctx == nil {
+		ctx = context.Background()
+	}
+	return exec.CommandContext(ctx, name).Run()
+}
+
+// Good: callers must provide a valid context.
+func run(ctx context.Context, name string) error {
+	return exec.CommandContext(ctx, name).Run()
+}
+```

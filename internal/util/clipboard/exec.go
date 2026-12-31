@@ -15,9 +15,6 @@ const (
 )
 
 func runCommand(ctx context.Context, name string, args ...string) ([]byte, error) {
-	if ctx == nil {
-		ctx = context.Background()
-	}
 	cmd := exec.CommandContext(ctx, name, args...)
 	var stdout, stderr bytes.Buffer
 	cmd.Stdout = &stdout
