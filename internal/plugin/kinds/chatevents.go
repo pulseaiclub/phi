@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"strings"
 
 	"github.com/pulseaiclub/lug"
 
@@ -14,8 +15,8 @@ import (
 // streamAccumulator validates emitted events and keeps the authoritative copy
 // of the reply the final done event reports.
 type streamAccumulator struct {
-	content   string
-	reasoning string
+	content   strings.Builder
+	reasoning strings.Builder
 	usage     core.Usage
 	toolCalls []core.ToolCall
 }
@@ -40,14 +41,14 @@ func (a *streamAccumulator) event(value lug.Value) (core.StreamEvent, error) {
 			if !ok || text == "" {
 				return core.StreamEvent{}, errors.New("emit content must be a non-empty string")
 			}
-			a.content += text
+			a.content.WriteString(text)
 			event.Delta.Content = text
 		case "reasoning":
 			text, ok := lug.AsString(item)
 			if !ok || text == "" {
 				return core.StreamEvent{}, errors.New("emit reasoning must be a non-empty string")
 			}
-			a.reasoning += text
+			a.reasoning.WriteString(text)
 			event.Delta.ReasoningContent = text
 		case "usage":
 			usage, err := parseUsage(item)
@@ -81,8 +82,8 @@ func (a *streamAccumulator) event(value lug.Value) (core.StreamEvent, error) {
 func (a *streamAccumulator) finalEvent() core.StreamEvent {
 	final := &core.Message{
 		Role:             core.RoleAssistant,
-		Content:          a.content,
-		ReasoningContent: a.reasoning,
+		Content:          a.content.String(),
+		ReasoningContent: a.reasoning.String(),
 		ToolCalls:        a.toolCalls,
 		Usage:            a.usage,
 	}

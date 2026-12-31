@@ -42,7 +42,7 @@ func (c *chatClient) Compact(ctx context.Context, req llm.CompactRequest) (llm.C
 			return llm.CompactResult{}, err
 		}
 	}
-	return llm.CompactResult{Text: strings.TrimSpace(acc.content)}, nil
+	return llm.CompactResult{Text: strings.TrimSpace(acc.content.String())}, nil
 }
 
 func (c *chatClient) run(
