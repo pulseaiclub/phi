@@ -92,24 +92,6 @@ type streamChunk struct {
 	Error any `json:"error,omitempty"`
 }
 
-// failed reports whether the chunk carries a provider error. Some gateways put
-// a null "error" on every chunk, so an empty value is not a failure.
-func (c streamChunk) failed() bool {
-	switch e := c.Error.(type) {
-	case map[string]any:
-		return len(e) > 0
-	case string:
-		return e != ""
-	case []any:
-		return len(e) > 0
-	case float64:
-		return e != 0
-	case bool:
-		return e
-	}
-	return false
-}
-
 // usageWire is the provider's usage block. Vendors disagree on where cache hits
 // live: OpenAI nests them under prompt_tokens_details, DeepSeek and Kimi report
 // prompt_cache_hit_tokens, and OpenRouter-compatible providers add
@@ -385,11 +367,7 @@ func StreamChatCompletion(
 
 			var chunk streamChunk
 			decodeErr := json.Unmarshal(decodeData, &chunk)
-			// The 200 is already out, so a provider that fails from here on can
-			// only say so inside the stream. This comes before decodeErr because
-			// Unmarshal still fills Error when another field has the wrong type.
-			if chunk.failed() {
-				err := fmt.Errorf("LLM stream error: %s", llm.APIErrorMessage(decodeData))
+			if err := llm.StreamError("LLM", chunk.Error, decodeData); err != nil {
 				yield(core.StreamEvent{Type: core.StreamEventTypeError, Err: err.Error()}, err)
 				return
 			}

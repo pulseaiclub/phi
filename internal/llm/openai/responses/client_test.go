@@ -132,6 +132,75 @@ func TestStreamTextAndTools(t *testing.T) {
 	assert.Equal(t, 15, msg.Usage.ContextTokens())
 }
 
+func TestProcessStreamErrorShapes(t *testing.T) {
+	const partial = `data: {"type":"response.output_text.delta","delta":"partial"}` + "\n\n"
+	cases := []struct{ name, body, want string }{
+		{
+			name: "documented event",
+			body: `data: {"type":"error","code":"server_error","message":"Overloaded","param":null}`,
+			want: "Error Code server_error: Overloaded",
+		},
+		{
+			name: "event with a nested message",
+			body: `data: {"type":"error","error":{"type":"server_error","code":null,"message":"Overloaded"}}`,
+			want: "Overloaded",
+		},
+		{
+			name: "event without a message",
+			body: `data: {"type":"error","error":null}`,
+			want: "unknown Responses stream error",
+		},
+		{
+			name: "event without type",
+			body: `data: {"error":{"message":"Overloaded"}}`,
+			want: "LLM stream error: Overloaded",
+		},
+		{
+			name: "another field has the wrong type",
+			body: `data: {"code":500,"error":{"message":"Overloaded"}}`,
+			want: "LLM stream error: Overloaded",
+		},
+		{
+			name: "JSON without data:",
+			body: `{"error":{"message":"Overloaded"}}`,
+			want: "LLM stream error: Overloaded",
+		},
+		{
+			name: "event without data:",
+			body: `{"type":"error","error":{"message":"Overloaded"}}`,
+			want: "Overloaded",
+		},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			for _, sse := range []string{partial + tc.body, tc.body} {
+				var last core.StreamEvent
+				var streamErr error
+				processStream(strings.NewReader(sse), func(ev core.StreamEvent, err error) bool {
+					last, streamErr = ev, err
+					return true
+				})
+				require.EqualError(t, streamErr, tc.want)
+				assert.Nil(t, last.Final, "stream failure must not produce an assistant completion")
+			}
+		})
+	}
+}
+
+func TestProcessStreamIgnoresErrorFieldOfOtherEvents(t *testing.T) {
+	for _, field := range []string{`null`, `{"code":"","message":""}`} {
+		sse := `data: {"error":` + field + `,"type":"response.output_text.delta","delta":"all good"}`
+		var last core.StreamEvent
+		processStream(strings.NewReader(sse), func(ev core.StreamEvent, err error) bool {
+			require.NoError(t, err)
+			last = ev
+			return true
+		})
+		require.NotNil(t, last.Final)
+		assert.Equal(t, "all good", last.Final.Content)
+	}
+}
+
 func TestCompactRequest(t *testing.T) {
 	var gotMaxOutputTokens int
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
