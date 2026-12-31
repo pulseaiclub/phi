@@ -1,4 +1,4 @@
-package plugin
+package kinds
 
 import (
 	"errors"
@@ -9,6 +9,8 @@ import (
 
 	"github.com/pulseaiclub/phi/internal/core"
 	"github.com/pulseaiclub/phi/internal/llm"
+	"github.com/pulseaiclub/phi/internal/plugin/lua"
+	pluginruntime "github.com/pulseaiclub/phi/internal/plugin/runtime"
 )
 
 // ChatModel is a plugin-served model: instead of an HTTP endpoint, a Lua
@@ -18,7 +20,7 @@ import (
 type ChatModel struct {
 	Config core.ModelConfig
 
-	runtime *PluginRuntime
+	runtime *pluginruntime.PluginRuntime
 	stream  lug.Value
 }
 
@@ -29,7 +31,7 @@ var chatFields = map[string]bool{
 
 // parseChat validates one plugin.chat{...} declaration. Errors surface as
 // setup-phase diagnostics: a bad declaration contributes nothing.
-func parseChat(table *lug.Table, runtime *PluginRuntime) (ChatModel, error) {
+func parseChat(table *lug.Table, runtime *pluginruntime.PluginRuntime) (ChatModel, error) {
 	for key, _, ok := table.Next(lug.Nil); ok; key, _, ok = table.Next(key) {
 		name, isString := lug.AsString(key)
 		if !isString || !chatFields[name] {
@@ -42,11 +44,11 @@ func parseChat(table *lug.Table, runtime *PluginRuntime) (ChatModel, error) {
 	if !ok || id == "" || id != strings.TrimSpace(id) || strings.ContainsAny(id, " \t\r\n/") {
 		return ChatModel{}, errors.New("chat model id must be a non-empty string without '/' or whitespace")
 	}
-	window, err := positiveInt(table.Get(lug.String("context_window")), "context_window")
+	window, err := lua.PositiveInt(table.Get(lug.String("context_window")), "context_window")
 	if err != nil {
 		return ChatModel{}, err
 	}
-	tokens, err := positiveInt(table.Get(lug.String("max_tokens")), "max_tokens")
+	tokens, err := lua.PositiveInt(table.Get(lug.String("max_tokens")), "max_tokens")
 	if err != nil {
 		return ChatModel{}, err
 	}
@@ -75,6 +77,11 @@ func parseChat(table *lug.Table, runtime *PluginRuntime) (ChatModel, error) {
 		runtime: runtime,
 		stream:  stream,
 	}, nil
+}
+
+// ParseChat adapts the chat parser for callers across the package boundary.
+func ParseChat(table *lug.Table, runtime *pluginruntime.PluginRuntime) (ChatModel, error) {
+	return parseChat(table, runtime)
 }
 
 // Client builds the llm.ChatClient serving this model: Stream drives the Lua

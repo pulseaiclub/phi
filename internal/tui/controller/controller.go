@@ -117,7 +117,7 @@ func NewController(bus *Bus, proj *project.Project) (controller *EngineControlle
 	}
 
 	rt := agent.Runtime{MCP: mcpPool, Jobs: agentsJobs(jobs, config.Agents.Enabled), AgentPaths: config.AgentPaths}
-	eng, err := rt.NewEngine(modelCfg, sess, rt.CoreTools(sess, nil, modelCfg.SkillPaths...))
+	eng, err := rt.NewEngine(modelCfg, sess, nil)
 	if err != nil {
 		return nil, err
 	}
@@ -184,7 +184,7 @@ func (c *EngineController) shouldPublishJobProgress(p job.Progress) bool {
 func (c *EngineController) SetAgentsEnabled(v bool) error {
 	sess, modelCfg := c.sess, c.modelSnapshot()
 	rt := agent.Runtime{MCP: c.mcpPool, Jobs: agentsJobs(c.jobs, v), AgentPaths: modelCfg.AgentPaths}
-	eng, err := rt.NewEngine(modelCfg, sess, rt.CoreTools(sess, nil, modelCfg.SkillPaths...))
+	eng, err := rt.NewEngine(modelCfg, sess, nil)
 	if err != nil {
 		return err
 	}
@@ -527,7 +527,7 @@ func (c *EngineController) resolveModel() (coretypes.ModelConfig, error) {
 // MCP pool. Every session switch funnels through here.
 func (c *EngineController) newEngine(cfg coretypes.ModelConfig, sess *agent.Session) (*agent.Engine, error) {
 	rt := c.runtime()
-	return rt.NewEngine(cfg, sess, rt.CoreTools(sess, nil, cfg.SkillPaths...))
+	return rt.NewEngine(cfg, sess, nil)
 }
 
 // runtime is the capability set every session of this controller shares: its

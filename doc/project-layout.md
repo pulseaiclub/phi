@@ -39,6 +39,12 @@
 | `internal/llm/openai/` | OpenAI-compatible `/chat/completions` client |
 | `internal/llm/openai/responses/` | OpenAI Responses API (`/v1/responses`) client |
 | `internal/skills/`       | Loads and parses `SKILL.md` files from skill directories |
+| `internal/plugin/discover/` | Plugin directory discovery and package metadata |
+| `internal/plugin/kinds/` | Plugin declaration parsing and runtime-backed kind adapters |
+| `internal/plugin/loader/` | Plugin coordinator: manager, setup, registry, and snapshots |
+| `internal/plugin/lua/` | Lua bindings used by plugins |
+| `internal/plugin/runtime/` | Serialized plugin Lua runtime lifecycle and callbacks |
+| `internal/plugin/schema/` | Plugin input schema construction, compilation, and decoding |
 | `internal/project/`      | Workspace layout and config                    |
 | `internal/project/model/` | Built-in model presets + request interceptors |
 | `internal/project/model/cmd/modelgen/` | CLI generator syncing built-in preset specs from `models.dev` into `specs_gen.go` |

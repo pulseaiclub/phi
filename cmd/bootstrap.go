@@ -8,7 +8,8 @@ import (
 	"time"
 
 	domain "github.com/pulseaiclub/phi/internal/core"
-	"github.com/pulseaiclub/phi/internal/plugin"
+	"github.com/pulseaiclub/phi/internal/plugin/discover"
+	"github.com/pulseaiclub/phi/internal/plugin/loader"
 	"github.com/pulseaiclub/phi/internal/project"
 	"github.com/pulseaiclub/phi/internal/project/model"
 	"github.com/pulseaiclub/phi/internal/toolmanager"
@@ -59,7 +60,7 @@ func loadRunBootstrap(ctx context.Context, sessionDirOverride string) (*runBoots
 // for the process lifetime.
 func loadPlugins(cfg *project.Config) {
 	for _, root := range cfg.Plugins {
-		packages, err := plugin.Discover(root)
+		packages, err := discover.Discover(root)
 		if err != nil {
 			fmt.Fprintln(os.Stderr, "warning:", err)
 			continue
@@ -67,7 +68,7 @@ func loadPlugins(cfg *project.Config) {
 		if len(packages) == 0 {
 			continue
 		}
-		snapshot, err := plugin.NewPluginManager(root).Load(context.Background(), packages)
+		snapshot, err := loader.NewPluginManager(root).Load(context.Background(), packages)
 		if err != nil {
 			fmt.Fprintln(os.Stderr, "warning: plugins:", err)
 			continue

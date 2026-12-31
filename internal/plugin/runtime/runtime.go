@@ -1,24 +1,14 @@
-package plugin
+package runtime
 
 import (
 	"context"
 	"fmt"
 	"path/filepath"
-	"regexp"
 	"strings"
 	"sync"
 
 	"github.com/pulseaiclub/lug"
-
-	"github.com/pulseaiclub/phi/internal/tools/tooldef"
 )
-
-type Package struct {
-	Name string
-	Root string
-}
-
-var packageNamePattern = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9_.-]*$`)
 
 type Metadata struct {
 	ID      string
@@ -35,6 +25,58 @@ type PluginRuntime struct {
 	closeErr   error
 }
 
+type LoadSpec struct {
+	Root        string
+	SDKRoot     string
+	PackageName string
+	Generation  uint64
+}
+
+func Load(ctx context.Context, spec LoadSpec) (*PluginRuntime, *lug.Table, error) {
+	if ctx == nil {
+		ctx = context.Background()
+	}
+	env := lug.NewWithLibraries(
+		lug.BaseLibrary,
+		lug.StringLibrary,
+		lug.TableLibrary,
+		lug.LoadLibrary,
+		lug.PackageLibrary,
+	)
+	env.SetContext(ctx)
+	runtime := &PluginRuntime{Env: env, Generation: spec.Generation}
+	ok := false
+	defer func() {
+		if !ok {
+			_ = runtime.Close()
+		}
+	}()
+	if err := ctx.Err(); err != nil {
+		return nil, nil, err
+	}
+	env.Set("plugin_package_path", lug.String(sdkPackagePath(spec.SDKRoot)+pluginPackagePath(spec.Root)))
+	env.Set("plugin_entry", lug.String(spec.PackageName))
+	rets, err := lug.DoString(env, `package.path = plugin_package_path
+return require(plugin_entry)`)
+	if err != nil {
+		return nil, nil, fmt.Errorf("require %q: %w", spec.PackageName, err)
+	}
+	if len(rets) == 0 {
+		return nil, nil, fmt.Errorf("entry %q returned no module", spec.PackageName)
+	}
+	module := rets[0].Table()
+	if module == nil {
+		return nil, nil, fmt.Errorf("entry %q returned %s, want table", spec.PackageName, rets[0].Type())
+	}
+	metadata, err := readMetadata(module, spec.PackageName)
+	if err != nil {
+		return nil, nil, fmt.Errorf("entry %q: %w", spec.PackageName, err)
+	}
+	runtime.Metadata = metadata
+	ok = true
+	return runtime, module, nil
+}
+
 func (r *PluginRuntime) Close() error {
 	r.closeOnce.Do(func() {
 		r.callbackMu.Lock()
@@ -46,18 +88,17 @@ func (r *PluginRuntime) Close() error {
 	return r.closeErr
 }
 
-// call invokes fn under the runtime lock with ctx installed for the duration.
-func (r *PluginRuntime) call(ctx context.Context, fn lug.Value, args ...lug.Value) ([]lug.Value, error) {
-	return r.locked(ctx, func() ([]lug.Value, error) {
+func Call(r *PluginRuntime, ctx context.Context, fn lug.Value, args ...lug.Value) ([]lug.Value, error) {
+	return Locked(r, ctx, func(_ *lug.Env) ([]lug.Value, error) {
 		return lug.CallErr(r.Env, fn, args...)
 	})
 }
 
-// locked runs work with the runtime's callback lock held and the caller's
-// context installed. Per-call Go callbacks (emit, ...) must be bound inside
-// the same locked section as the call, or concurrent invocations could swap
-// the bound globals under each other.
-func (r *PluginRuntime) locked(ctx context.Context, work func() ([]lug.Value, error)) (rets []lug.Value, err error) {
+func Locked(
+	r *PluginRuntime,
+	ctx context.Context,
+	work func(*lug.Env) ([]lug.Value, error),
+) (rets []lug.Value, err error) {
 	if err := ctx.Err(); err != nil {
 		return nil, err
 	}
@@ -77,43 +118,8 @@ func (r *PluginRuntime) locked(ctx context.Context, work func() ([]lug.Value, er
 	}()
 	previousContext := r.Env.SetContext(ctx)
 	defer r.Env.SetContext(previousContext)
-	return work()
+	return work(r.Env)
 }
-
-func (r *PluginRuntime) invoke(ctx context.Context, fn, input lug.Value) (result tooldef.Result, err error) {
-	rets, err := r.call(ctx, fn, input)
-	if err != nil {
-		return tooldef.Result{}, fmt.Errorf("plugin %q tool: %w", r.Metadata.ID, err)
-	}
-	if len(rets) != 1 {
-		return tooldef.Result{}, fmt.Errorf("plugin %q tool must return exactly one value", r.Metadata.ID)
-	}
-	if text, ok := lug.AsString(rets[0]); ok {
-		return tooldef.Result{Content: text}, nil
-	}
-	table := rets[0].Table()
-	if table == nil {
-		return tooldef.Result{}, fmt.Errorf("plugin %q tool result must be a string or table", r.Metadata.ID)
-	}
-	content, ok := lug.AsString(table.Get(lug.String("content")))
-	if !ok {
-		return tooldef.Result{}, fmt.Errorf("plugin %q tool result content must be a string", r.Metadata.ID)
-	}
-	for key, _, ok := table.Next(lug.Nil); ok; key, _, ok = table.Next(key) {
-		name, isString := lug.AsString(key)
-		if !isString || name != "content" {
-			return tooldef.Result{}, fmt.Errorf("plugin %q tool result has unknown field %q", r.Metadata.ID, name)
-		}
-	}
-	return tooldef.Result{Content: content}, nil
-}
-
-type setupError struct {
-	err error
-}
-
-func (e *setupError) Error() string { return e.err.Error() }
-func (e *setupError) Unwrap() error { return e.err }
 
 func pluginPackagePath(root string) string {
 	return strings.Join(

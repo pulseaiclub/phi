@@ -1,15 +1,17 @@
-package plugin
+package kinds
 
 import (
 	"errors"
 	"fmt"
-	"math"
 	"net/url"
+	"regexp"
 	"strings"
 
 	"github.com/pulseaiclub/lug"
 
 	"github.com/pulseaiclub/phi/internal/core"
+	"github.com/pulseaiclub/phi/internal/plugin/lua"
+	pluginruntime "github.com/pulseaiclub/phi/internal/plugin/runtime"
 )
 
 // ModelProvider is a plugin-declared endpoint serving one or more models, in
@@ -48,6 +50,8 @@ func (p ModelProvider) Configs() []core.ModelConfig {
 	return configs
 }
 
+var packageNamePattern = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9_.-]*$`)
+
 var modelAPIs = map[core.RouterType]bool{
 	core.OpenAI:          true,
 	core.OpenAIResponses: true,
@@ -58,7 +62,7 @@ var modelAPIs = map[core.RouterType]bool{
 // parseModel validates one plugin.model{...} declaration. Errors surface as
 // setup-phase diagnostics: a bad declaration contributes nothing. The runtime
 // parameter is unused; the parse signature is shared across kinds.
-func parseModel(table *lug.Table, _ *PluginRuntime) (ModelProvider, error) {
+func parseModel(table *lug.Table, _ *pluginruntime.PluginRuntime) (ModelProvider, error) {
 	allowed := map[string]bool{"id": true, "api": true, "base_url": true, "models": true}
 	for key, _, ok := table.Next(lug.Nil); ok; key, _, ok = table.Next(key) {
 		name, isString := lug.AsString(key)
@@ -86,7 +90,7 @@ func parseModel(table *lug.Table, _ *PluginRuntime) (ModelProvider, error) {
 	if err := checkEndpoint(baseURL); err != nil {
 		return ModelProvider{}, err
 	}
-	items, err := denseArray(table.Get(lug.String("models")))
+	items, err := lua.DenseArray(table.Get(lug.String("models")))
 	if err != nil {
 		return ModelProvider{}, err
 	}
@@ -104,6 +108,11 @@ func parseModel(table *lug.Table, _ *PluginRuntime) (ModelProvider, error) {
 		provider.Models = append(provider.Models, spec)
 	}
 	return provider, nil
+}
+
+// ParseModel adapts the model parser for callers across the package boundary.
+func ParseModel(table *lug.Table, runtime *pluginruntime.PluginRuntime) (ModelProvider, error) {
+	return parseModel(table, runtime)
 }
 
 func parseModelSpec(value lug.Value) (ModelSpec, error) {
@@ -124,11 +133,11 @@ func parseModelSpec(value lug.Value) (ModelSpec, error) {
 	if !ok || id == "" || id != strings.TrimSpace(id) || strings.ContainsAny(id, " \t\r\n/") {
 		return ModelSpec{}, errors.New("id must be a non-empty string without '/' or whitespace")
 	}
-	window, err := positiveInt(table.Get(lug.String("context_window")), "context_window")
+	window, err := lua.PositiveInt(table.Get(lug.String("context_window")), "context_window")
 	if err != nil {
 		return ModelSpec{}, err
 	}
-	tokens, err := positiveInt(table.Get(lug.String("max_tokens")), "max_tokens")
+	tokens, err := lua.PositiveInt(table.Get(lug.String("max_tokens")), "max_tokens")
 	if err != nil {
 		return ModelSpec{}, err
 	}
@@ -144,38 +153,6 @@ func parseModelSpec(value lug.Value) (ModelSpec, error) {
 		}
 	}
 	return ModelSpec{ID: id, ContextWindow: window, MaxTokens: tokens, ImageEnabled: image}, nil
-}
-
-// denseArray reads a dense 1..n Lua array. Len only counts the dense part, so
-// holes or stray hash keys must be rejected before reading by index.
-func denseArray(value lug.Value) ([]lug.Value, error) {
-	t := value.Table()
-	if t == nil {
-		return nil, errors.New("expected an array with consecutive integer keys starting at 1")
-	}
-	seen := make(map[int64]bool)
-	for key, _, ok := t.Next(lug.Nil); ok; key, _, ok = t.Next(key) {
-		index, integral := lug.AsInt(key)
-		if !integral || index < 1 || seen[index] {
-			return nil, errors.New("expected an array with consecutive integer keys starting at 1")
-		}
-		seen[index] = true
-	}
-	items := make([]lug.Value, len(seen))
-	for i := range items {
-		items[i] = t.Get(lug.Int(int64(i + 1)))
-	}
-	return items, nil
-}
-
-func positiveInt(value lug.Value, field string) (int, error) {
-	number := value.Num()
-	// MaxInt rounds up as a float64; the exclusive bound is exactly representable.
-	const intLimit = math.MaxInt + 1
-	if value.Type() != "number" || number < 1 || number >= intLimit || math.Trunc(number) != number {
-		return 0, fmt.Errorf("%s must be a positive integer", field)
-	}
-	return int(number), nil
 }
 
 func checkEndpoint(raw string) error {

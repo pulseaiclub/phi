@@ -1,33 +1,41 @@
-package plugin
+package schema
 
 import (
 	"bytes"
-	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
-	"regexp"
 	"slices"
 	"sort"
 
 	"github.com/pulseaiclub/lug"
 
 	"github.com/pulseaiclub/phi/internal/core"
-	"github.com/pulseaiclub/phi/internal/tools/tooldef"
+	"github.com/pulseaiclub/phi/internal/plugin/lua"
 )
 
 const schemaMarker = "__plugin_plugin_schema"
 
-var toolNamePattern = regexp.MustCompile(`^[A-Za-z0-9_.-]+$`)
-
-type luaSchema struct {
+type Schema struct {
 	kind        string
 	description string
 	optional    bool
 	enum        []any
-	item        *luaSchema
-	fields      map[string]*luaSchema
+	item        *Schema
+	fields      map[string]*Schema
+}
+
+// NormalizeInput wraps a plain fields table as an object schema.
+func NormalizeInput(value lug.Value) lug.Value {
+	t := value.Table()
+	if t == nil || !t.Get(lug.String(schemaMarker)).IsNil() {
+		return value
+	}
+	obj := lug.NewTableCap(0, 1)
+	obj.Set(lug.String(schemaMarker), lug.String("object"))
+	obj.Set(lug.String("fields"), value)
+	return lug.TableVal(obj)
 }
 
 func schemaTable(kind string) *lug.Table {
@@ -37,10 +45,11 @@ func schemaTable(kind string) *lug.Table {
 }
 
 func schemaFunction(env *lug.Env, name string, fn func([]lug.Value) (lug.Value, error)) lug.Value {
-	return bindTemp(env, name, func(args ...lug.Value) (lug.Value, error) { return fn(args) })
+	return lua.BindTemp(env, name, func(args ...lug.Value) (lug.Value, error) { return fn(args) })
 }
 
-func makeSchemaAPI(env *lug.Env) *lug.Table {
+// API returns the Lua constructors for plugin input schemas.
+func API(env *lug.Env) *lug.Table {
 	schema := lug.NewTableCap(0, 7)
 	schema.Set(
 		lug.String("string"),
@@ -182,19 +191,7 @@ func scalarSchema(args []lug.Value, kind string) (lug.Value, error) {
 	return lug.TableVal(t), nil
 }
 
-// toolInputSchema lets tools declare `input = { field = schema }`: a plain
-// fields table (no schema marker) is wrapped as an object schema.
-func toolInputSchema(value lug.Value) lug.Value {
-	t := value.Table()
-	if t == nil || !t.Get(lug.String(schemaMarker)).IsNil() {
-		return value
-	}
-	obj := schemaTable("object")
-	obj.Set(lug.String("fields"), value)
-	return lug.TableVal(obj)
-}
-
-func compileSchema(value lug.Value, path string) (*luaSchema, error) {
+func Compile(value lug.Value, path string) (*Schema, error) {
 	table := value.Table()
 	if table == nil {
 		return nil, fmt.Errorf("%s must be a schema", path)
@@ -203,7 +200,7 @@ func compileSchema(value lug.Value, path string) (*luaSchema, error) {
 	if !ok {
 		return nil, fmt.Errorf("%s is not a schema", path)
 	}
-	result := &luaSchema{kind: kind}
+	result := &Schema{kind: kind}
 	if description := table.Get(lug.String("description")); !description.IsNil() {
 		var ok bool
 		result.description, ok = lug.AsString(description)
@@ -234,7 +231,7 @@ func compileSchema(value lug.Value, path string) (*luaSchema, error) {
 		}
 	case "array":
 		var err error
-		result.item, err = compileSchema(table.Get(lug.String("item")), path+" item")
+		result.item, err = Compile(table.Get(lug.String("item")), path+" item")
 		if err != nil {
 			return nil, err
 		}
@@ -243,13 +240,13 @@ func compileSchema(value lug.Value, path string) (*luaSchema, error) {
 		if fields == nil {
 			return nil, fmt.Errorf("%s fields must be a table", path)
 		}
-		result.fields = make(map[string]*luaSchema)
+		result.fields = make(map[string]*Schema)
 		for key, value, ok := fields.Next(lug.Nil); ok; key, value, ok = fields.Next(key) {
 			name, isString := lug.AsString(key)
 			if !isString || name == "" {
 				return nil, fmt.Errorf("%s field names must be non-empty strings", path)
 			}
-			field, err := compileSchema(value, path+"."+name)
+			field, err := Compile(value, path+"."+name)
 			if err != nil {
 				return nil, err
 			}
@@ -277,13 +274,13 @@ func luaScalar(value lug.Value) any {
 	}
 }
 
-func schemaParameters(schema *luaSchema) (*core.FunctionParameters, error) {
-	if schema == nil || schema.kind != "object" || schema.optional {
+func (s *Schema) Parameters() (*core.FunctionParameters, error) {
+	if s == nil || s.kind != "object" || s.optional {
 		return nil, errors.New("input schema must be a non-optional object")
 	}
-	properties := make(core.Object, len(schema.fields))
+	properties := make(core.Object, len(s.fields))
 	params := &core.FunctionParameters{Type: "object", Properties: properties}
-	for name, field := range schema.fields {
+	for name, field := range s.fields {
 		properties[name] = schemaDefinition(field)
 		if !field.optional {
 			params.Required = append(params.Required, name)
@@ -293,20 +290,20 @@ func schemaParameters(schema *luaSchema) (*core.FunctionParameters, error) {
 	return params, nil
 }
 
-func schemaDefinition(schema *luaSchema) map[string]any {
-	definition := map[string]any{"type": schema.kind}
-	if schema.description != "" {
-		definition["description"] = schema.description
+func schemaDefinition(s *Schema) map[string]any {
+	definition := map[string]any{"type": s.kind}
+	if s.description != "" {
+		definition["description"] = s.description
 	}
-	switch schema.kind {
+	switch s.kind {
 	case "enum":
-		definition["enum"] = schema.enum
+		definition["enum"] = s.enum
 	case "array":
-		definition["items"] = schemaDefinition(schema.item)
+		definition["items"] = schemaDefinition(s.item)
 	case "object":
-		properties := make(map[string]any, len(schema.fields))
-		required := make([]string, 0, len(schema.fields))
-		for name, field := range schema.fields {
+		properties := make(map[string]any, len(s.fields))
+		required := make([]string, 0, len(s.fields))
+		for name, field := range s.fields {
 			properties[name] = schemaDefinition(field)
 			if !field.optional {
 				required = append(required, name)
@@ -321,7 +318,7 @@ func schemaDefinition(schema *luaSchema) map[string]any {
 	return definition
 }
 
-func decodeInput(raw json.RawMessage, schema *luaSchema) (lug.Value, error) {
+func (s *Schema) Decode(raw json.RawMessage) (lug.Value, error) {
 	decoder := json.NewDecoder(bytes.NewReader(raw))
 	var input any
 	if err := decoder.Decode(&input); err != nil {
@@ -334,22 +331,22 @@ func decodeInput(raw json.RawMessage, schema *luaSchema) (lug.Value, error) {
 		}
 		return lug.Nil, fmt.Errorf("invalid JSON input: %w", err)
 	}
-	if err := validateJSON(input, schema, "input"); err != nil {
+	if err := validateJSON(input, s, "input"); err != nil {
 		return lug.Nil, err
 	}
 	return jsonValue(input)
 }
 
-func validateJSON(value any, schema *luaSchema, path string) error {
+func validateJSON(value any, s *Schema, path string) error {
 	if value == nil {
-		return fmt.Errorf("%s must be %s, got null", path, schema.kind)
+		return fmt.Errorf("%s must be %s, got null", path, s.kind)
 	}
-	if schema.kind == "object" {
+	if s.kind == "object" {
 		object, ok := value.(map[string]any)
 		if !ok {
 			return fmt.Errorf("%s must be object", path)
 		}
-		for name, field := range schema.fields {
+		for name, field := range s.fields {
 			child, exists := object[name]
 			if !exists {
 				if field.optional {
@@ -363,19 +360,19 @@ func validateJSON(value any, schema *luaSchema, path string) error {
 		}
 		return nil
 	}
-	if schema.kind == "array" {
+	if s.kind == "array" {
 		array, ok := value.([]any)
 		if !ok {
 			return fmt.Errorf("%s must be array", path)
 		}
 		for i, child := range array {
-			if err := validateJSON(child, schema.item, fmt.Sprintf("%s[%d]", path, i+1)); err != nil {
+			if err := validateJSON(child, s.item, fmt.Sprintf("%s[%d]", path, i+1)); err != nil {
 				return err
 			}
 		}
 		return nil
 	}
-	switch schema.kind {
+	switch s.kind {
 	case "string":
 		if _, ok := value.(string); !ok {
 			return fmt.Errorf("%s must be string", path)
@@ -394,7 +391,7 @@ func validateJSON(value any, schema *luaSchema, path string) error {
 			return fmt.Errorf("%s must be integer", path)
 		}
 	case "enum":
-		if slices.Contains(schema.enum, value) {
+		if slices.Contains(s.enum, value) {
 			return nil
 		}
 		return fmt.Errorf("%s is not an allowed enum value", path)
@@ -435,53 +432,4 @@ func jsonValue(value any) (lug.Value, error) {
 	default:
 		return lug.Nil, fmt.Errorf("unsupported JSON value %T", value)
 	}
-}
-
-// parseTool validates one plugin.tool{...} declaration and binds it to runtime.
-func parseTool(table *lug.Table, runtime *PluginRuntime) (tooldef.Tool, error) {
-	allowed := map[string]bool{"name": true, "description": true, "input": true, "readable": true, "run": true}
-	for key, _, ok := table.Next(lug.Nil); ok; key, _, ok = table.Next(key) {
-		name, isString := lug.AsString(key)
-		if !isString || !allowed[name] {
-			return tooldef.Tool{}, fmt.Errorf("tool has unknown field %q", name)
-		}
-	}
-	name, ok := lug.AsString(table.Get(lug.String("name")))
-	if !ok || name == "" || !toolNamePattern.MatchString(name) {
-		return tooldef.Tool{}, errors.New("tool name must match [a-zA-Z0-9_.-]+ and be non-empty")
-	}
-	description, ok := lug.AsString(table.Get(lug.String("description")))
-	if !ok {
-		return tooldef.Tool{}, fmt.Errorf("tool %q description must be a string", name)
-	}
-	schema, err := compileSchema(toolInputSchema(table.Get(lug.String("input"))), "tool "+name+" input")
-	if err != nil {
-		return tooldef.Tool{}, err
-	}
-	params, err := schemaParameters(schema)
-	if err != nil {
-		return tooldef.Tool{}, fmt.Errorf("tool %q: %w", name, err)
-	}
-	run := table.Get(lug.String("run"))
-	if run.Type() != "function" {
-		return tooldef.Tool{}, fmt.Errorf("tool %q run must be a function", name)
-	}
-	readable := false
-	if value := table.Get(lug.String("readable")); !value.IsNil() {
-		var readableOK bool
-		readable, readableOK = lug.AsBool(value)
-		if !readableOK {
-			return tooldef.Tool{}, fmt.Errorf("tool %q readable must be boolean", name)
-		}
-	}
-	return tooldef.Tool{
-		Definition: core.ToolDefinition{Name: name, Description: description, Params: params, Readable: readable},
-		Run: func(ctx context.Context, input json.RawMessage) (result tooldef.Result, err error) {
-			luaInput, err := decodeInput(input, schema)
-			if err != nil {
-				return tooldef.Result{}, err
-			}
-			return runtime.invoke(ctx, run, luaInput)
-		},
-	}, nil
 }

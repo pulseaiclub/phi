@@ -1,4 +1,4 @@
-package plugin
+package loader
 
 import (
 	"testing"
@@ -7,6 +7,8 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/pulseaiclub/phi/internal/core"
+	"github.com/pulseaiclub/phi/internal/plugin/discover"
+	"github.com/pulseaiclub/phi/internal/plugin/kinds"
 )
 
 func TestPluginModelRegistersProviderAndModels(t *testing.T) {
@@ -34,16 +36,16 @@ return M
 `)
 
 	manager := NewPluginManager(root)
-	snapshot, err := manager.Load(t.Context(), []Package{{Name: "local-llm", Root: "local-llm"}})
+	snapshot, err := manager.Load(t.Context(), []discover.Package{{Name: "local-llm", Root: "local-llm"}})
 	require.NoError(t, err)
 	assert.Empty(t, snapshot.Diagnostics)
 	require.Len(t, snapshot.Models(), 2)
 
-	assert.Equal(t, ModelProvider{
+	assert.Equal(t, kinds.ModelProvider{
 		ID:      "local-llm",
 		API:     core.OpenAI,
 		BaseURL: "http://localhost:11434/v1",
-		Models: []ModelSpec{
+		Models: []kinds.ModelSpec{
 			{ID: "qwen3-coder", ContextWindow: 262144, MaxTokens: 8192},
 			{ID: "vision", ContextWindow: 131072, MaxTokens: 8192, ImageEnabled: true},
 		},
@@ -55,11 +57,11 @@ return M
 }
 
 func TestModelProviderConfigs(t *testing.T) {
-	provider := ModelProvider{
+	provider := kinds.ModelProvider{
 		ID:      "ollama",
 		API:     core.OpenAI,
 		BaseURL: "http://localhost:11434/v1",
-		Models: []ModelSpec{
+		Models: []kinds.ModelSpec{
 			{ID: "qwen3-coder", ContextWindow: 262144, MaxTokens: 8192},
 			{ID: "vision", ContextWindow: 131072, MaxTokens: 8192, ImageEnabled: true},
 		},
@@ -121,7 +123,7 @@ return M
 		t.Run(name, func(t *testing.T) {
 			root := t.TempDir()
 			writePlugin(t, root, name, entry)
-			snapshot, err := NewPluginManager(root).Load(t.Context(), []Package{{Name: name, Root: name}})
+			snapshot, err := NewPluginManager(root).Load(t.Context(), []discover.Package{{Name: name, Root: name}})
 			require.NoError(t, err)
 			assert.Empty(t, snapshot.Models())
 			require.Len(t, snapshot.Diagnostics, 1)
@@ -156,7 +158,7 @@ return M
 `)
 
 	manager := NewPluginManager(root)
-	snapshot, err := manager.Load(t.Context(), []Package{
+	snapshot, err := manager.Load(t.Context(), []discover.Package{
 		{Name: "one", Root: "one"}, {Name: "two", Root: "two"}, {Name: "three", Root: "three"},
 	})
 	require.NoError(t, err)

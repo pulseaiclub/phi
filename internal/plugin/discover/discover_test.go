@@ -1,4 +1,4 @@
-package plugin
+package discover
 
 import (
 	"os"
@@ -8,6 +8,13 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
+
+func writePlugin(t *testing.T, root, name, entry string) {
+	t.Helper()
+	dir := filepath.Join(root, name, "src", name)
+	require.NoError(t, os.MkdirAll(dir, 0o755))
+	require.NoError(t, os.WriteFile(filepath.Join(dir, "init.lua"), []byte(entry), 0o644))
+}
 
 func TestDiscoverEnumeratesPackagesWithEntries(t *testing.T) {
 	root := t.TempDir()

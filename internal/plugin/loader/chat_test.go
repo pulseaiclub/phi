@@ -1,4 +1,4 @@
-package plugin
+package loader
 
 import (
 	"context"
@@ -11,6 +11,9 @@ import (
 
 	"github.com/pulseaiclub/phi/internal/core"
 	"github.com/pulseaiclub/phi/internal/llm"
+
+	"github.com/pulseaiclub/phi/internal/plugin/discover"
+	"github.com/pulseaiclub/phi/internal/plugin/kinds"
 )
 
 func TestPluginChatParsesConfigAndStreamsEvents(t *testing.T) {
@@ -33,7 +36,7 @@ M.setup = function(plugin)
 end
 return M
 `)
-	snapshot, err := NewPluginManager(root).Load(t.Context(), []Package{{Name: "chat", Root: "chat"}})
+	snapshot, err := NewPluginManager(root).Load(t.Context(), []discover.Package{{Name: "chat", Root: "chat"}})
 	require.NoError(t, err)
 	require.Empty(t, snapshot.Diagnostics)
 	require.Len(t, snapshot.ChatModels(), 1)
@@ -103,7 +106,7 @@ M.setup = function(plugin)
 end
 return M
 `)
-	snapshot, err := NewPluginManager(root).Load(t.Context(), []Package{{Name: "probe", Root: "probe"}})
+	snapshot, err := NewPluginManager(root).Load(t.Context(), []discover.Package{{Name: "probe", Root: "probe"}})
 	require.NoError(t, err)
 	require.Len(t, snapshot.ChatModels(), 1)
 	client := snapshot.ChatModels()[0].Client(
@@ -164,7 +167,7 @@ M.setup = function(plugin)
 end
 return M
 `)
-	snapshot, err := NewPluginManager(root).Load(t.Context(), []Package{{Name: "caller", Root: "caller"}})
+	snapshot, err := NewPluginManager(root).Load(t.Context(), []discover.Package{{Name: "caller", Root: "caller"}})
 	require.NoError(t, err)
 	client := snapshot.ChatModels()[0].Client(nil, "")
 
@@ -207,7 +210,7 @@ M.setup = function(plugin)
 end
 return M
 `)
-			snapshot, err := NewPluginManager(root).Load(t.Context(), []Package{{Name: "bad", Root: "bad"}})
+			snapshot, err := NewPluginManager(root).Load(t.Context(), []discover.Package{{Name: "bad", Root: "bad"}})
 			require.NoError(t, err)
 			assert.Empty(t, snapshot.ChatModels())
 			require.Len(t, snapshot.Diagnostics, 1)
@@ -229,7 +232,7 @@ return M
 	writePlugin(t, root, "one", strings.ReplaceAll(chat, "PLUGIN", "one"))
 	writePlugin(t, root, "two", strings.ReplaceAll(chat, "PLUGIN", "two"))
 
-	snapshot, err := NewPluginManager(root).Load(t.Context(), []Package{
+	snapshot, err := NewPluginManager(root).Load(t.Context(), []discover.Package{
 		{Name: "one", Root: "one"}, {Name: "two", Root: "two"},
 	})
 	require.NoError(t, err)
@@ -371,7 +374,7 @@ end`)
 	assert.Equal(t, "still alive", events[1].Final.Content)
 }
 
-func loadChatModel(t *testing.T, setup string) ChatModel {
+func loadChatModel(t *testing.T, setup string) kinds.ChatModel {
 	t.Helper()
 	root := t.TempDir()
 	writePlugin(t, root, "chat-model", `
@@ -379,14 +382,16 @@ local M = { id = "chat-model", api = 1 }
 `+setup+`
 return M
 `)
-	snapshot, err := NewPluginManager(root).Load(t.Context(), []Package{{Name: "chat-model", Root: "chat-model"}})
+	snapshot, err := NewPluginManager(root).Load(
+		t.Context(), []discover.Package{{Name: "chat-model", Root: "chat-model"}},
+	)
 	require.NoError(t, err)
 	require.Empty(t, snapshot.Diagnostics)
 	require.Len(t, snapshot.ChatModels(), 1)
 	return snapshot.ChatModels()[0]
 }
 
-func collectStream(t *testing.T, model ChatModel) ([]core.StreamEvent, error) {
+func collectStream(t *testing.T, model kinds.ChatModel) ([]core.StreamEvent, error) {
 	t.Helper()
 	return collectEvents(model.Client(nil, "").Stream(
 		t.Context(), []core.Message{{Role: core.RoleUser, Content: "hi"}}))
