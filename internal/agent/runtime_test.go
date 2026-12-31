@@ -20,9 +20,7 @@ type recordingClient struct {
 	streams int
 }
 
-func (c *recordingClient) Stream(
-	_ context.Context, _ []core.Message,
-) iter.Seq2[core.StreamEvent, error] {
+func (c *recordingClient) Stream(_ context.Context, _ []core.Message) iter.Seq2[core.StreamEvent, error] {
 	c.streams++
 	return func(yield func(core.StreamEvent, error) bool) {
 		yield(core.StreamEvent{
@@ -38,6 +36,8 @@ func (*recordingClient) Compact(_ context.Context, _ llm.CompactRequest) (llm.Co
 
 // A registered chat client replaces the standard provider client for that
 // model name, so plugin-served models stream through the real engine loop.
+// The selection happens inside NewParentEngine — the assembly every parent
+// entrypoint uses — not in the test.
 func TestAssembleUsesRegisteredChatClientForPluginModels(t *testing.T) {
 	t.Cleanup(modelcfg.ResetModels)
 	require.NoError(t, modelcfg.RegisterModels([]core.ModelConfig{{Name: "echo"}}))
@@ -48,7 +48,7 @@ func TestAssembleUsesRegisteredChatClientForPluginModels(t *testing.T) {
 
 	sess, err := NewSession(WithCwd(t.TempDir()))
 	require.NoError(t, err)
-	engine, err := (Runtime{}).NewEngine(core.ModelConfig{Name: "echo"}, sess, nil)
+	engine, err := NewParentEngine(core.ModelConfig{Name: "echo"}, sess, nil, nil, nil)
 	require.NoError(t, err)
 	require.Same(t, client, engine.client, "registered factory replaces the provider client")
 
@@ -62,38 +62,32 @@ func TestAssembleUsesRegisteredChatClientForPluginModels(t *testing.T) {
 	assert.Equal(t, "plugin reply", reply)
 	assert.Equal(t, 1, client.streams)
 
-	// Without a binding, the standard provider client is built.
 	sess2, err := NewSession(WithCwd(t.TempDir()))
 	require.NoError(t, err)
-	unbound, err := (Runtime{}).NewEngine(core.ModelConfig{Name: "unbound"}, sess2, nil)
+	unbound, err := NewParentEngine(core.ModelConfig{Name: "unbound"}, sess2, nil, nil, nil)
 	require.NoError(t, err)
 	require.NotSame(t, client, unbound.client)
 }
 
-func TestCoreToolsAppendsRegisteredExtraTools(t *testing.T) {
+// NewParentEngine must append the registered plugin tools to both the default
+// set and a narrowed builtin, or a plugin tool silently vanishes for parents.
+func TestParentToolsAppendRegisteredExtraTools(t *testing.T) {
 	t.Cleanup(tools.ResetExtraTools)
-	sess, err := NewSession(WithCwd(t.TempDir()))
-	require.NoError(t, err)
-	rt := Runtime{}
 
-	base := rt.CoreTools(sess, nil)
+	base := tools.DefaultTools(nil)
 	require.NoError(t, tools.RegisterExtraTools([]tooldef.Tool{
 		tooldef.NewTool(tooldef.WithDefinition(core.ToolDefinition{Name: "echo"})),
 	}))
+	sess, err := NewSession(WithCwd(t.TempDir()))
+	require.NoError(t, err)
 
-	names := func(list []tooldef.Tool) []string {
-		out := make([]string, 0, len(list))
-		for _, tool := range list {
-			out = append(out, tool.Definition.Name)
-		}
-		return out
-	}
-	withExtras := rt.CoreTools(sess, nil)
-	assert.Contains(t, names(withExtras), "echo")
-	assert.Len(t, withExtras, len(base)+1)
+	full, err := NewParentEngine(testModel, sess, nil, nil, nil)
+	require.NoError(t, err)
+	assert.Contains(t, full.executor.registry, "echo")
+	assert.Len(t, full.executor.registry, len(base)+1)
 
-	// Extras ride along when --tools narrows the built-in set.
-	narrowed := rt.CoreTools(sess, base[:2])
-	assert.Contains(t, names(narrowed), "echo")
-	assert.Len(t, narrowed, 3)
+	narrowed, err := NewParentEngine(testModel, sess, nil, nil, base[:2])
+	require.NoError(t, err)
+	assert.Contains(t, narrowed.executor.registry, "echo")
+	assert.Len(t, narrowed.executor.registry, 3)
 }

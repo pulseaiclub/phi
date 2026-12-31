@@ -8,9 +8,13 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"github.com/pulseaiclub/phi/internal/agent"
 	"github.com/pulseaiclub/phi/internal/components"
 	"github.com/pulseaiclub/phi/internal/components/chrome"
 	"github.com/pulseaiclub/phi/internal/components/palette"
+	"github.com/pulseaiclub/phi/internal/core"
+	"github.com/pulseaiclub/phi/internal/job"
+	"github.com/pulseaiclub/phi/internal/mcp"
 	"github.com/pulseaiclub/phi/internal/project"
 	"github.com/pulseaiclub/phi/internal/tui/controller"
 )
@@ -21,6 +25,48 @@ func (s *stubSettingsComposer) SetModelLabel(name, _ string) { s.name = name }
 
 // Switching models must move the footer's context window too: it starts as the
 // default model's window, so a 1M model would otherwise report fill against 192k.
+func newSettingsController(t *testing.T, bus *controller.Bus, proj *project.Project) *controller.EngineController {
+	t.Helper()
+	require.NoError(t, proj.LoadConfig())
+	config := proj.Config()
+	modelCfg := config.Model()
+	roleModels := config.Agents.Models.RoleOverrides()
+	sess, err := agent.NewSession(
+		agent.WithCwd(proj.Root()),
+		agent.WithSessionDir(proj.SessionDir()),
+		agent.WithPersist(true),
+		agent.WithModel(modelCfg.Name),
+	)
+	require.NoError(t, err)
+	jobs, err := agent.NewJobManager(
+		proj.JobsDir(),
+		map[job.Role]core.ModelConfig{job.RoleExplore: modelCfg, job.RoleReview: modelCfg, job.RoleWorker: modelCfg},
+		job.WithMaxConcurrent(config.Agents.MaxConcurrent),
+	)
+	require.NoError(t, err)
+	mcpPool, err := mcp.LoadPool(proj.MCPConfigFile())
+	require.NoError(t, err)
+	var runtimeJobs *job.Manager
+	if config.Agents.Enabled {
+		runtimeJobs = jobs
+	}
+	eng, err := agent.NewParentEngine(modelCfg, sess, mcpPool, runtimeJobs, nil)
+	require.NoError(t, err)
+	ctrl, err := controller.NewController(
+		bus,
+		proj,
+		modelCfg,
+		roleModels,
+		config.Agents.Enabled,
+		sess,
+		jobs,
+		mcpPool,
+		eng,
+	)
+	require.NoError(t, err)
+	return ctrl
+}
+
 func TestSetModelUpdatesFooterContextWindow(t *testing.T) {
 	home := t.TempDir()
 	t.Setenv("HOME", home)
@@ -48,8 +94,7 @@ func TestSetModelUpdatesFooterContextWindow(t *testing.T) {
 	proj, err := project.Discover(cwd)
 	require.NoError(t, err)
 	bus := controller.NewBus(nil)
-	ctrl, err := controller.NewController(bus, proj)
-	require.NoError(t, err)
+	ctrl := newSettingsController(t, bus, proj)
 	t.Cleanup(ctrl.Close)
 	require.Equal(t, 192000, ctrl.ContextWindow())
 
@@ -92,8 +137,7 @@ func TestSettingsPaletteMarksCurrentValues(t *testing.T) {
 	proj, err := project.Discover(cwd)
 	require.NoError(t, err)
 	bus := controller.NewBus(nil)
-	ctrl, err := controller.NewController(bus, proj)
-	require.NoError(t, err)
+	ctrl := newSettingsController(t, bus, proj)
 	t.Cleanup(ctrl.Close)
 
 	s := &SettingsCommands{Ctrl: ctrl, Bus: bus, ModelNames: []string{"small-model", "big-model"}}
@@ -142,8 +186,7 @@ func TestThemePaletteStartsFromConfigAndSaves(t *testing.T) {
 	proj, err := project.Discover(t.TempDir())
 	require.NoError(t, err)
 	bus := controller.NewBus(nil)
-	ctrl, err := controller.NewController(bus, proj)
-	require.NoError(t, err)
+	ctrl := newSettingsController(t, bus, proj)
 	t.Cleanup(ctrl.Close)
 	assert.Equal(t, "Pink", proj.Config().ThemeName)
 

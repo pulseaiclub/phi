@@ -17,13 +17,17 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"github.com/pulseaiclub/phi/internal/agent/prompt"
 	"github.com/pulseaiclub/phi/internal/core"
 	"github.com/pulseaiclub/phi/internal/job"
 	"github.com/pulseaiclub/phi/internal/job/jobtest"
 	"github.com/pulseaiclub/phi/internal/llm"
 	llmclient "github.com/pulseaiclub/phi/internal/llm/client"
 	"github.com/pulseaiclub/phi/internal/mcp"
+	modelcfg "github.com/pulseaiclub/phi/internal/project/model"
 	"github.com/pulseaiclub/phi/internal/session"
+	"github.com/pulseaiclub/phi/internal/tools"
+	"github.com/pulseaiclub/phi/internal/tools/agenttool"
 	"github.com/pulseaiclub/phi/internal/tools/tooldef"
 )
 
@@ -1170,16 +1174,21 @@ func TestNewEngineRegistersJobs(t *testing.T) {
 
 	sess, err := NewSession(WithCwd(t.TempDir()))
 	require.NoError(t, err)
-	eng, err := (Runtime{Jobs: mgr}).NewEngine(
-		core.ModelConfig{Name: "fake", BaseURL: "http://127.0.0.1:9", APIKey: "x"},
-		sess,
-		nil,
-	)
+	cfg := core.ModelConfig{Name: "fake", BaseURL: "http://127.0.0.1:9", APIKey: "x"}
+	toolList := tools.DefaultTools(nil)
+	toolList = append(toolList, agenttool.AgentTools(agenttool.WithManager(mgr), agenttool.WithParentID(sess.ID))...)
+	defs := tooldef.Definitions(toolList)
+	system := prompt.Build(sess.Cwd(), cfg.SkillPaths, true, "", mgr.MaxConcurrent(), nil)
+	client := llmclient.NewClient(cfg, modelcfg.HooksForConfig(cfg), defs, system)
+	eng, err := NewEngine(cfg, sess, client, NewExecutor(tooldef.NewRegistry(toolList), sess.Cwd()))
 	require.NoError(t, err)
 	assert.Contains(t, eng.executor.registry, "agent_spawn")
 }
 
-func TestCoreToolsDoesNotMutateBuiltins(t *testing.T) {
+// Parent assembly receives a role spec's tools verbatim (child engines hand
+// their spec list in as builtin); appending extras and agent_* tools must
+// never mutate the caller's slice.
+func TestParentToolsDoNotMutateBuiltins(t *testing.T) {
 	mgr, err := job.New(t.TempDir(), jobtest.Completed("ok", nil))
 	require.NoError(t, err)
 	t.Cleanup(func() { _ = mgr.Close(t.Context()) })
@@ -1187,10 +1196,12 @@ func TestCoreToolsDoesNotMutateBuiltins(t *testing.T) {
 	sess, err := NewSession(WithCwd(t.TempDir()))
 	require.NoError(t, err)
 	builtin := mustExploreSpec(t).Tools
-	rt := Runtime{Jobs: mgr}
-	got := rt.CoreTools(sess, builtin)
-	assert.Len(t, builtin, len(mustExploreSpec(t).Tools))
-	assert.Greater(t, len(got), len(builtin))
+	want := len(builtin)
+	eng, err := NewParentEngine(testModel, sess, nil, mgr, builtin)
+	require.NoError(t, err)
+	assert.Len(t, builtin, want, "assembly must not mutate the builtin slice")
+	assert.Contains(t, eng.executor.registry, "agent_spawn")
+	assert.Greater(t, len(eng.executor.registry), want)
 }
 
 // mustExploreSpec resolves the explore spec in tests; built-ins always
@@ -1231,7 +1242,15 @@ func TestEngineMCPAddsNoTools(t *testing.T) {
 
 	sess, err := NewSession(WithCwd(t.TempDir()))
 	require.NoError(t, err)
-	eng, err := (Runtime{MCP: pool}).NewEngine(testModel, sess, nil)
+	toolList := tools.DefaultTools(pool, testModel.SkillPaths...)
+	defs := tooldef.Definitions(toolList)
+	system := prompt.Build(sess.Cwd(), testModel.SkillPaths, false, "", 0, pool.ServerNames())
+	eng, err := NewEngine(
+		testModel,
+		sess,
+		llmclient.NewClient(testModel, modelcfg.HooksForConfig(testModel), defs, system),
+		NewExecutor(tooldef.NewRegistry(toolList), sess.Cwd()),
+	)
 	require.NoError(t, err)
 	for _, name := range []string{"ls", "read", "write", "bash"} {
 		assert.Contains(t, eng.executor.registry, name, "missing tool %s", name)
@@ -1242,7 +1261,15 @@ func TestEngineMCPAddsNoTools(t *testing.T) {
 
 	sess2, err := NewSession(WithCwd(t.TempDir()))
 	require.NoError(t, err)
-	eng2, err := (Runtime{}).NewEngineWithTools(testModel, sess2, mustExploreSpec(t).Tools)
+	toolList = mustExploreSpec(t).Tools
+	defs = tooldef.Definitions(toolList)
+	system = prompt.Build(sess2.Cwd(), testModel.SkillPaths, false, "", 0, nil)
+	eng2, err := NewEngine(
+		testModel,
+		sess2,
+		llmclient.NewClient(testModel, modelcfg.HooksForConfig(testModel), defs, system),
+		NewExecutor(tooldef.NewRegistry(toolList), sess2.Cwd()),
+	)
 	require.NoError(t, err)
 	assert.NotContains(t, eng2.executor.registry, "mcp_list")
 }

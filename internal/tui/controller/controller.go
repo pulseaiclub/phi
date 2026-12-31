@@ -16,7 +16,7 @@ import (
 	"github.com/pulseaiclub/phi/internal/job"
 	"github.com/pulseaiclub/phi/internal/mcp"
 	"github.com/pulseaiclub/phi/internal/project"
-	"github.com/pulseaiclub/phi/internal/project/model"
+	modelcfg "github.com/pulseaiclub/phi/internal/project/model"
 	"github.com/pulseaiclub/phi/internal/session"
 )
 
@@ -55,75 +55,31 @@ type EngineController struct {
 	lastJobProgress map[progressSlot]progressSig
 }
 
-// NewController returns a live EngineController. proj must be non-nil.
-// Failure returns (nil, err), never a half-initialized value.
-func NewController(bus *Bus, proj *project.Project) (controller *EngineController, err error) {
-	if err := proj.LoadConfig(); err != nil {
-		return nil, err
-	}
-	config := proj.Config()
-	modelCfg := config.Model()
-	roleModels := config.Agents.Models.RoleOverrides()
-
+// NewController returns a live EngineController wired to externally constructed dependencies.
+func NewController(
+	bus *Bus,
+	proj *project.Project,
+	modelCfg coretypes.ModelConfig,
+	roleModels map[job.Role]string,
+	agentsEnabled bool,
+	sess *agent.Session,
+	jobs *job.Manager,
+	mcpPool *mcp.Pool,
+	eng *agent.Engine,
+) (*EngineController, error) {
 	c := &EngineController{
 		bus:             bus,
 		proj:            proj,
 		modelCfg:        modelCfg,
 		roleModels:      roleModels,
+		jobs:            jobs,
+		mcpPool:         mcpPool,
+		engine:          eng,
+		sess:            sess,
 		lastJobProgress: make(map[progressSlot]progressSig),
 	}
-	c.agentsEnabled.Store(config.Agents.Enabled)
-
-	sessOpts := []agent.SessionOption{
-		agent.WithCwd(proj.Root()),
-		agent.WithSessionDir(proj.SessionDir()),
-		agent.WithPersist(true),
-		agent.WithModel(modelCfg.Name),
-	}
-	sess, err := agent.NewSession(sessOpts...)
-	if err != nil {
-		return nil, err
-	}
-
-	jobs, err := agent.NewJobManager(
-		proj.JobsDir(),
-		roleModelConfigs(modelCfg, roleModels, config),
-		job.WithMaxConcurrent(config.Agents.MaxConcurrent),
-		job.WithOnTerminal(func(p job.Progress) {
-			c.publish(JobProgressMsg{Progress: p})
-		}),
-	)
-	if err != nil {
-		return nil, err
-	}
-	defer func() {
-		if err != nil {
-			_ = jobs.Close(context.Background())
-		}
-	}()
-	c.jobs = jobs
-
-	var mcpPool *mcp.Pool
-	if pool, loadErr := mcp.LoadPool(proj.MCPConfigFile()); loadErr != nil {
-		debuglog.Handle(fmt.Errorf("mcp: load: %w", loadErr))
-	} else {
-		mcpPool = pool
-		c.mcpPool = pool
-		defer func() {
-			if err != nil {
-				_ = mcpPool.Close()
-			}
-		}()
-	}
-
-	rt := agent.Runtime{MCP: mcpPool, Jobs: agentsJobs(jobs, config.Agents.Enabled), AgentPaths: config.AgentPaths}
-	eng, err := rt.NewEngine(modelCfg, sess, nil)
-	if err != nil {
-		return nil, err
-	}
-	c.engine = eng
-	c.sess = sess
-	sub := c.jobs.Subscribe()
+	c.agentsEnabled.Store(agentsEnabled)
+	sub := jobs.Subscribe()
 	c.unsubJobs = sub.Cancel
 	go func() {
 		for {
@@ -183,8 +139,7 @@ func (c *EngineController) shouldPublishJobProgress(p job.Progress) bool {
 
 func (c *EngineController) SetAgentsEnabled(v bool) error {
 	sess, modelCfg := c.sess, c.modelSnapshot()
-	rt := agent.Runtime{MCP: c.mcpPool, Jobs: agentsJobs(c.jobs, v), AgentPaths: modelCfg.AgentPaths}
-	eng, err := rt.NewEngine(modelCfg, sess, nil)
+	eng, err := c.newEngineWithJobs(modelCfg, sess, agentsJobs(c.jobs, v))
 	if err != nil {
 		return err
 	}
@@ -309,7 +264,7 @@ func (c *EngineController) setModel(name string) (cancelled bool, err error) {
 func (c *EngineController) SetThinkLevel(mode coretypes.ThinkMode) error {
 	cfg := c.modelSnapshot()
 	cfg.Think = coretypes.ThinkConfig{Mode: mode, Enabled: mode != coretypes.Off}
-	if err := model.ValidateThinking(cfg); err != nil {
+	if err := modelcfg.ValidateThinking(cfg); err != nil {
 		return err
 	}
 	eng, err := c.newEngine(cfg, c.sess)
@@ -322,7 +277,7 @@ func (c *EngineController) SetThinkLevel(mode coretypes.ThinkMode) error {
 
 // ThinkingModes returns the choices supported by the active model and endpoint.
 func (c *EngineController) ThinkingModes() []coretypes.ThinkMode {
-	return model.ThinkingModes(c.modelSnapshot())
+	return modelcfg.ThinkingModes(c.modelSnapshot())
 }
 
 // ThinkLevel returns the current thinking mode.
@@ -526,14 +481,15 @@ func (c *EngineController) resolveModel() (coretypes.ModelConfig, error) {
 // newEngine binds a session to a fresh engine on the controller-wide jobs and
 // MCP pool. Every session switch funnels through here.
 func (c *EngineController) newEngine(cfg coretypes.ModelConfig, sess *agent.Session) (*agent.Engine, error) {
-	rt := c.runtime()
-	return rt.NewEngine(cfg, sess, nil)
+	return c.newEngineWithJobs(cfg, sess, c.engineJobs())
 }
 
-// runtime is the capability set every session of this controller shares: its
-// MCP pool and, while sub-agents are on, the job manager.
-func (c *EngineController) runtime() agent.Runtime {
-	return agent.Runtime{MCP: c.mcpPool, Jobs: c.engineJobs(), AgentPaths: c.proj.Config().AgentPaths}
+func (c *EngineController) newEngineWithJobs(
+	cfg coretypes.ModelConfig,
+	sess *agent.Session,
+	jobs *job.Manager,
+) (*agent.Engine, error) {
+	return agent.NewParentEngine(cfg, sess, c.mcpPool, jobs, nil)
 }
 
 func (c *EngineController) ReplaySnapshot() session.Snapshot {

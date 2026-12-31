@@ -153,8 +153,7 @@ func runHeadless(opts runOptions) error {
 		return exitCode(ExitUsage)
 	}
 
-	rt := agent.Runtime{MCP: mcpPool, Jobs: jobs, AgentPaths: primary.AgentPaths}
-	engine, err := rt.NewEngine(primary, sess, builtin)
+	engine, err := agent.NewParentEngine(primary, sess, mcpPool, jobs, builtin)
 	if err != nil {
 		fmt.Fprintln(os.Stderr, "phi run:", err)
 		return exitCode(ExitUsage)

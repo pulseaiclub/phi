@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"iter"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -19,10 +20,12 @@ import (
 
 	"github.com/pulseaiclub/phi/internal/agent"
 	"github.com/pulseaiclub/phi/internal/core"
-	"github.com/pulseaiclub/phi/internal/project"
-	"github.com/pulseaiclub/phi/internal/session"
-
 	"github.com/pulseaiclub/phi/internal/job"
+	"github.com/pulseaiclub/phi/internal/llm"
+	"github.com/pulseaiclub/phi/internal/mcp"
+	"github.com/pulseaiclub/phi/internal/project"
+	modelcfg "github.com/pulseaiclub/phi/internal/project/model"
+	"github.com/pulseaiclub/phi/internal/session"
 )
 
 func TestNewController_ReadyEngine(t *testing.T) {
@@ -39,8 +42,7 @@ func TestNewController_ReadyEngine(t *testing.T) {
 	require.NoError(t, proj.LoadConfig())
 
 	bus := NewBus(nil)
-	ctrl, err := NewController(bus, proj)
-	require.NoError(t, err)
+	ctrl := newControllerWithDeps(t, bus, proj)
 	t.Cleanup(ctrl.Close)
 	require.NotNil(t, ctrl)
 	require.NotNil(t, ctrl.engine)
@@ -77,8 +79,7 @@ func TestModelLifecycle(t *testing.T) {
 	ctrl.Close()
 	proj, err := project.Discover(cwd)
 	require.NoError(t, err)
-	restarted, err := NewController(NewBus(nil), proj)
-	require.NoError(t, err)
+	restarted := newControllerWithDeps(t, NewBus(nil), proj)
 	defer restarted.Close()
 	assert.Equal(t, "primary", restarted.ModelName(), "startup must use the configured default")
 	_, err = restarted.Resume(secondID)
@@ -86,26 +87,48 @@ func TestModelLifecycle(t *testing.T) {
 	assert.Equal(t, "secondary", restarted.ModelName(), "resume must restore only the selected session's model")
 }
 
+// The installed engine's advertised definitions — captured where production
+// hands them to the client — must follow the agents setting across engine swaps.
 func TestAgentToolsFollowSettingsAcrossModelSwitch(t *testing.T) {
+	t.Cleanup(modelcfg.ResetModels)
+	var gotDefs []core.ToolDefinition
+	require.NoError(
+		t,
+		modelcfg.RegisterChatClient("secondary", func(defs []core.ToolDefinition, _ string) llm.ChatClient {
+			gotDefs = defs
+			return &defsStubClient{}
+		}),
+	)
 	ctrl := newTestController(t, "http://127.0.0.1:9")
 	id := ctrl.SessionID()
-	// The installed engine is built from exactly this runtime, so its CoreTools
-	// are the base and agent_* tools that engine actually registers.
-	toolNames := func() []string {
-		list := ctrl.runtime().CoreTools(ctrl.sess, nil)
-		names := make([]string, 0, len(list))
-		for _, tool := range list {
-			names = append(names, tool.Definition.Name)
-		}
-		return names
-	}
+
 	require.NoError(t, ctrl.SetAgentsEnabled(true))
 	require.NoError(t, ctrl.SetModel("secondary"))
-	assert.Contains(t, toolNames(), "agent_spawn")
+	assert.Contains(t, toolNames(gotDefs), "agent_spawn")
 	require.NoError(t, ctrl.SetAgentsEnabled(false))
-	assert.NotContains(t, toolNames(), "agent_spawn")
-	assert.Contains(t, toolNames(), "bash")
+	assert.NotContains(t, toolNames(gotDefs), "agent_spawn")
+	assert.Contains(t, toolNames(gotDefs), "bash")
 	assert.Equal(t, id, ctrl.SessionID())
+}
+
+// defsStubClient satisfies llm.ChatClient; tool-composition tests only observe
+// the definitions production hands the client.
+type defsStubClient struct{}
+
+func (defsStubClient) Stream(_ context.Context, _ []core.Message) iter.Seq2[core.StreamEvent, error] {
+	return func(func(core.StreamEvent, error) bool) {}
+}
+
+func (defsStubClient) Compact(_ context.Context, _ llm.CompactRequest) (llm.CompactResult, error) {
+	return llm.CompactResult{}, nil
+}
+
+func toolNames(defs []core.ToolDefinition) []string {
+	out := make([]string, 0, len(defs))
+	for _, def := range defs {
+		out = append(out, def.Name)
+	}
+	return out
 }
 
 func newTestController(t *testing.T, baseURL string) *EngineController {
@@ -131,9 +154,38 @@ func newTestController(t *testing.T, baseURL string) *EngineController {
 	cwd := t.TempDir()
 	proj, err := project.Discover(cwd)
 	require.NoError(t, err)
-	ctrl, err := NewController(NewBus(nil), proj)
-	require.NoError(t, err)
+	ctrl := newControllerWithDeps(t, NewBus(nil), proj)
 	t.Cleanup(ctrl.Close)
+	return ctrl
+}
+
+func newControllerWithDeps(t *testing.T, bus *Bus, proj *project.Project) *EngineController {
+	t.Helper()
+	require.NoError(t, proj.LoadConfig())
+	config := proj.Config()
+	modelCfg := config.Model()
+	roleModels := config.Agents.Models.RoleOverrides()
+	sess, err := agent.NewSession(
+		agent.WithCwd(proj.Root()), agent.WithSessionDir(proj.SessionDir()),
+		agent.WithPersist(true), agent.WithModel(modelCfg.Name),
+	)
+	require.NoError(t, err)
+	jobs, err := agent.NewJobManager(
+		proj.JobsDir(), roleModelConfigs(modelCfg, roleModels, config),
+		job.WithMaxConcurrent(config.Agents.MaxConcurrent),
+		job.WithOnTerminal(func(p job.Progress) { bus.Publish(JobProgressMsg{Progress: p}) }),
+	)
+	require.NoError(t, err)
+	mcpPool, err := mcp.LoadPool(proj.MCPConfigFile())
+	require.NoError(t, err)
+	var runtimeJobs *job.Manager
+	if config.Agents.Enabled {
+		runtimeJobs = jobs
+	}
+	eng, err := agent.NewParentEngine(modelCfg, sess, mcpPool, runtimeJobs, nil)
+	require.NoError(t, err)
+	ctrl, err := NewController(bus, proj, modelCfg, roleModels, config.Agents.Enabled, sess, jobs, mcpPool, eng)
+	require.NoError(t, err)
 	return ctrl
 }
 
@@ -308,8 +360,7 @@ func newThinkingTestController(t *testing.T, cwd string) *EngineController {
 	t.Helper()
 	proj, err := project.Discover(cwd)
 	require.NoError(t, err)
-	ctrl, err := NewController(NewBus(nil), proj)
-	require.NoError(t, err)
+	ctrl := newControllerWithDeps(t, NewBus(nil), proj)
 	t.Cleanup(ctrl.Close)
 	return ctrl
 }
