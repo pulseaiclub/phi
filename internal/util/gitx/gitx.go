@@ -305,9 +305,6 @@ func run(ctx context.Context, dir string, args ...string) (string, error) {
 }
 
 func withTimeout(ctx context.Context) (context.Context, context.CancelFunc) {
-	if ctx == nil {
-		return context.WithTimeout(context.Background(), defaultTimeout)
-	}
 	if _, ok := ctx.Deadline(); ok {
 		return ctx, func() {}
 	}
