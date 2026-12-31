@@ -36,13 +36,7 @@ func Load(ctx context.Context, spec LoadSpec) (*PluginRuntime, *lug.Table, error
 	if ctx == nil {
 		ctx = context.Background()
 	}
-	env := lug.NewWithLibraries(
-		lug.BaseLibrary,
-		lug.StringLibrary,
-		lug.TableLibrary,
-		lug.LoadLibrary,
-		lug.PackageLibrary,
-	)
+	env := lug.New()
 	env.SetContext(ctx)
 	runtime := &PluginRuntime{Env: env, Generation: spec.Generation}
 	ok := false

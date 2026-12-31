@@ -19,7 +19,12 @@ M.setup = function(plugin) end
 return M
 `)
 	writePlugin(t, root, "second", `
-assert(pkg == nil and os == nil and io == nil and http == nil)
+assert(type(math) == "table" and type(os) == "table" and type(io) == "table" and type(http) == "table")
+assert(type(string) == "table" and type(table) == "table" and type(coroutine) == "table")
+assert(type(json) == "table" and type(package) == "table" and type(pkg) == "table")
+assert(type(base64) == "table" and type(url) == "table" and type(utf8) == "table")
+assert(type(crypto) == "table" and type(hex) == "table" and type(time) == "table" and type(debug) == "table")
+assert(type(require) == "function" and type(load) == "function" and type(loadfile) == "function")
 return { id = "second", api = 1 }
 `)
 

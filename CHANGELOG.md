@@ -19,6 +19,9 @@ This project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.htm
 
 ### Changed
 
+- Lua plugins now run with lug's complete standard library, including filesystem,
+  networking, package management, coroutine, cryptography, and debugging APIs. Plugins
+  are not sandboxed and must be trusted code.
 - `/diff last@N` now reviews the Nth most recent commit, so `last@1` is the
   current behavior and `last@2` / `last@3` review earlier commits.
 - Sub-agent blocks in the transcript restyled: the role now trails the label

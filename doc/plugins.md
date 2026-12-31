@@ -73,8 +73,9 @@ hosted provider gets an `api_key`. Tool names may not shadow built-ins.
   provider ids discard every conflicting plugin, and diagnostics explain why.
 - **Serialized calls**: `callbackMu` serializes Lua invocations per runtime; the caller's context is set
   for the duration of the callback and restored afterwards.
-- **Sandboxed**: no `os`, `io`, or `http` libraries; the only plugin surface is `plugin.tool`, `plugin.model`,
-  `plugin.chat`, and `plugin.schema`.
+- **Full Lua access**: plugins receive lug's complete standard library, including filesystem, networking,
+  package management, coroutines, cryptography, and debugging APIs. Plugin callbacks run in the host process;
+  do not install untrusted plugins.
 - **Load-safe**: a load with a new package list closes the previous generation of runtimes first.
 - **Typed Lua**: plugins may use lug's optional type annotations (`type X = {...}`, typed parameters);
   the typed compiler runs at load time, so type errors fail the plugin with a setup diagnostic.
