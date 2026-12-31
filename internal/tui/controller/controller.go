@@ -11,19 +11,13 @@ import (
 	"time"
 
 	"github.com/pulseaiclub/phi/internal/agent"
-	"github.com/pulseaiclub/phi/internal/agent/prompt"
 	coretypes "github.com/pulseaiclub/phi/internal/core"
 	"github.com/pulseaiclub/phi/internal/debuglog"
 	"github.com/pulseaiclub/phi/internal/job"
-	"github.com/pulseaiclub/phi/internal/llm"
-	llmclient "github.com/pulseaiclub/phi/internal/llm/client"
 	"github.com/pulseaiclub/phi/internal/mcp"
 	"github.com/pulseaiclub/phi/internal/project"
 	modelcfg "github.com/pulseaiclub/phi/internal/project/model"
 	"github.com/pulseaiclub/phi/internal/session"
-	"github.com/pulseaiclub/phi/internal/tools"
-	"github.com/pulseaiclub/phi/internal/tools/agenttool"
-	"github.com/pulseaiclub/phi/internal/tools/tooldef"
 )
 
 // EngineController owns agent.Engine lifecycle and stream cancellation.
@@ -495,33 +489,7 @@ func (c *EngineController) newEngineWithJobs(
 	sess *agent.Session,
 	jobs *job.Manager,
 ) (*agent.Engine, error) {
-	base := tools.DefaultTools(c.mcpPool, cfg.SkillPaths...)
-	base = append(base, tools.ExtraTools()...)
-	agentPaths := c.proj.Config().AgentPaths
-	if jobs != nil {
-		base = append(base, agenttool.AgentTools(
-			agenttool.WithManager(jobs),
-			agenttool.WithParentID(sess.ID),
-			agenttool.WithCatalog(agent.RoleCatalog(agentPaths)),
-		)...)
-	}
-	mcpServers := []string(nil)
-	if c.mcpPool != nil {
-		mcpServers = c.mcpPool.ServerNames()
-	}
-	agents := ""
-	maxConcurrent := 0
-	if jobs != nil {
-		agents = agent.AgentsCatalogLine(agentPaths)
-		maxConcurrent = jobs.MaxConcurrent()
-	}
-	system := prompt.Build(sess.Cwd(), cfg.SkillPaths, jobs != nil, agents, maxConcurrent, mcpServers)
-	defs := tooldef.Definitions(base)
-	var client llm.ChatClient = llmclient.NewClient(cfg, modelcfg.HooksForConfig(cfg), defs, system)
-	if factory, ok := modelcfg.ClientForConfig(cfg); ok {
-		client = factory(defs, system)
-	}
-	return agent.NewEngine(cfg, sess, client, agent.NewExecutor(tooldef.NewRegistry(base), sess.Cwd()))
+	return agent.NewParentEngine(cfg, sess, c.mcpPool, jobs, nil)
 }
 
 func (c *EngineController) ReplaySnapshot() session.Snapshot {

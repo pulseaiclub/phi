@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"iter"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -20,13 +21,12 @@ import (
 	domain "github.com/pulseaiclub/phi/internal/core"
 	"github.com/pulseaiclub/phi/internal/job"
 	"github.com/pulseaiclub/phi/internal/job/jobtest"
+	"github.com/pulseaiclub/phi/internal/llm"
 	llmclient "github.com/pulseaiclub/phi/internal/llm/client"
-	"github.com/pulseaiclub/phi/internal/mcp"
 	"github.com/pulseaiclub/phi/internal/project"
 	modelcfg "github.com/pulseaiclub/phi/internal/project/model"
 	"github.com/pulseaiclub/phi/internal/session"
 	"github.com/pulseaiclub/phi/internal/tools"
-	"github.com/pulseaiclub/phi/internal/tools/agenttool"
 	"github.com/pulseaiclub/phi/internal/tools/tooldef"
 )
 
@@ -181,24 +181,53 @@ func TestSelectBuiltinToolsErrorListsAvailableNames(t *testing.T) {
 	assert.ErrorContains(t, err, "available: "+strings.Join(toolNames(tools.DefaultTools(nil)), ", "))
 }
 
+// defsStubClient satisfies llm.ChatClient; the assembly test only observes the
+// tool definitions production hands the client.
+type defsStubClient struct{}
+
+func (defsStubClient) Stream(_ context.Context, _ []domain.Message) iter.Seq2[domain.StreamEvent, error] {
+	return func(func(domain.StreamEvent, error) bool) {}
+}
+
+func (defsStubClient) Compact(_ context.Context, _ llm.CompactRequest) (llm.CompactResult, error) {
+	return llm.CompactResult{}, nil
+}
+
+// The --tools narrowed selection feeds the same production assembly the
+// engine ships with, so the advertised definitions must keep the selected
+// built-in, drop the rest, and still append the external and agent tools.
 func TestSelectedBuiltinToolsStillAppendExternalTools(t *testing.T) {
 	selected, err := selectBuiltinTools("read", nil)
 	require.NoError(t, err)
-	pool := mcp.NewPool(map[string]mcp.ServerConfig{
-		"echo": {Command: []string{"true"}},
-	})
-	t.Cleanup(func() { require.NoError(t, pool.Close()) })
 	jobs, err := job.New(t.TempDir(), jobtest.Completed("ok", nil))
 	require.NoError(t, err)
 	t.Cleanup(func() { require.NoError(t, jobs.Close(t.Context())) })
 
+	var gotDefs []domain.ToolDefinition
+	t.Cleanup(modelcfg.ResetModels)
+	require.NoError(
+		t,
+		modelcfg.RegisterChatClient("headless-run", func(defs []domain.ToolDefinition, _ string) llm.ChatClient {
+			gotDefs = defs
+			return defsStubClient{}
+		}),
+	)
+
 	sess, err := agent.NewSession(agent.WithCwd(t.TempDir()))
 	require.NoError(t, err)
-	base := append([]tooldef.Tool(nil), selected...)
-	base = append(base, tools.ExtraTools()...)
-	base = append(base, agenttool.AgentTools(agenttool.WithManager(jobs), agenttool.WithParentID(sess.ID))...)
-	names := toolNames(base)
+	_, err = agent.NewParentEngine(domain.ModelConfig{Name: "headless-run"}, sess, nil, jobs, selected)
+	require.NoError(t, err)
+
+	names := definitionNames(gotDefs)
 	assert.Contains(t, names, "read")
 	assert.NotContains(t, names, "bash")
 	assert.Contains(t, names, "agent_spawn")
+}
+
+func definitionNames(defs []domain.ToolDefinition) []string {
+	out := make([]string, 0, len(defs))
+	for _, def := range defs {
+		out = append(out, def.Name)
+	}
+	return out
 }

@@ -8,10 +8,8 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
-	"github.com/pulseaiclub/phi/internal/agent/prompt"
 	"github.com/pulseaiclub/phi/internal/core"
 	"github.com/pulseaiclub/phi/internal/llm"
-	llmclient "github.com/pulseaiclub/phi/internal/llm/client"
 	modelcfg "github.com/pulseaiclub/phi/internal/project/model"
 	"github.com/pulseaiclub/phi/internal/session"
 	"github.com/pulseaiclub/phi/internal/tools"
@@ -38,6 +36,8 @@ func (*recordingClient) Compact(_ context.Context, _ llm.CompactRequest) (llm.Co
 
 // A registered chat client replaces the standard provider client for that
 // model name, so plugin-served models stream through the real engine loop.
+// The selection happens inside NewParentEngine — the assembly every parent
+// entrypoint uses — not in the test.
 func TestAssembleUsesRegisteredChatClientForPluginModels(t *testing.T) {
 	t.Cleanup(modelcfg.ResetModels)
 	require.NoError(t, modelcfg.RegisterModels([]core.ModelConfig{{Name: "echo"}}))
@@ -48,18 +48,7 @@ func TestAssembleUsesRegisteredChatClientForPluginModels(t *testing.T) {
 
 	sess, err := NewSession(WithCwd(t.TempDir()))
 	require.NoError(t, err)
-	defs := tooldef.Definitions(tools.DefaultTools(nil))
-	system := prompt.Build(sess.Cwd(), nil, false, "", 0, nil)
-	var chat llm.ChatClient = llmclient.NewClient(core.ModelConfig{Name: "echo"}, modelcfg.HooksForConfig(core.ModelConfig{Name: "echo"}), defs, system)
-	if factory, ok := modelcfg.ClientForConfig(core.ModelConfig{Name: "echo"}); ok {
-		chat = factory(defs, system)
-	}
-	engine, err := NewEngine(
-		core.ModelConfig{Name: "echo"},
-		sess,
-		chat,
-		NewExecutor(tooldef.NewRegistry(tools.DefaultTools(nil)), sess.Cwd()),
-	)
+	engine, err := NewParentEngine(core.ModelConfig{Name: "echo"}, sess, nil, nil, nil)
 	require.NoError(t, err)
 	require.Same(t, client, engine.client, "registered factory replaces the provider client")
 
@@ -75,43 +64,30 @@ func TestAssembleUsesRegisteredChatClientForPluginModels(t *testing.T) {
 
 	sess2, err := NewSession(WithCwd(t.TempDir()))
 	require.NoError(t, err)
-	cfg := core.ModelConfig{Name: "unbound"}
-	defs2 := tooldef.Definitions(tools.DefaultTools(nil))
-	system2 := prompt.Build(sess2.Cwd(), nil, false, "", 0, nil)
-	unbound, err := NewEngine(
-		cfg,
-		sess2,
-		llmclient.NewClient(cfg, modelcfg.HooksForConfig(cfg), defs2, system2),
-		NewExecutor(tooldef.NewRegistry(tools.DefaultTools(nil)), sess2.Cwd()),
-	)
+	unbound, err := NewParentEngine(core.ModelConfig{Name: "unbound"}, sess2, nil, nil, nil)
 	require.NoError(t, err)
 	require.NotSame(t, client, unbound.client)
 }
 
+// NewParentEngine must append the registered plugin tools to both the default
+// set and a narrowed builtin, or a plugin tool silently vanishes for parents.
 func TestParentToolsAppendRegisteredExtraTools(t *testing.T) {
 	t.Cleanup(tools.ResetExtraTools)
 
 	base := tools.DefaultTools(nil)
-	baseWithExtras := append([]tooldef.Tool(nil), base...)
-	baseWithExtras = append(baseWithExtras, tools.ExtraTools()...)
 	require.NoError(t, tools.RegisterExtraTools([]tooldef.Tool{
 		tooldef.NewTool(tooldef.WithDefinition(core.ToolDefinition{Name: "echo"})),
 	}))
+	sess, err := NewSession(WithCwd(t.TempDir()))
+	require.NoError(t, err)
 
-	names := func(list []tooldef.Tool) []string {
-		out := make([]string, 0, len(list))
-		for _, tool := range list {
-			out = append(out, tool.Definition.Name)
-		}
-		return out
-	}
-	withExtras := append([]tooldef.Tool(nil), base...)
-	withExtras = append(withExtras, tools.ExtraTools()...)
-	assert.Contains(t, names(withExtras), "echo")
-	assert.Len(t, withExtras, len(baseWithExtras)+1)
+	full, err := NewParentEngine(testModel, sess, nil, nil, nil)
+	require.NoError(t, err)
+	assert.Contains(t, full.executor.registry, "echo")
+	assert.Len(t, full.executor.registry, len(base)+1)
 
-	narrowed := append([]tooldef.Tool(nil), base[:2]...)
-	narrowed = append(narrowed, tools.ExtraTools()...)
-	assert.Contains(t, names(narrowed), "echo")
-	assert.Len(t, narrowed, 3)
+	narrowed, err := NewParentEngine(testModel, sess, nil, nil, base[:2])
+	require.NoError(t, err)
+	assert.Contains(t, narrowed.executor.registry, "echo")
+	assert.Len(t, narrowed.executor.registry, 3)
 }

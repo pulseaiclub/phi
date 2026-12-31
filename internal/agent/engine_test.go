@@ -1185,6 +1185,9 @@ func TestNewEngineRegistersJobs(t *testing.T) {
 	assert.Contains(t, eng.executor.registry, "agent_spawn")
 }
 
+// Parent assembly receives a role spec's tools verbatim (child engines hand
+// their spec list in as builtin); appending extras and agent_* tools must
+// never mutate the caller's slice.
 func TestParentToolsDoNotMutateBuiltins(t *testing.T) {
 	mgr, err := job.New(t.TempDir(), jobtest.Completed("ok", nil))
 	require.NoError(t, err)
@@ -1193,10 +1196,12 @@ func TestParentToolsDoNotMutateBuiltins(t *testing.T) {
 	sess, err := NewSession(WithCwd(t.TempDir()))
 	require.NoError(t, err)
 	builtin := mustExploreSpec(t).Tools
-	got := append(append([]tooldef.Tool(nil), builtin...), tools.ExtraTools()...)
-	got = append(got, agenttool.AgentTools(agenttool.WithManager(mgr), agenttool.WithParentID(sess.ID))...)
-	assert.Len(t, builtin, len(mustExploreSpec(t).Tools))
-	assert.Greater(t, len(got), len(builtin))
+	want := len(builtin)
+	eng, err := NewParentEngine(testModel, sess, nil, mgr, builtin)
+	require.NoError(t, err)
+	assert.Len(t, builtin, want, "assembly must not mutate the builtin slice")
+	assert.Contains(t, eng.executor.registry, "agent_spawn")
+	assert.Greater(t, len(eng.executor.registry), want)
 }
 
 // mustExploreSpec resolves the explore spec in tests; built-ins always

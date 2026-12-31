@@ -14,17 +14,12 @@ import (
 	"time"
 
 	"github.com/pulseaiclub/phi/internal/agent"
-	"github.com/pulseaiclub/phi/internal/agent/prompt"
 	domain "github.com/pulseaiclub/phi/internal/core"
 	"github.com/pulseaiclub/phi/internal/job"
-	"github.com/pulseaiclub/phi/internal/llm"
-	llmclient "github.com/pulseaiclub/phi/internal/llm/client"
 	"github.com/pulseaiclub/phi/internal/mcp"
 	"github.com/pulseaiclub/phi/internal/project"
-	modelcfg "github.com/pulseaiclub/phi/internal/project/model"
 	"github.com/pulseaiclub/phi/internal/session"
 	"github.com/pulseaiclub/phi/internal/tools"
-	"github.com/pulseaiclub/phi/internal/tools/agenttool"
 	"github.com/pulseaiclub/phi/internal/tools/tooldef"
 	"github.com/pulseaiclub/phi/internal/util"
 )
@@ -158,35 +153,7 @@ func runHeadless(opts runOptions) error {
 		return exitCode(ExitUsage)
 	}
 
-	base := builtin
-	if base == nil {
-		base = tools.DefaultTools(mcpPool, primary.SkillPaths...)
-	}
-	base = append(base, tools.ExtraTools()...)
-	if jobs != nil {
-		base = append(base, agenttool.AgentTools(
-			agenttool.WithManager(jobs),
-			agenttool.WithParentID(sess.ID),
-			agenttool.WithCatalog(agent.RoleCatalog(primary.AgentPaths)),
-		)...)
-	}
-	mcpServers := []string(nil)
-	if mcpPool != nil {
-		mcpServers = mcpPool.ServerNames()
-	}
-	agents := ""
-	maxConcurrent := 0
-	if jobs != nil {
-		agents = agent.AgentsCatalogLine(primary.AgentPaths)
-		maxConcurrent = jobs.MaxConcurrent()
-	}
-	system := prompt.Build(sess.Cwd(), primary.SkillPaths, jobs != nil, agents, maxConcurrent, mcpServers)
-	defs := tooldef.Definitions(base)
-	var client llm.ChatClient = llmclient.NewClient(primary, modelcfg.HooksForConfig(primary), defs, system)
-	if factory, ok := modelcfg.ClientForConfig(primary); ok {
-		client = factory(defs, system)
-	}
-	engine, err := agent.NewEngine(primary, sess, client, agent.NewExecutor(tooldef.NewRegistry(base), sess.Cwd()))
+	engine, err := agent.NewParentEngine(primary, sess, mcpPool, jobs, builtin)
 	if err != nil {
 		fmt.Fprintln(os.Stderr, "phi run:", err)
 		return exitCode(ExitUsage)

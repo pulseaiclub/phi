@@ -8,7 +8,7 @@ import (
 )
 
 // roleCatalog maps loaded role specs onto the spawn tool's advertised catalog.
-func RoleCatalog(paths []string) []agenttool.RoleInfo {
+func roleCatalog(paths []string) []agenttool.RoleInfo {
 	specs := job.LoadSpecs(paths)
 	out := make([]agenttool.RoleInfo, 0, len(specs))
 	for _, s := range specs {
@@ -18,7 +18,7 @@ func RoleCatalog(paths []string) []agenttool.RoleInfo {
 }
 
 // agentsCatalogLine renders the role specs as the system prompt's one-line catalog.
-func AgentsCatalogLine(paths []string) string {
+func agentsCatalogLine(paths []string) string {
 	specs := job.LoadSpecs(paths)
 	parts := make([]string, 0, len(specs))
 	for i, s := range specs {

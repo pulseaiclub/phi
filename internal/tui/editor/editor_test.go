@@ -18,14 +18,10 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/pulseaiclub/phi/internal/agent"
-	"github.com/pulseaiclub/phi/internal/agent/prompt"
 	"github.com/pulseaiclub/phi/internal/components"
 	"github.com/pulseaiclub/phi/internal/components/app"
 	"github.com/pulseaiclub/phi/internal/components/palette"
 	"github.com/pulseaiclub/phi/internal/components/toast"
-	"github.com/pulseaiclub/phi/internal/tools"
-	"github.com/pulseaiclub/phi/internal/tools/agenttool"
-	"github.com/pulseaiclub/phi/internal/tools/tooldef"
 	"github.com/pulseaiclub/phi/internal/tui/commands"
 	"github.com/pulseaiclub/phi/internal/tui/composer"
 	"github.com/pulseaiclub/phi/internal/tui/controller"
@@ -35,10 +31,8 @@ import (
 	"github.com/pulseaiclub/phi/internal/components/chrome"
 	domain "github.com/pulseaiclub/phi/internal/core"
 	"github.com/pulseaiclub/phi/internal/job"
-	llmclient "github.com/pulseaiclub/phi/internal/llm/client"
 	"github.com/pulseaiclub/phi/internal/mcp"
 	"github.com/pulseaiclub/phi/internal/project"
-	modelcfg "github.com/pulseaiclub/phi/internal/project/model"
 	"github.com/pulseaiclub/phi/internal/session"
 )
 
@@ -323,32 +317,7 @@ func newEditorController(t *testing.T, bus *controller.Bus, proj *project.Projec
 	if config.Agents.Enabled {
 		runtimeJobs = jobs
 	}
-	base := tools.DefaultTools(mcpPool, modelCfg.SkillPaths...)
-	base = append(base, tools.ExtraTools()...)
-	if runtimeJobs != nil {
-		base = append(
-			base,
-			agenttool.AgentTools(
-				agenttool.WithManager(runtimeJobs),
-				agenttool.WithParentID(sess.ID),
-				agenttool.WithCatalog(agent.RoleCatalog(config.AgentPaths)),
-			)...)
-	}
-	defs := tooldef.Definitions(base)
-	system := prompt.Build(
-		sess.Cwd(),
-		modelCfg.SkillPaths,
-		runtimeJobs != nil,
-		agent.AgentsCatalogLine(config.AgentPaths),
-		0,
-		nil,
-	)
-	eng, err := agent.NewEngine(
-		modelCfg,
-		sess,
-		llmclient.NewClient(modelCfg, modelcfg.HooksForConfig(modelCfg), defs, system),
-		agent.NewExecutor(tooldef.NewRegistry(base), sess.Cwd()),
-	)
+	eng, err := agent.NewParentEngine(modelCfg, sess, mcpPool, runtimeJobs, nil)
 	require.NoError(t, err)
 	ctrl, err := controller.NewController(
 		bus,
