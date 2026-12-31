@@ -17,6 +17,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"github.com/pulseaiclub/phi/internal/agent"
 	"github.com/pulseaiclub/phi/internal/components"
 	"github.com/pulseaiclub/phi/internal/components/app"
 	"github.com/pulseaiclub/phi/internal/components/palette"
@@ -29,6 +30,8 @@ import (
 
 	"github.com/pulseaiclub/phi/internal/components/chrome"
 	domain "github.com/pulseaiclub/phi/internal/core"
+	"github.com/pulseaiclub/phi/internal/job"
+	"github.com/pulseaiclub/phi/internal/mcp"
 	"github.com/pulseaiclub/phi/internal/project"
 	"github.com/pulseaiclub/phi/internal/session"
 )
@@ -276,6 +279,35 @@ func TestDiffPickerClearsBranchDeleteHandler(t *testing.T) {
 	e.Handle(&components.EventContext{}, xui.KeyEvent{Press: true, Code: xui.KeyRune, Rune: 'x', Mods: xui.ModCtrl})
 	assert.NotContains(t, branchOverlay(t, e), "Delete")
 	assert.Contains(t, branchOverlay(t, e), "new.txt")
+}
+
+func newEditorController(t *testing.T, bus *controller.Bus, proj *project.Project) *controller.EngineController {
+	t.Helper()
+	require.NoError(t, proj.LoadConfig())
+	config := proj.Config()
+	modelCfg := config.Model()
+	roleModels := config.Agents.Models.RoleOverrides()
+	sess, err := agent.NewSession(agent.WithCwd(proj.Root()), agent.WithSessionDir(proj.SessionDir()), agent.WithPersist(true), agent.WithModel(modelCfg.Name))
+	require.NoError(t, err)
+	jobModels := map[job.Role]domain.ModelConfig{job.RoleExplore: modelCfg, job.RoleReview: modelCfg, job.RoleWorker: modelCfg}
+	for role, name := range roleModels {
+		if model, ok := config.FindModel(name); ok {
+			jobModels[role] = model
+		}
+	}
+	jobs, err := agent.NewJobManager(proj.JobsDir(), jobModels, job.WithMaxConcurrent(config.Agents.MaxConcurrent), job.WithOnTerminal(func(p job.Progress) { bus.Publish(controller.JobProgressMsg{Progress: p}) }))
+	require.NoError(t, err)
+	mcpPool, err := mcp.LoadPool(proj.MCPConfigFile())
+	require.NoError(t, err)
+	var runtimeJobs *job.Manager
+	if config.Agents.Enabled {
+		runtimeJobs = jobs
+	}
+	eng, err := (agent.Runtime{MCP: mcpPool, Jobs: runtimeJobs, AgentPaths: config.AgentPaths}).NewEngine(modelCfg, sess, nil)
+	require.NoError(t, err)
+	ctrl, err := controller.NewController(bus, proj, modelCfg, roleModels, config.Agents.Enabled, sess, jobs, mcpPool, eng)
+	require.NoError(t, err)
+	return ctrl
 }
 
 // newTestEditor builds the shell the way cmd does:
@@ -686,8 +718,7 @@ func failedPromptEditor(t *testing.T) (*Editor, string) {
 	proj, err := project.Discover(cwd)
 	require.NoError(t, err)
 	bus := controller.NewBus(nil)
-	ctrl, err := controller.NewController(bus, proj)
-	require.NoError(t, err)
+	ctrl := newEditorController(t, bus, proj)
 	t.Cleanup(ctrl.Close)
 	e := NewEditor(
 		app.NewApp(nil),
@@ -908,8 +939,7 @@ func forkEditor(t *testing.T) *Editor {
 	proj, err := project.Discover(dir)
 	require.NoError(t, err)
 	bus := controller.NewBus(nil)
-	ctrl, err := controller.NewController(bus, proj)
-	require.NoError(t, err)
+	ctrl := newEditorController(t, bus, proj)
 	t.Cleanup(ctrl.Close)
 
 	return NewEditor(app.NewApp(nil), bus, ctrl, nil, components.DefaultTheme(), dir, "primary", nil, "", "", nil)
@@ -962,8 +992,7 @@ func TestPaletteReopenReflectsThinkingSelectionAndModelSwitch(t *testing.T) {
 	proj, err := project.Discover(cwd)
 	require.NoError(t, err)
 	bus := controller.NewBus(nil)
-	ctrl, err := controller.NewController(bus, proj)
-	require.NoError(t, err)
+	ctrl := newEditorController(t, bus, proj)
 	t.Cleanup(ctrl.Close)
 	e := NewEditor(
 		app.NewApp(nil),
@@ -1105,8 +1134,7 @@ func TestModelPaletteSavesDefaultAndRestoresSession(t *testing.T) {
 	proj, err := project.Discover(cwd)
 	require.NoError(t, err)
 	bus := controller.NewBus(nil)
-	ctrl, err := controller.NewController(bus, proj)
-	require.NoError(t, err)
+	ctrl := newEditorController(t, bus, proj)
 	t.Cleanup(ctrl.Close)
 	e := NewEditor(app.NewApp(nil), bus, ctrl, nil, components.DefaultTheme(), cwd,
 		"primary", nil, "", "", []string{"primary", "secondary"})
@@ -1178,8 +1206,7 @@ func TestModelPaletteSavesDefaultAndRestoresSession(t *testing.T) {
 	assert.Equal(t, "secondary", ctrl.ModelName())
 
 	ctrl.Close()
-	restarted, err := controller.NewController(controller.NewBus(nil), proj)
-	require.NoError(t, err)
+	restarted := newEditorController(t, controller.NewBus(nil), proj)
 	t.Cleanup(restarted.Close)
 	assert.Equal(t, "secondary", restarted.ModelName(), "saved default must survive restart")
 	_, err = restarted.Resume(firstID)

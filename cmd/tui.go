@@ -7,7 +7,12 @@ import (
 
 	"github.com/pulseaiclub/xui"
 
+	"github.com/pulseaiclub/phi/internal/agent"
 	"github.com/pulseaiclub/phi/internal/components/app"
+	"github.com/pulseaiclub/phi/internal/core"
+	"github.com/pulseaiclub/phi/internal/debuglog"
+	"github.com/pulseaiclub/phi/internal/job"
+	"github.com/pulseaiclub/phi/internal/mcp"
 	"github.com/pulseaiclub/phi/internal/project"
 	"github.com/pulseaiclub/phi/internal/tui/controller"
 	"github.com/pulseaiclub/phi/internal/tui/editor"
@@ -51,8 +56,71 @@ func runTUI() error {
 
 	redraw := controller.NewRedrawRelay()
 	bus := controller.NewBus(redraw.Fire)
-	ctrl, err := controller.NewController(bus, proj)
+	config := proj.Config()
+	modelCfg := config.Model()
+	roleModels := config.Agents.Models.RoleOverrides()
+	jobModels := map[job.Role]core.ModelConfig{
+		job.RoleExplore: modelCfg,
+		job.RoleReview:  modelCfg,
+		job.RoleWorker:  modelCfg,
+	}
+	for role, name := range roleModels {
+		if model, ok := config.FindModel(name); ok {
+			jobModels[role] = model
+		} else {
+			debuglog.Handle(fmt.Errorf("agents: unknown role model %q for %s; using parent", name, role))
+		}
+	}
+
+	sess, err := agent.NewSession(
+		agent.WithCwd(proj.Root()),
+		agent.WithSessionDir(proj.SessionDir()),
+		agent.WithPersist(true),
+		agent.WithModel(modelCfg.Name),
+	)
 	if err != nil {
+		fmt.Fprintln(os.Stderr, "phi:", err)
+		return exitCode(ExitError)
+	}
+	jobs, err := agent.NewJobManager(
+		proj.JobsDir(),
+		jobModels,
+		job.WithMaxConcurrent(config.Agents.MaxConcurrent),
+		job.WithOnTerminal(func(p job.Progress) {
+			bus.Publish(controller.JobProgressMsg{Progress: p})
+		}),
+	)
+	if err != nil {
+		fmt.Fprintln(os.Stderr, "phi:", err)
+		return exitCode(ExitError)
+	}
+	mcpPool, loadErr := mcp.LoadPool(proj.MCPConfigFile())
+	if loadErr != nil {
+		debuglog.Handle(fmt.Errorf("mcp: load: %w", loadErr))
+		mcpPool = nil
+	}
+	var runtimeJobs *job.Manager
+	if config.Agents.Enabled {
+		runtimeJobs = jobs
+	}
+	rt := agent.Runtime{MCP: mcpPool, Jobs: runtimeJobs, AgentPaths: config.AgentPaths}
+	eng, err := rt.NewEngine(modelCfg, sess, nil)
+	if err != nil {
+		_ = jobs.Close(context.Background())
+		if mcpPool != nil {
+			_ = mcpPool.Close()
+		}
+		fmt.Fprintln(os.Stderr, "phi:", err)
+		return exitCode(ExitError)
+	}
+	ctrl, err := controller.NewController(
+		bus, proj, modelCfg, roleModels, config.Agents.Enabled, sess, jobs, mcpPool, eng,
+	)
+	if err != nil {
+		_ = jobs.Close(context.Background())
+		if mcpPool != nil {
+			_ = mcpPool.Close()
+		}
 		fmt.Fprintln(os.Stderr, "phi:", err)
 		return exitCode(ExitError)
 	}

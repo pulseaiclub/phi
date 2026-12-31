@@ -19,10 +19,10 @@ import (
 
 	"github.com/pulseaiclub/phi/internal/agent"
 	"github.com/pulseaiclub/phi/internal/core"
+	"github.com/pulseaiclub/phi/internal/job"
+	"github.com/pulseaiclub/phi/internal/mcp"
 	"github.com/pulseaiclub/phi/internal/project"
 	"github.com/pulseaiclub/phi/internal/session"
-
-	"github.com/pulseaiclub/phi/internal/job"
 )
 
 func TestNewController_ReadyEngine(t *testing.T) {
@@ -39,8 +39,7 @@ func TestNewController_ReadyEngine(t *testing.T) {
 	require.NoError(t, proj.LoadConfig())
 
 	bus := NewBus(nil)
-	ctrl, err := NewController(bus, proj)
-	require.NoError(t, err)
+	ctrl := newControllerWithDeps(t, bus, proj)
 	t.Cleanup(ctrl.Close)
 	require.NotNil(t, ctrl)
 	require.NotNil(t, ctrl.engine)
@@ -77,8 +76,7 @@ func TestModelLifecycle(t *testing.T) {
 	ctrl.Close()
 	proj, err := project.Discover(cwd)
 	require.NoError(t, err)
-	restarted, err := NewController(NewBus(nil), proj)
-	require.NoError(t, err)
+	restarted := newControllerWithDeps(t, NewBus(nil), proj)
 	defer restarted.Close()
 	assert.Equal(t, "primary", restarted.ModelName(), "startup must use the configured default")
 	_, err = restarted.Resume(secondID)
@@ -131,9 +129,38 @@ func newTestController(t *testing.T, baseURL string) *EngineController {
 	cwd := t.TempDir()
 	proj, err := project.Discover(cwd)
 	require.NoError(t, err)
-	ctrl, err := NewController(NewBus(nil), proj)
-	require.NoError(t, err)
+	ctrl := newControllerWithDeps(t, NewBus(nil), proj)
 	t.Cleanup(ctrl.Close)
+	return ctrl
+}
+
+func newControllerWithDeps(t *testing.T, bus *Bus, proj *project.Project) *EngineController {
+	t.Helper()
+	require.NoError(t, proj.LoadConfig())
+	config := proj.Config()
+	modelCfg := config.Model()
+	roleModels := config.Agents.Models.RoleOverrides()
+	sess, err := agent.NewSession(
+		agent.WithCwd(proj.Root()), agent.WithSessionDir(proj.SessionDir()),
+		agent.WithPersist(true), agent.WithModel(modelCfg.Name),
+	)
+	require.NoError(t, err)
+	jobs, err := agent.NewJobManager(
+		proj.JobsDir(), roleModelConfigs(modelCfg, roleModels, config),
+		job.WithMaxConcurrent(config.Agents.MaxConcurrent),
+		job.WithOnTerminal(func(p job.Progress) { bus.Publish(JobProgressMsg{Progress: p}) }),
+	)
+	require.NoError(t, err)
+	mcpPool, err := mcp.LoadPool(proj.MCPConfigFile())
+	require.NoError(t, err)
+	var runtimeJobs *job.Manager
+	if config.Agents.Enabled {
+		runtimeJobs = jobs
+	}
+	eng, err := (agent.Runtime{MCP: mcpPool, Jobs: runtimeJobs, AgentPaths: config.AgentPaths}).NewEngine(modelCfg, sess, nil)
+	require.NoError(t, err)
+	ctrl, err := NewController(bus, proj, modelCfg, roleModels, config.Agents.Enabled, sess, jobs, mcpPool, eng)
+	require.NoError(t, err)
 	return ctrl
 }
 
@@ -308,8 +335,7 @@ func newThinkingTestController(t *testing.T, cwd string) *EngineController {
 	t.Helper()
 	proj, err := project.Discover(cwd)
 	require.NoError(t, err)
-	ctrl, err := NewController(NewBus(nil), proj)
-	require.NoError(t, err)
+	ctrl := newControllerWithDeps(t, NewBus(nil), proj)
 	t.Cleanup(ctrl.Close)
 	return ctrl
 }

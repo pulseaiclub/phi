@@ -9,7 +9,10 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"github.com/pulseaiclub/phi/internal/agent"
 	"github.com/pulseaiclub/phi/internal/core"
+	"github.com/pulseaiclub/phi/internal/job"
+	"github.com/pulseaiclub/phi/internal/mcp"
 	"github.com/pulseaiclub/phi/internal/project"
 	"github.com/pulseaiclub/phi/internal/session"
 	"github.com/pulseaiclub/phi/internal/tui/controller"
@@ -158,14 +161,31 @@ func newSessionCommandController(t *testing.T) *controller.EngineController {
 	t.Setenv("PHI_API_KEY", "test-key")
 	t.Setenv("PHI_BASE_URL", "http://127.0.0.1:9")
 	require.NoError(t, os.MkdirAll(filepath.Join(home, ".phi"), 0o700))
-	config := fmt.Sprintf(
+	configText := fmt.Sprintf(
 		"models:\n  - name: primary\n    api: OpenAI\n    api_key: test-key\n    base_url: %q\n",
 		"http://127.0.0.1:9",
 	)
-	require.NoError(t, os.WriteFile(filepath.Join(home, ".phi", "config.yaml"), []byte(config), 0o600))
+	require.NoError(t, os.WriteFile(filepath.Join(home, ".phi", "config.yaml"), []byte(configText), 0o600))
 	proj, err := project.Discover(t.TempDir())
 	require.NoError(t, err)
-	ctrl, err := controller.NewController(controller.NewBus(nil), proj)
+	bus := controller.NewBus(nil)
+	require.NoError(t, proj.LoadConfig())
+	config := proj.Config()
+	modelCfg := config.Model()
+	roleModels := config.Agents.Models.RoleOverrides()
+	sess, err := agent.NewSession(agent.WithCwd(proj.Root()), agent.WithSessionDir(proj.SessionDir()), agent.WithPersist(true), agent.WithModel(modelCfg.Name))
+	require.NoError(t, err)
+	jobs, err := agent.NewJobManager(proj.JobsDir(), map[job.Role]core.ModelConfig{job.RoleExplore: modelCfg, job.RoleReview: modelCfg, job.RoleWorker: modelCfg}, job.WithMaxConcurrent(config.Agents.MaxConcurrent))
+	require.NoError(t, err)
+	mcpPool, err := mcp.LoadPool(proj.MCPConfigFile())
+	require.NoError(t, err)
+	runtimeJobs := jobs
+	if !config.Agents.Enabled {
+		runtimeJobs = nil
+	}
+	eng, err := (agent.Runtime{MCP: mcpPool, Jobs: runtimeJobs, AgentPaths: config.AgentPaths}).NewEngine(modelCfg, sess, nil)
+	require.NoError(t, err)
+	ctrl, err := controller.NewController(bus, proj, modelCfg, roleModels, config.Agents.Enabled, sess, jobs, mcpPool, eng)
 	require.NoError(t, err)
 	t.Cleanup(ctrl.Close)
 	return ctrl

@@ -55,75 +55,31 @@ type EngineController struct {
 	lastJobProgress map[progressSlot]progressSig
 }
 
-// NewController returns a live EngineController. proj must be non-nil.
-// Failure returns (nil, err), never a half-initialized value.
-func NewController(bus *Bus, proj *project.Project) (controller *EngineController, err error) {
-	if err := proj.LoadConfig(); err != nil {
-		return nil, err
-	}
-	config := proj.Config()
-	modelCfg := config.Model()
-	roleModels := config.Agents.Models.RoleOverrides()
-
+// NewController returns a live EngineController wired to externally constructed dependencies.
+func NewController(
+	bus *Bus,
+	proj *project.Project,
+	modelCfg coretypes.ModelConfig,
+	roleModels map[job.Role]string,
+	agentsEnabled bool,
+	sess *agent.Session,
+	jobs *job.Manager,
+	mcpPool *mcp.Pool,
+	eng *agent.Engine,
+) (*EngineController, error) {
 	c := &EngineController{
 		bus:             bus,
 		proj:            proj,
 		modelCfg:        modelCfg,
 		roleModels:      roleModels,
+		jobs:            jobs,
+		mcpPool:         mcpPool,
+		engine:          eng,
+		sess:            sess,
 		lastJobProgress: make(map[progressSlot]progressSig),
 	}
-	c.agentsEnabled.Store(config.Agents.Enabled)
-
-	sessOpts := []agent.SessionOption{
-		agent.WithCwd(proj.Root()),
-		agent.WithSessionDir(proj.SessionDir()),
-		agent.WithPersist(true),
-		agent.WithModel(modelCfg.Name),
-	}
-	sess, err := agent.NewSession(sessOpts...)
-	if err != nil {
-		return nil, err
-	}
-
-	jobs, err := agent.NewJobManager(
-		proj.JobsDir(),
-		roleModelConfigs(modelCfg, roleModels, config),
-		job.WithMaxConcurrent(config.Agents.MaxConcurrent),
-		job.WithOnTerminal(func(p job.Progress) {
-			c.publish(JobProgressMsg{Progress: p})
-		}),
-	)
-	if err != nil {
-		return nil, err
-	}
-	defer func() {
-		if err != nil {
-			_ = jobs.Close(context.Background())
-		}
-	}()
-	c.jobs = jobs
-
-	var mcpPool *mcp.Pool
-	if pool, loadErr := mcp.LoadPool(proj.MCPConfigFile()); loadErr != nil {
-		debuglog.Handle(fmt.Errorf("mcp: load: %w", loadErr))
-	} else {
-		mcpPool = pool
-		c.mcpPool = pool
-		defer func() {
-			if err != nil {
-				_ = mcpPool.Close()
-			}
-		}()
-	}
-
-	rt := agent.Runtime{MCP: mcpPool, Jobs: agentsJobs(jobs, config.Agents.Enabled), AgentPaths: config.AgentPaths}
-	eng, err := rt.NewEngine(modelCfg, sess, nil)
-	if err != nil {
-		return nil, err
-	}
-	c.engine = eng
-	c.sess = sess
-	sub := c.jobs.Subscribe()
+	c.agentsEnabled.Store(agentsEnabled)
+	sub := jobs.Subscribe()
 	c.unsubJobs = sub.Cancel
 	go func() {
 		for {
