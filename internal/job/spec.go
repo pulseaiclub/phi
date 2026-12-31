@@ -11,6 +11,7 @@ import (
 	"strings"
 
 	"github.com/pulseaiclub/phi/internal/debuglog"
+	"github.com/pulseaiclub/phi/internal/skills"
 )
 
 //go:embed agents/*.md
@@ -68,6 +69,9 @@ func ParseSpec(name, content string) (*Spec, error) {
 		}
 		key = strings.TrimSpace(key)
 		val = strings.TrimSpace(val)
+		if skills.IsYAMLBlockScalar(val) {
+			val, i = skills.ReadBlockScalar(lines, i+1)
+		}
 		switch key {
 		case "name":
 			spec.Name = unquoteSpec(val)

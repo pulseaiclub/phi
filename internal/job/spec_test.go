@@ -197,3 +197,13 @@ func TestLookupSpecCaseInsensitive(t *testing.T) {
 	require.NoError(t, err)
 	assert.Equal(t, "worker", spec.Name)
 }
+
+func TestParseSpecBlockScalarDescription(t *testing.T) {
+	spec, err := job.ParseSpec(
+		"x.md",
+		"---\nname: x\ndescription: >\n  Reviews changes:\n  bugs first\ntools: read\n---\n\nbody\n",
+	)
+	require.NoError(t, err)
+	assert.Equal(t, "Reviews changes: bugs first", spec.Description)
+	assert.Equal(t, []string{"read"}, spec.Tools)
+}

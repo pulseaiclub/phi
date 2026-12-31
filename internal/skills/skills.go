@@ -92,9 +92,9 @@ func parseFrontmatter(fm string) (*Skill, error) {
 		if key == "" {
 			return nil, ErrInvalidYAML
 		}
-		if isYAMLBlockScalar(val) {
+		if IsYAMLBlockScalar(val) {
 			var body string
-			body, i = readBlockScalar(lines, i+1)
+			body, i = ReadBlockScalar(lines, i+1)
 			val = body
 		} else {
 			var err error
@@ -127,7 +127,8 @@ func isTrue(val string) bool {
 	return strings.EqualFold(strings.TrimSpace(val), "true")
 }
 
-func isYAMLBlockScalar(val string) bool {
+// IsYAMLBlockScalar reports whether a frontmatter value starts a block scalar.
+func IsYAMLBlockScalar(val string) bool {
 	switch val {
 	case ">", ">-", ">|", "|", "|-", "|+":
 		return true
@@ -136,9 +137,9 @@ func isYAMLBlockScalar(val string) bool {
 	}
 }
 
-// readBlockScalar collects indented continuation lines for >, >-, |, |-.
+// ReadBlockScalar collects indented continuation lines for >, >-, |, |-.
 // Folded style (>) joins lines with spaces; literal style (|) keeps newlines.
-func readBlockScalar(lines []string, start int) (string, int) {
+func ReadBlockScalar(lines []string, start int) (string, int) {
 	var parts []string
 	i := start
 	for ; i < len(lines); i++ {
