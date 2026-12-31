@@ -35,6 +35,11 @@ func loadRunBootstrap(ctx context.Context, sessionDirOverride string) (*runBoots
 		return nil, err
 	}
 	loadPlugins(proj.Config())
+	// Same as the TUI path: re-resolve after plugins registered their models,
+	// so their defaults merge into configured api_key-only entries.
+	if err := proj.LoadConfig(); err != nil {
+		return nil, err
+	}
 	if err := EnsureSearchTools(ctx, proj); err != nil {
 		fmt.Fprintln(os.Stderr, "warning: could not install search tools:", err)
 	}

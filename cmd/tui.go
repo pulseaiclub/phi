@@ -8,19 +8,12 @@ import (
 	"github.com/pulseaiclub/xui"
 
 	"github.com/pulseaiclub/phi/internal/agent"
-	"github.com/pulseaiclub/phi/internal/agent/prompt"
 	"github.com/pulseaiclub/phi/internal/components/app"
 	"github.com/pulseaiclub/phi/internal/core"
 	"github.com/pulseaiclub/phi/internal/debuglog"
 	"github.com/pulseaiclub/phi/internal/job"
-	"github.com/pulseaiclub/phi/internal/llm"
-	llmclient "github.com/pulseaiclub/phi/internal/llm/client"
 	"github.com/pulseaiclub/phi/internal/mcp"
 	"github.com/pulseaiclub/phi/internal/project"
-	modelcfg "github.com/pulseaiclub/phi/internal/project/model"
-	"github.com/pulseaiclub/phi/internal/tools"
-	"github.com/pulseaiclub/phi/internal/tools/agenttool"
-	"github.com/pulseaiclub/phi/internal/tools/tooldef"
 	"github.com/pulseaiclub/phi/internal/tui/controller"
 	"github.com/pulseaiclub/phi/internal/tui/editor"
 )
@@ -37,6 +30,13 @@ func runTUI() error {
 		return exitCode(ExitUsage)
 	}
 	loadPlugins(proj.Config())
+	// Plugins register their models after the first resolve, so re-resolve to
+	// merge their defaults (base_url, api, limits) into configured entries
+	// that only carry an api_key override.
+	if err := proj.LoadConfig(); err != nil {
+		fmt.Fprintln(os.Stderr, "phi:", err)
+		return exitCode(ExitError)
+	}
 
 	// Download fd/rg in the background so a cold install does not block the
 	// first TUI frame. Failures stay non-fatal (tools fall back to PATH).
@@ -110,33 +110,7 @@ func runTUI() error {
 	if config.Agents.Enabled {
 		runtimeJobs = jobs
 	}
-	baseTools := tools.DefaultTools(mcpPool, modelCfg.SkillPaths...)
-	baseTools = append(baseTools, tools.ExtraTools()...)
-	if runtimeJobs != nil {
-		agentTools := agenttool.AgentTools(
-			agenttool.WithManager(runtimeJobs),
-			agenttool.WithParentID(sess.ID),
-			agenttool.WithCatalog(agent.RoleCatalog(config.AgentPaths)),
-		)
-		baseTools = append(baseTools, agentTools...)
-	}
-	mcpServers := []string(nil)
-	if mcpPool != nil {
-		mcpServers = mcpPool.ServerNames()
-	}
-	agents := ""
-	maxConcurrent := 0
-	if runtimeJobs != nil {
-		agents = agent.AgentsCatalogLine(config.AgentPaths)
-		maxConcurrent = runtimeJobs.MaxConcurrent()
-	}
-	system := prompt.Build(sess.Cwd(), modelCfg.SkillPaths, runtimeJobs != nil, agents, maxConcurrent, mcpServers)
-	defs := tooldef.Definitions(baseTools)
-	var client llm.ChatClient = llmclient.NewClient(modelCfg, modelcfg.HooksForConfig(modelCfg), defs, system)
-	if factory, ok := modelcfg.ClientForConfig(modelCfg); ok {
-		client = factory(defs, system)
-	}
-	eng, err := agent.NewEngine(modelCfg, sess, client, agent.NewExecutor(tooldef.NewRegistry(baseTools), sess.Cwd()))
+	eng, err := agent.NewParentEngine(modelCfg, sess, mcpPool, runtimeJobs, nil)
 	if err != nil {
 		_ = jobs.Close(context.Background())
 		if mcpPool != nil {
