@@ -69,14 +69,17 @@ func ParseSpec(name, content string) (*Spec, error) {
 		}
 		key = strings.TrimSpace(key)
 		val = strings.TrimSpace(val)
+		text := unquoteSpec(val)
 		if skills.IsYAMLBlockScalar(val) {
+			// Quotes in a block scalar belong to the text.
 			val, i = skills.ReadBlockScalar(lines, i+1)
+			text = val
 		}
 		switch key {
 		case "name":
-			spec.Name = unquoteSpec(val)
+			spec.Name = text
 		case "description":
-			spec.Description = unquoteSpec(val)
+			spec.Description = text
 		case "tools":
 			if val == "" {
 				// Block list: consume the "- item" lines that follow. Any other

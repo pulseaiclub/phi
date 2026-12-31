@@ -207,3 +207,10 @@ func TestParseSpecBlockScalarDescription(t *testing.T) {
 	assert.Equal(t, "Reviews changes: bugs first", spec.Description)
 	assert.Equal(t, []string{"read"}, spec.Tools)
 }
+
+func TestParseSpecKeepsQuotesInBlockScalar(t *testing.T) {
+	spec, err := job.ParseSpec("x.md", "---\nname: \"x\"\ndescription: >-\n  \"Review\"\n---\n\nbody\n")
+	require.NoError(t, err)
+	assert.Equal(t, "x", spec.Name)
+	assert.Equal(t, `"Review"`, spec.Description)
+}
