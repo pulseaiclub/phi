@@ -95,6 +95,41 @@ func TestParseDataStream(t *testing.T) {
 			body: "data: data: nested\n",
 			want: []string{"data: nested"},
 		},
+		{
+			name: "JSON error without data: is yielded like a payload",
+			body: "data: one\n\n{\n  \"error\": {\n    \"code\": 503\n  }\n}\n",
+			want: []string{"one", "{\n  \"error\": {\n    \"code\": 503\n  }\n}"},
+		},
+		{
+			name: "JSON error without indentation",
+			body: "{\n\"error\":\n{\n\"code\": 503\n}\n}\n",
+			want: []string{"{\n\"error\":\n{\n\"code\": 503\n}\n}"},
+		},
+		{
+			name: "JSON error as the whole body",
+			body: `{"error":"overloaded"}`,
+			want: []string{`{"error":"overloaded"}`},
+		},
+		{
+			name: "JSON error comes before the event after it",
+			body: `{"error":"overloaded"}` + "\n\ndata: [DONE]\n\n",
+			want: []string{`{"error":"overloaded"}`, "[DONE]"},
+		},
+		{
+			name: "text after a JSON error",
+			body: `{"error":"overloaded"}` + "\nupstream closed\n",
+			want: []string{`{"error":"overloaded"}`},
+		},
+		{
+			name: "several JSON objects",
+			body: `{"status":"processing"}` + "\n\n" + `{"error":"one"}` + "\n" + `{"error":"two"}`,
+			want: []string{`{"error":"one"}`, `{"error":"two"}`},
+		},
+		{
+			name: "SSE lines between the lines of a JSON error",
+			body: "{\"error\":\r\n: ping\r\n\r\nevent: ping\r\nid: 7\r\nretry: 1000\r\ndata\r\n\"overloaded\"}\r\n",
+			want: []string{"{\"error\":\n\"overloaded\"}"},
+		},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -168,14 +203,52 @@ func TestParseDataStreamStopsWhenConsumerBreaks(t *testing.T) {
 func TestParseDataStreamNoErrorAfterBreak(t *testing.T) {
 	// Breaking out early must not yield the trailing read error: calling
 	// yield again after it returned false would panic in a range-over-func.
-	body := &errAfterReader{r: strings.NewReader("data: one\n"), err: errors.New("boom")}
-	calls := 0
-	for _, err := range ParseDataStream(body) {
-		require.NoError(t, err)
-		calls++
-		break
+	for _, text := range []string{
+		"data: one\n",
+		"{\"error\":\"overloaded\"}\n",
+		"{\"error\":\"overloaded\"}\ndata: one\n",
+	} {
+		body := &errAfterReader{r: strings.NewReader(text), err: errors.New("boom")}
+		calls := 0
+		for _, err := range ParseDataStream(body) {
+			require.NoError(t, err)
+			calls++
+			break
+		}
+		require.Equal(t, 1, calls)
 	}
-	require.Equal(t, 1, calls)
+}
+
+func TestParseDataStreamJSONErrorBeforeReadError(t *testing.T) {
+	body := &errAfterReader{
+		r:   strings.NewReader("data: one\n\n{\"error\":\"overloaded\"}\n"),
+		err: io.ErrUnexpectedEOF,
+	}
+	got, err := collectDataStream(t, body)
+	require.ErrorIs(t, err, io.ErrUnexpectedEOF)
+	require.Equal(t, []string{"one", `{"error":"overloaded"}`}, got)
+}
+
+func TestParseDataStreamSkipsOtherPlainText(t *testing.T) {
+	padding := strings.Repeat(strings.Repeat(" ", MaxSSETokenSize/4)+"\n", 5)
+	tests := map[string]string{
+		"not JSON":             "<html>Bad gateway</html>",
+		"truncated JSON":       `{"error":{"message":"overl`,
+		"object without error": `{"choices":[]}`,
+		"error further inside": "{\"choices\":[\n{\"error\":\"overloaded\"}\n]}",
+		"error in broken JSON": "{\"choices\":[\n{\"error\":\"overloaded\"},\n]}",
+		"error in cut JSON":    "{\"choices\":[\n{\"error\":\"overloaded\"}",
+		"rest of an event":     "\"choices\":[\n{\"error\":\"overloaded\"}\n]}",
+		"null error":           `{"error":null,"choices":[]}`,
+		"longer than an event": "{\n" + padding + `"error":"overloaded"}`,
+	}
+	for name, text := range tests {
+		t.Run(name, func(t *testing.T) {
+			got, err := collectDataStream(t, strings.NewReader("data: one\n"+text+"\ndata: two\n"+text))
+			require.NoError(t, err)
+			require.Equal(t, []string{"one", "two"}, got)
+		})
+	}
 }
 
 func TestParseDataStreamReusesPooledBuffer(t *testing.T) {

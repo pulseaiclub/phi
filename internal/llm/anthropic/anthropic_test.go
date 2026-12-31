@@ -356,6 +356,41 @@ func TestStreamErrorInsideSuccessfulResponse(t *testing.T) {
 	assert.Nil(t, events[1].Final, "stream failure must not produce an assistant completion")
 }
 
+func TestProcessStreamErrorShapes(t *testing.T) {
+	const partial = `data: {"type":"content_block_delta","index":0,"delta":{"type":"text_delta","text":"partial"}}` + "\n\n"
+	cases := map[string]string{
+		"JSON without data:":               `{"type":"error","error":{"type":"overloaded_error","message":"Overloaded"}}`,
+		"JSON without data: and type":      `{"error":{"message":"Overloaded"}}`,
+		"event without type":               `data: {"error":{"message":"Overloaded"}}`,
+		"another field has the wrong type": `data: {"index":"","error":{"message":"Overloaded"}}`,
+	}
+	for name, body := range cases {
+		t.Run(name, func(t *testing.T) {
+			events := processForTest(partial + body)
+			require.Len(t, events, 2)
+			assert.Equal(t, "partial", events[0].Delta.Content)
+			assert.Equal(t, core.StreamEventTypeError, events[1].Type)
+			assert.Equal(t, "anthropic stream error: Overloaded", events[1].Err)
+			assert.Nil(t, events[1].Final, "stream failure must not produce an assistant completion")
+
+			// The error can also be the whole reply.
+			whole := processForTest(body)
+			require.Len(t, whole, 1)
+			assert.Equal(t, "anthropic stream error: Overloaded", whole[0].Err)
+		})
+	}
+}
+
+func TestProcessStreamIgnoresErrorFieldOfOtherEvents(t *testing.T) {
+	for _, field := range []string{`null`, `{"type":"","message":""}`} {
+		events := processForTest(`data: {"error":` + field + `,"type":"content_block_delta","index":0,` +
+			`"delta":{"type":"text_delta","text":"all good"}}`)
+		require.Len(t, events, 2)
+		require.NotNil(t, events[1].Final)
+		assert.Equal(t, "all good", events[1].Final.Content)
+	}
+}
+
 // processForTest runs processStream and returns the yielded events.
 func processForTest(sse string) []core.StreamEvent {
 	var events []core.StreamEvent

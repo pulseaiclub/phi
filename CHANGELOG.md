@@ -43,6 +43,10 @@ This project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.htm
   HTTP 200, now fails the turn with the provider's message. It used to be
   dropped, so a cut-off reply counted as complete and `phi run` exited 0
   ([#784](https://github.com/pulseaiclub/phi/issues/784)).
+- An error that Gemini sends inside the stream, or that any provider sends as
+  plain JSON with HTTP 200, now fails the turn too. It used to end as a complete
+  reply, cut off or empty. A late error from OpenAI's Responses API now shows its
+  message ([#787](https://github.com/pulseaiclub/phi/issues/787)).
 
 ### Security
 

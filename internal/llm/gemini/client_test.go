@@ -3,6 +3,7 @@ package gemini
 import (
 	"encoding/json"
 	"fmt"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -581,4 +582,64 @@ func TestThoughtSignatureSurvivesMessageReplay(t *testing.T) {
 	require.Len(t, req.Contents, 2)
 	require.Len(t, req.Contents[1].Parts, 1)
 	assert.Equal(t, "sig-a", req.Contents[1].Parts[0].ThoughtSignature)
+}
+
+// streamBody serves body as a 200 reply and collects what the client yields
+// for it.
+func streamBody(t *testing.T, body string) ([]core.StreamEvent, error) {
+	t.Helper()
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.Header().Set("Content-Type", "text/event-stream")
+		_, _ = io.WriteString(w, body)
+	}))
+	defer srv.Close()
+
+	cfg := core.ModelConfig{Name: "gemini-2.5-flash", BaseURL: srv.URL}
+	req := BuildRequest("", []core.Message{{Role: core.RoleUser, Content: "hi"}}, nil)
+	var events []core.StreamEvent
+	var streamErr error
+	for ev, err := range Stream(t.Context(), srv.Client(), cfg, &req) {
+		events = append(events, ev)
+		streamErr = err
+	}
+	return events, streamErr
+}
+
+func TestStreamErrorInsideSuccessfulResponse(t *testing.T) {
+	const (
+		partial = `data: {"candidates":[{"content":{"parts":[{"text":"partial"}]}}]}` + "\n\n"
+		want    = "gemini stream error: The model is overloaded."
+	)
+	cases := map[string]string{
+		"JSON lines": "{\n  \"error\": {\n    \"code\": 503,\n" +
+			"    \"message\": \"The model is overloaded.\",\n    \"status\": \"UNAVAILABLE\"\n  }\n}\n",
+		"data event": `data: {"error":{"code":503,"message":"The model is overloaded.","status":"UNAVAILABLE"}}` + "\n\n",
+		"another field has the wrong type": `data: {"candidates":"","error":{"message":"The model is overloaded."}}` +
+			"\n\n",
+	}
+	for name, body := range cases {
+		t.Run(name, func(t *testing.T) {
+			events, err := streamBody(t, partial+body)
+			require.EqualError(t, err, want)
+			require.Len(t, events, 2)
+			assert.Equal(t, "partial", events[0].Delta.Content)
+			assert.Equal(t, core.StreamEventTypeError, events[1].Type)
+			assert.Equal(t, want, events[1].Err)
+			assert.Nil(t, events[1].Final, "stream failure must not produce an assistant completion")
+
+			// The error can also be the whole reply.
+			events, err = streamBody(t, body)
+			require.EqualError(t, err, want)
+			require.Len(t, events, 1)
+		})
+	}
+}
+
+func TestStreamIgnoresEmptyError(t *testing.T) {
+	events, err := streamBody(t,
+		`data: {"error":null,"candidates":[{"content":{"parts":[{"text":"all good"}]}}]}`+"\n\n")
+	require.NoError(t, err)
+	require.Len(t, events, 2)
+	require.NotNil(t, events[1].Final)
+	assert.Equal(t, "all good", events[1].Final.Content)
 }

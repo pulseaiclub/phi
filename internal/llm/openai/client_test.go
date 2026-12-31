@@ -209,12 +209,19 @@ func TestMessageDomainContent(t *testing.T) {
 // yields for it.
 func streamChunks(t *testing.T, chunks ...string) ([]core.StreamEvent, error) {
 	t.Helper()
+	body := ""
+	for _, chunk := range chunks {
+		body += "data: " + chunk + "\n\n"
+	}
+	return streamBody(t, body+"data: [DONE]\n\n")
+}
+
+// streamBody is streamChunks for a reply that is not all SSE.
+func streamBody(t *testing.T, body string) ([]core.StreamEvent, error) {
+	t.Helper()
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 		w.Header().Set("Content-Type", "text/event-stream")
-		for _, chunk := range chunks {
-			_, _ = io.WriteString(w, "data: "+chunk+"\n\n")
-		}
-		_, _ = io.WriteString(w, "data: [DONE]\n\n")
+		_, _ = io.WriteString(w, body)
 	}))
 	defer srv.Close()
 
@@ -303,4 +310,31 @@ func TestStreamIgnoresEmptyError(t *testing.T) {
 			assert.Equal(t, "all good", events[2].Final.Content)
 		})
 	}
+}
+
+func TestStreamJSONErrorWithoutData(t *testing.T) {
+	const (
+		partial    = `data: {"choices":[{"delta":{"content":"partial"}}]}` + "\n\n"
+		overloaded = `{"error":{"message":"Overloaded","type":"server_error"}}`
+		want       = "LLM stream error: Overloaded"
+	)
+	events, err := streamBody(t, overloaded)
+	require.EqualError(t, err, want)
+	require.Len(t, events, 1)
+
+	for _, end := range []string{"", "\n\ndata: [DONE]\n\n"} {
+		events, err = streamBody(t, partial+overloaded+end)
+		require.EqualError(t, err, want)
+		require.Len(t, events, 2)
+		assert.Equal(t, "partial", events[0].Delta.Content)
+		assert.Equal(t, want, events[1].Err)
+		assert.Nil(t, events[1].Final, "stream failure must not produce an assistant completion")
+	}
+
+	// An empty error is not a failure in this form either.
+	events, err = streamBody(t, `{"error":{}}`+"\n\n"+partial)
+	require.NoError(t, err)
+	require.Len(t, events, 2)
+	require.NotNil(t, events[1].Final)
+	assert.Equal(t, "partial", events[1].Final.Content)
 }

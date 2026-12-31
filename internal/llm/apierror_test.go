@@ -114,3 +114,13 @@ func TestAPIErrorMessage(t *testing.T) {
 	assert.Equal(t, strings.Repeat("界", maxAPIErrorBodyChars)+"…",
 		APIErrorMessage([]byte(strings.Repeat("界", maxAPIErrorBodyChars+1))))
 }
+
+func TestStreamError(t *testing.T) {
+	payload := []byte(`{"message":"Overloaded"}`)
+	for _, empty := range []any{nil, map[string]any{}, "", []any{}, 0.0, false} {
+		assert.NoError(t, StreamError("gemini", empty, payload), "%#v", empty)
+	}
+	for _, set := range []any{map[string]any{"code": 503.0}, "x", []any{nil}, 503.0, true} {
+		assert.EqualError(t, StreamError("gemini", set, payload), "gemini stream error: Overloaded", "%#v", set)
+	}
+}

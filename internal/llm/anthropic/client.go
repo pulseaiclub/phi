@@ -416,6 +416,7 @@ type streamEvent struct {
 		Signature   string `json:"signature"`
 		PartialJSON string `json:"partial_json"`
 	} `json:"delta"`
+	Error any `json:"error,omitempty"`
 }
 
 // Usage updates are cumulative: absent fields keep their counts, explicit zeros replace them.
@@ -472,7 +473,15 @@ stream:
 		}
 
 		var ev streamEvent
-		if err := json.Unmarshal(payloadLine, &ev); err != nil {
+		decodeErr := json.Unmarshal(payloadLine, &ev)
+		// Every event has a type, a gateway's own error may not.
+		if ev.Type == "" {
+			if err := llm.StreamError("anthropic", ev.Error, payloadLine); err != nil {
+				yield(core.StreamEvent{Type: core.StreamEventTypeError, Err: err.Error()}, err)
+				return
+			}
+		}
+		if decodeErr != nil {
 			native.discard()
 			continue
 		}
