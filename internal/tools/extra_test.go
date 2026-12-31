@@ -32,7 +32,7 @@ func TestRegisterExtraToolsAppendsToParents(t *testing.T) {
 	assert.Equal(t, []string{"echo", "deploy"}, names())
 
 	// Extras ride along when --tools narrows the built-in set: the base list
-	// is the caller's, extras are appended by CoreTools.
+	// is the caller's, and extras are appended to it.
 	base := DefaultTools(nil)
 	assert.NotContains(t, toolNames(DefaultTools(nil)), "echo")
 

@@ -8,8 +8,12 @@ import (
 	"path/filepath"
 	"strings"
 
+	"github.com/pulseaiclub/phi/internal/agent/prompt"
 	"github.com/pulseaiclub/phi/internal/core"
 	"github.com/pulseaiclub/phi/internal/job"
+	"github.com/pulseaiclub/phi/internal/llm"
+	llmclient "github.com/pulseaiclub/phi/internal/llm/client"
+	modelcfg "github.com/pulseaiclub/phi/internal/project/model"
 	"github.com/pulseaiclub/phi/internal/session"
 	"github.com/pulseaiclub/phi/internal/tools/tooldef"
 )
@@ -136,5 +140,11 @@ func (r EngineRunner) newEngine(meta job.Meta, cfg core.ModelConfig, spec ChildS
 		return nil, err
 	}
 	// A child has no MCP pool, no jobs, and uses the role tool list verbatim.
-	return Runtime{}.NewEngineWithTools(cfg, sess, toolList)
+	defs := tooldef.Definitions(toolList)
+	system := prompt.Build(sess.Cwd(), cfg.SkillPaths, false, "", 0, nil)
+	var client llm.ChatClient = llmclient.NewClient(cfg, modelcfg.HooksForConfig(cfg), defs, system)
+	if factory, ok := modelcfg.ClientForConfig(cfg); ok {
+		client = factory(defs, system)
+	}
+	return NewEngine(cfg, sess, client, NewExecutor(tooldef.NewRegistry(toolList), sess.Cwd()))
 }

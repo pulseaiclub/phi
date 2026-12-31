@@ -10,11 +10,17 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/pulseaiclub/phi/internal/agent"
+	"github.com/pulseaiclub/phi/internal/agent/prompt"
 	"github.com/pulseaiclub/phi/internal/core"
 	"github.com/pulseaiclub/phi/internal/job"
+	llmclient "github.com/pulseaiclub/phi/internal/llm/client"
 	"github.com/pulseaiclub/phi/internal/mcp"
 	"github.com/pulseaiclub/phi/internal/project"
+	modelcfg "github.com/pulseaiclub/phi/internal/project/model"
 	"github.com/pulseaiclub/phi/internal/session"
+	"github.com/pulseaiclub/phi/internal/tools"
+	"github.com/pulseaiclub/phi/internal/tools/agenttool"
+	"github.com/pulseaiclub/phi/internal/tools/tooldef"
 	"github.com/pulseaiclub/phi/internal/tui/controller"
 )
 
@@ -173,9 +179,18 @@ func newSessionCommandController(t *testing.T) *controller.EngineController {
 	config := proj.Config()
 	modelCfg := config.Model()
 	roleModels := config.Agents.Models.RoleOverrides()
-	sess, err := agent.NewSession(agent.WithCwd(proj.Root()), agent.WithSessionDir(proj.SessionDir()), agent.WithPersist(true), agent.WithModel(modelCfg.Name))
+	sess, err := agent.NewSession(
+		agent.WithCwd(proj.Root()),
+		agent.WithSessionDir(proj.SessionDir()),
+		agent.WithPersist(true),
+		agent.WithModel(modelCfg.Name),
+	)
 	require.NoError(t, err)
-	jobs, err := agent.NewJobManager(proj.JobsDir(), map[job.Role]core.ModelConfig{job.RoleExplore: modelCfg, job.RoleReview: modelCfg, job.RoleWorker: modelCfg}, job.WithMaxConcurrent(config.Agents.MaxConcurrent))
+	jobs, err := agent.NewJobManager(
+		proj.JobsDir(),
+		map[job.Role]core.ModelConfig{job.RoleExplore: modelCfg, job.RoleReview: modelCfg, job.RoleWorker: modelCfg},
+		job.WithMaxConcurrent(config.Agents.MaxConcurrent),
+	)
 	require.NoError(t, err)
 	mcpPool, err := mcp.LoadPool(proj.MCPConfigFile())
 	require.NoError(t, err)
@@ -183,9 +198,44 @@ func newSessionCommandController(t *testing.T) *controller.EngineController {
 	if !config.Agents.Enabled {
 		runtimeJobs = nil
 	}
-	eng, err := (agent.Runtime{MCP: mcpPool, Jobs: runtimeJobs, AgentPaths: config.AgentPaths}).NewEngine(modelCfg, sess, nil)
+	base := tools.DefaultTools(mcpPool, modelCfg.SkillPaths...)
+	base = append(base, tools.ExtraTools()...)
+	if runtimeJobs != nil {
+		base = append(
+			base,
+			agenttool.AgentTools(
+				agenttool.WithManager(runtimeJobs),
+				agenttool.WithParentID(sess.ID),
+				agenttool.WithCatalog(agent.RoleCatalog(config.AgentPaths)),
+			)...)
+	}
+	defs := tooldef.Definitions(base)
+	system := prompt.Build(
+		sess.Cwd(),
+		modelCfg.SkillPaths,
+		runtimeJobs != nil,
+		agent.AgentsCatalogLine(config.AgentPaths),
+		0,
+		nil,
+	)
+	eng, err := agent.NewEngine(
+		modelCfg,
+		sess,
+		llmclient.NewClient(modelCfg, modelcfg.HooksForConfig(modelCfg), defs, system),
+		agent.NewExecutor(tooldef.NewRegistry(base), sess.Cwd()),
+	)
 	require.NoError(t, err)
-	ctrl, err := controller.NewController(bus, proj, modelCfg, roleModels, config.Agents.Enabled, sess, jobs, mcpPool, eng)
+	ctrl, err := controller.NewController(
+		bus,
+		proj,
+		modelCfg,
+		roleModels,
+		config.Agents.Enabled,
+		sess,
+		jobs,
+		mcpPool,
+		eng,
+	)
 	require.NoError(t, err)
 	t.Cleanup(ctrl.Close)
 	return ctrl

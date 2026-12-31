@@ -18,10 +18,14 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/pulseaiclub/phi/internal/agent"
+	"github.com/pulseaiclub/phi/internal/agent/prompt"
 	"github.com/pulseaiclub/phi/internal/components"
 	"github.com/pulseaiclub/phi/internal/components/app"
 	"github.com/pulseaiclub/phi/internal/components/palette"
 	"github.com/pulseaiclub/phi/internal/components/toast"
+	"github.com/pulseaiclub/phi/internal/tools"
+	"github.com/pulseaiclub/phi/internal/tools/agenttool"
+	"github.com/pulseaiclub/phi/internal/tools/tooldef"
 	"github.com/pulseaiclub/phi/internal/tui/commands"
 	"github.com/pulseaiclub/phi/internal/tui/composer"
 	"github.com/pulseaiclub/phi/internal/tui/controller"
@@ -31,8 +35,10 @@ import (
 	"github.com/pulseaiclub/phi/internal/components/chrome"
 	domain "github.com/pulseaiclub/phi/internal/core"
 	"github.com/pulseaiclub/phi/internal/job"
+	llmclient "github.com/pulseaiclub/phi/internal/llm/client"
 	"github.com/pulseaiclub/phi/internal/mcp"
 	"github.com/pulseaiclub/phi/internal/project"
+	modelcfg "github.com/pulseaiclub/phi/internal/project/model"
 	"github.com/pulseaiclub/phi/internal/session"
 )
 
@@ -287,15 +293,29 @@ func newEditorController(t *testing.T, bus *controller.Bus, proj *project.Projec
 	config := proj.Config()
 	modelCfg := config.Model()
 	roleModels := config.Agents.Models.RoleOverrides()
-	sess, err := agent.NewSession(agent.WithCwd(proj.Root()), agent.WithSessionDir(proj.SessionDir()), agent.WithPersist(true), agent.WithModel(modelCfg.Name))
+	sess, err := agent.NewSession(
+		agent.WithCwd(proj.Root()),
+		agent.WithSessionDir(proj.SessionDir()),
+		agent.WithPersist(true),
+		agent.WithModel(modelCfg.Name),
+	)
 	require.NoError(t, err)
-	jobModels := map[job.Role]domain.ModelConfig{job.RoleExplore: modelCfg, job.RoleReview: modelCfg, job.RoleWorker: modelCfg}
+	jobModels := map[job.Role]domain.ModelConfig{
+		job.RoleExplore: modelCfg,
+		job.RoleReview:  modelCfg,
+		job.RoleWorker:  modelCfg,
+	}
 	for role, name := range roleModels {
 		if model, ok := config.FindModel(name); ok {
 			jobModels[role] = model
 		}
 	}
-	jobs, err := agent.NewJobManager(proj.JobsDir(), jobModels, job.WithMaxConcurrent(config.Agents.MaxConcurrent), job.WithOnTerminal(func(p job.Progress) { bus.Publish(controller.JobProgressMsg{Progress: p}) }))
+	jobs, err := agent.NewJobManager(
+		proj.JobsDir(),
+		jobModels,
+		job.WithMaxConcurrent(config.Agents.MaxConcurrent),
+		job.WithOnTerminal(func(p job.Progress) { bus.Publish(controller.JobProgressMsg{Progress: p}) }),
+	)
 	require.NoError(t, err)
 	mcpPool, err := mcp.LoadPool(proj.MCPConfigFile())
 	require.NoError(t, err)
@@ -303,9 +323,44 @@ func newEditorController(t *testing.T, bus *controller.Bus, proj *project.Projec
 	if config.Agents.Enabled {
 		runtimeJobs = jobs
 	}
-	eng, err := (agent.Runtime{MCP: mcpPool, Jobs: runtimeJobs, AgentPaths: config.AgentPaths}).NewEngine(modelCfg, sess, nil)
+	base := tools.DefaultTools(mcpPool, modelCfg.SkillPaths...)
+	base = append(base, tools.ExtraTools()...)
+	if runtimeJobs != nil {
+		base = append(
+			base,
+			agenttool.AgentTools(
+				agenttool.WithManager(runtimeJobs),
+				agenttool.WithParentID(sess.ID),
+				agenttool.WithCatalog(agent.RoleCatalog(config.AgentPaths)),
+			)...)
+	}
+	defs := tooldef.Definitions(base)
+	system := prompt.Build(
+		sess.Cwd(),
+		modelCfg.SkillPaths,
+		runtimeJobs != nil,
+		agent.AgentsCatalogLine(config.AgentPaths),
+		0,
+		nil,
+	)
+	eng, err := agent.NewEngine(
+		modelCfg,
+		sess,
+		llmclient.NewClient(modelCfg, modelcfg.HooksForConfig(modelCfg), defs, system),
+		agent.NewExecutor(tooldef.NewRegistry(base), sess.Cwd()),
+	)
 	require.NoError(t, err)
-	ctrl, err := controller.NewController(bus, proj, modelCfg, roleModels, config.Agents.Enabled, sess, jobs, mcpPool, eng)
+	ctrl, err := controller.NewController(
+		bus,
+		proj,
+		modelCfg,
+		roleModels,
+		config.Agents.Enabled,
+		sess,
+		jobs,
+		mcpPool,
+		eng,
+	)
 	require.NoError(t, err)
 	return ctrl
 }

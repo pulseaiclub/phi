@@ -16,13 +16,18 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/pulseaiclub/phi/internal/agent"
+	"github.com/pulseaiclub/phi/internal/agent/prompt"
 	domain "github.com/pulseaiclub/phi/internal/core"
 	"github.com/pulseaiclub/phi/internal/job"
 	"github.com/pulseaiclub/phi/internal/job/jobtest"
+	llmclient "github.com/pulseaiclub/phi/internal/llm/client"
 	"github.com/pulseaiclub/phi/internal/mcp"
 	"github.com/pulseaiclub/phi/internal/project"
+	modelcfg "github.com/pulseaiclub/phi/internal/project/model"
 	"github.com/pulseaiclub/phi/internal/session"
 	"github.com/pulseaiclub/phi/internal/tools"
+	"github.com/pulseaiclub/phi/internal/tools/agenttool"
+	"github.com/pulseaiclub/phi/internal/tools/tooldef"
 )
 
 func TestRunLoopTimeoutCancelsLLMRequest(t *testing.T) {
@@ -35,14 +40,15 @@ func TestRunLoopTimeoutCancelsLLMRequest(t *testing.T) {
 
 	sess, err := agent.NewSession(agent.WithCwd(t.TempDir()))
 	require.NoError(t, err)
-	engine, err := (agent.Runtime{}).NewEngine(
-		domain.ModelConfig{
-			Name:    "fake",
-			BaseURL: server.URL,
-			APIKey:  "test",
-		},
+	cfg := domain.ModelConfig{Name: "fake", BaseURL: server.URL, APIKey: "test"}
+	toolList := tools.DefaultTools(nil)
+	defs := tooldef.Definitions(toolList)
+	system := prompt.Build(sess.Cwd(), nil, false, "", 0, nil)
+	engine, err := agent.NewEngine(
+		cfg,
 		sess,
-		nil,
+		llmclient.NewClient(cfg, modelcfg.HooksForConfig(cfg), defs, system),
+		agent.NewExecutor(tooldef.NewRegistry(toolList), sess.Cwd()),
 	)
 	require.NoError(t, err)
 
@@ -188,8 +194,10 @@ func TestSelectedBuiltinToolsStillAppendExternalTools(t *testing.T) {
 
 	sess, err := agent.NewSession(agent.WithCwd(t.TempDir()))
 	require.NoError(t, err)
-	rt := agent.Runtime{MCP: pool, Jobs: jobs}
-	names := toolNames(rt.CoreTools(sess, selected))
+	base := append([]tooldef.Tool(nil), selected...)
+	base = append(base, tools.ExtraTools()...)
+	base = append(base, agenttool.AgentTools(agenttool.WithManager(jobs), agenttool.WithParentID(sess.ID))...)
+	names := toolNames(base)
 	assert.Contains(t, names, "read")
 	assert.NotContains(t, names, "bash")
 	assert.Contains(t, names, "agent_spawn")

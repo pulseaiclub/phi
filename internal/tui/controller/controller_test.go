@@ -18,11 +18,17 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/pulseaiclub/phi/internal/agent"
+	"github.com/pulseaiclub/phi/internal/agent/prompt"
 	"github.com/pulseaiclub/phi/internal/core"
 	"github.com/pulseaiclub/phi/internal/job"
+	llmclient "github.com/pulseaiclub/phi/internal/llm/client"
 	"github.com/pulseaiclub/phi/internal/mcp"
 	"github.com/pulseaiclub/phi/internal/project"
+	modelcfg "github.com/pulseaiclub/phi/internal/project/model"
 	"github.com/pulseaiclub/phi/internal/session"
+	"github.com/pulseaiclub/phi/internal/tools"
+	"github.com/pulseaiclub/phi/internal/tools/agenttool"
+	"github.com/pulseaiclub/phi/internal/tools/tooldef"
 )
 
 func TestNewController_ReadyEngine(t *testing.T) {
@@ -87,10 +93,15 @@ func TestModelLifecycle(t *testing.T) {
 func TestAgentToolsFollowSettingsAcrossModelSwitch(t *testing.T) {
 	ctrl := newTestController(t, "http://127.0.0.1:9")
 	id := ctrl.SessionID()
-	// The installed engine is built from exactly this runtime, so its CoreTools
-	// are the base and agent_* tools that engine actually registers.
+	// The installed engine is built from the same settings as this expected tool list.
 	toolNames := func() []string {
-		list := ctrl.runtime().CoreTools(ctrl.sess, nil)
+		list := tools.DefaultTools(ctrl.mcpPool, ctrl.modelCfg.SkillPaths...)
+		list = append(list, tools.ExtraTools()...)
+		if ctrl.engineJobs() != nil {
+			list = append(
+				list,
+				agenttool.AgentTools(agenttool.WithManager(ctrl.engineJobs()), agenttool.WithParentID(ctrl.sess.ID))...)
+		}
 		names := make([]string, 0, len(list))
 		for _, tool := range list {
 			names = append(names, tool.Definition.Name)
@@ -157,7 +168,40 @@ func newControllerWithDeps(t *testing.T, bus *Bus, proj *project.Project) *Engin
 	if config.Agents.Enabled {
 		runtimeJobs = jobs
 	}
-	eng, err := (agent.Runtime{MCP: mcpPool, Jobs: runtimeJobs, AgentPaths: config.AgentPaths}).NewEngine(modelCfg, sess, nil)
+	base := tools.DefaultTools(mcpPool, modelCfg.SkillPaths...)
+	base = append(base, tools.ExtraTools()...)
+	if runtimeJobs != nil {
+		base = append(
+			base,
+			agenttool.AgentTools(
+				agenttool.WithManager(runtimeJobs),
+				agenttool.WithParentID(sess.ID),
+				agenttool.WithCatalog(agent.RoleCatalog(config.AgentPaths)),
+			)...)
+	}
+	defs := tooldef.Definitions(base)
+	maxConcurrent := 0
+	if runtimeJobs != nil {
+		maxConcurrent = runtimeJobs.MaxConcurrent()
+	}
+	mcpServers := []string(nil)
+	if mcpPool != nil {
+		mcpServers = mcpPool.ServerNames()
+	}
+	system := prompt.Build(
+		sess.Cwd(),
+		modelCfg.SkillPaths,
+		runtimeJobs != nil,
+		agent.AgentsCatalogLine(config.AgentPaths),
+		maxConcurrent,
+		mcpServers,
+	)
+	eng, err := agent.NewEngine(
+		modelCfg,
+		sess,
+		llmclient.NewClient(modelCfg, modelcfg.HooksForConfig(modelCfg), defs, system),
+		agent.NewExecutor(tooldef.NewRegistry(base), sess.Cwd()),
+	)
 	require.NoError(t, err)
 	ctrl, err := NewController(bus, proj, modelCfg, roleModels, config.Agents.Enabled, sess, jobs, mcpPool, eng)
 	require.NoError(t, err)

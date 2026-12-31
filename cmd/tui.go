@@ -8,12 +8,19 @@ import (
 	"github.com/pulseaiclub/xui"
 
 	"github.com/pulseaiclub/phi/internal/agent"
+	"github.com/pulseaiclub/phi/internal/agent/prompt"
 	"github.com/pulseaiclub/phi/internal/components/app"
 	"github.com/pulseaiclub/phi/internal/core"
 	"github.com/pulseaiclub/phi/internal/debuglog"
 	"github.com/pulseaiclub/phi/internal/job"
+	"github.com/pulseaiclub/phi/internal/llm"
+	llmclient "github.com/pulseaiclub/phi/internal/llm/client"
 	"github.com/pulseaiclub/phi/internal/mcp"
 	"github.com/pulseaiclub/phi/internal/project"
+	modelcfg "github.com/pulseaiclub/phi/internal/project/model"
+	"github.com/pulseaiclub/phi/internal/tools"
+	"github.com/pulseaiclub/phi/internal/tools/agenttool"
+	"github.com/pulseaiclub/phi/internal/tools/tooldef"
 	"github.com/pulseaiclub/phi/internal/tui/controller"
 	"github.com/pulseaiclub/phi/internal/tui/editor"
 )
@@ -103,8 +110,33 @@ func runTUI() error {
 	if config.Agents.Enabled {
 		runtimeJobs = jobs
 	}
-	rt := agent.Runtime{MCP: mcpPool, Jobs: runtimeJobs, AgentPaths: config.AgentPaths}
-	eng, err := rt.NewEngine(modelCfg, sess, nil)
+	baseTools := tools.DefaultTools(mcpPool, modelCfg.SkillPaths...)
+	baseTools = append(baseTools, tools.ExtraTools()...)
+	if runtimeJobs != nil {
+		agentTools := agenttool.AgentTools(
+			agenttool.WithManager(runtimeJobs),
+			agenttool.WithParentID(sess.ID),
+			agenttool.WithCatalog(agent.RoleCatalog(config.AgentPaths)),
+		)
+		baseTools = append(baseTools, agentTools...)
+	}
+	mcpServers := []string(nil)
+	if mcpPool != nil {
+		mcpServers = mcpPool.ServerNames()
+	}
+	agents := ""
+	maxConcurrent := 0
+	if runtimeJobs != nil {
+		agents = agent.AgentsCatalogLine(config.AgentPaths)
+		maxConcurrent = runtimeJobs.MaxConcurrent()
+	}
+	system := prompt.Build(sess.Cwd(), modelCfg.SkillPaths, runtimeJobs != nil, agents, maxConcurrent, mcpServers)
+	defs := tooldef.Definitions(baseTools)
+	var client llm.ChatClient = llmclient.NewClient(modelCfg, modelcfg.HooksForConfig(modelCfg), defs, system)
+	if factory, ok := modelcfg.ClientForConfig(modelCfg); ok {
+		client = factory(defs, system)
+	}
+	eng, err := agent.NewEngine(modelCfg, sess, client, agent.NewExecutor(tooldef.NewRegistry(baseTools), sess.Cwd()))
 	if err != nil {
 		_ = jobs.Close(context.Background())
 		if mcpPool != nil {

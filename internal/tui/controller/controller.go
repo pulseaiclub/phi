@@ -11,13 +11,19 @@ import (
 	"time"
 
 	"github.com/pulseaiclub/phi/internal/agent"
+	"github.com/pulseaiclub/phi/internal/agent/prompt"
 	coretypes "github.com/pulseaiclub/phi/internal/core"
 	"github.com/pulseaiclub/phi/internal/debuglog"
 	"github.com/pulseaiclub/phi/internal/job"
+	"github.com/pulseaiclub/phi/internal/llm"
+	llmclient "github.com/pulseaiclub/phi/internal/llm/client"
 	"github.com/pulseaiclub/phi/internal/mcp"
 	"github.com/pulseaiclub/phi/internal/project"
-	"github.com/pulseaiclub/phi/internal/project/model"
+	modelcfg "github.com/pulseaiclub/phi/internal/project/model"
 	"github.com/pulseaiclub/phi/internal/session"
+	"github.com/pulseaiclub/phi/internal/tools"
+	"github.com/pulseaiclub/phi/internal/tools/agenttool"
+	"github.com/pulseaiclub/phi/internal/tools/tooldef"
 )
 
 // EngineController owns agent.Engine lifecycle and stream cancellation.
@@ -139,8 +145,7 @@ func (c *EngineController) shouldPublishJobProgress(p job.Progress) bool {
 
 func (c *EngineController) SetAgentsEnabled(v bool) error {
 	sess, modelCfg := c.sess, c.modelSnapshot()
-	rt := agent.Runtime{MCP: c.mcpPool, Jobs: agentsJobs(c.jobs, v), AgentPaths: modelCfg.AgentPaths}
-	eng, err := rt.NewEngine(modelCfg, sess, nil)
+	eng, err := c.newEngineWithJobs(modelCfg, sess, agentsJobs(c.jobs, v))
 	if err != nil {
 		return err
 	}
@@ -265,7 +270,7 @@ func (c *EngineController) setModel(name string) (cancelled bool, err error) {
 func (c *EngineController) SetThinkLevel(mode coretypes.ThinkMode) error {
 	cfg := c.modelSnapshot()
 	cfg.Think = coretypes.ThinkConfig{Mode: mode, Enabled: mode != coretypes.Off}
-	if err := model.ValidateThinking(cfg); err != nil {
+	if err := modelcfg.ValidateThinking(cfg); err != nil {
 		return err
 	}
 	eng, err := c.newEngine(cfg, c.sess)
@@ -278,7 +283,7 @@ func (c *EngineController) SetThinkLevel(mode coretypes.ThinkMode) error {
 
 // ThinkingModes returns the choices supported by the active model and endpoint.
 func (c *EngineController) ThinkingModes() []coretypes.ThinkMode {
-	return model.ThinkingModes(c.modelSnapshot())
+	return modelcfg.ThinkingModes(c.modelSnapshot())
 }
 
 // ThinkLevel returns the current thinking mode.
@@ -482,14 +487,41 @@ func (c *EngineController) resolveModel() (coretypes.ModelConfig, error) {
 // newEngine binds a session to a fresh engine on the controller-wide jobs and
 // MCP pool. Every session switch funnels through here.
 func (c *EngineController) newEngine(cfg coretypes.ModelConfig, sess *agent.Session) (*agent.Engine, error) {
-	rt := c.runtime()
-	return rt.NewEngine(cfg, sess, nil)
+	return c.newEngineWithJobs(cfg, sess, c.engineJobs())
 }
 
-// runtime is the capability set every session of this controller shares: its
-// MCP pool and, while sub-agents are on, the job manager.
-func (c *EngineController) runtime() agent.Runtime {
-	return agent.Runtime{MCP: c.mcpPool, Jobs: c.engineJobs(), AgentPaths: c.proj.Config().AgentPaths}
+func (c *EngineController) newEngineWithJobs(
+	cfg coretypes.ModelConfig,
+	sess *agent.Session,
+	jobs *job.Manager,
+) (*agent.Engine, error) {
+	base := tools.DefaultTools(c.mcpPool, cfg.SkillPaths...)
+	base = append(base, tools.ExtraTools()...)
+	agentPaths := c.proj.Config().AgentPaths
+	if jobs != nil {
+		base = append(base, agenttool.AgentTools(
+			agenttool.WithManager(jobs),
+			agenttool.WithParentID(sess.ID),
+			agenttool.WithCatalog(agent.RoleCatalog(agentPaths)),
+		)...)
+	}
+	mcpServers := []string(nil)
+	if c.mcpPool != nil {
+		mcpServers = c.mcpPool.ServerNames()
+	}
+	agents := ""
+	maxConcurrent := 0
+	if jobs != nil {
+		agents = agent.AgentsCatalogLine(agentPaths)
+		maxConcurrent = jobs.MaxConcurrent()
+	}
+	system := prompt.Build(sess.Cwd(), cfg.SkillPaths, jobs != nil, agents, maxConcurrent, mcpServers)
+	defs := tooldef.Definitions(base)
+	var client llm.ChatClient = llmclient.NewClient(cfg, modelcfg.HooksForConfig(cfg), defs, system)
+	if factory, ok := modelcfg.ClientForConfig(cfg); ok {
+		client = factory(defs, system)
+	}
+	return agent.NewEngine(cfg, sess, client, agent.NewExecutor(tooldef.NewRegistry(base), sess.Cwd()))
 }
 
 func (c *EngineController) ReplaySnapshot() session.Snapshot {
