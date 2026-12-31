@@ -10,7 +10,6 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/pulseaiclub/phi/internal/core"
-	"github.com/pulseaiclub/phi/internal/extension/loader"
 	"github.com/pulseaiclub/phi/internal/project"
 	"github.com/pulseaiclub/phi/internal/session"
 	"github.com/pulseaiclub/phi/internal/tui/controller"
@@ -158,7 +157,6 @@ func newSessionCommandController(t *testing.T) *controller.EngineController {
 	t.Setenv("PHI_MODEL", "primary")
 	t.Setenv("PHI_API_KEY", "test-key")
 	t.Setenv("PHI_BASE_URL", "http://127.0.0.1:9")
-	t.Setenv(loader.EnvExtensions, "off")
 	require.NoError(t, os.MkdirAll(filepath.Join(home, ".phi"), 0o700))
 	config := fmt.Sprintf(
 		"models:\n  - name: primary\n    api: OpenAI\n    api_key: test-key\n    base_url: %q\n",

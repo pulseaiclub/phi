@@ -33,8 +33,7 @@ type RequestInterceptor[Req any] interface {
 	Before(ctx context.Context, req *Req, cfg core.ModelConfig) error
 }
 
-// ChatClient is the transport the agent loop drives a turn with: the builtin
-// HTTP client or an extension-served model connection.
+// ChatClient is the transport the agent loop drives a turn with.
 type ChatClient interface {
 	Stream(ctx context.Context, messages []core.Message) iter.Seq2[core.StreamEvent, error]
 	Compactor

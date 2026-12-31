@@ -11,7 +11,6 @@ import (
 	"path/filepath"
 	"strings"
 	"sync"
-	"sync/atomic"
 	"testing"
 	"time"
 
@@ -20,7 +19,6 @@ import (
 
 	"github.com/pulseaiclub/phi/internal/agent"
 	"github.com/pulseaiclub/phi/internal/core"
-	"github.com/pulseaiclub/phi/internal/extension"
 	"github.com/pulseaiclub/phi/internal/job"
 	"github.com/pulseaiclub/phi/internal/session"
 	"github.com/pulseaiclub/phi/internal/tools/tooldef"
@@ -56,7 +54,7 @@ func TestEngineRunnerAPIErrorFailsJob(t *testing.T) {
 	updates := make(chan job.Progress, 1)
 	mgr, err := agent.NewJobManager(t.TempDir(), map[job.Role]core.ModelConfig{
 		job.RoleExplore: {Name: "fake", BaseURL: srv.URL, APIKey: "bad"},
-	}, nil, job.WithOnTerminal(func(p job.Progress) { updates <- p }))
+	}, job.WithOnTerminal(func(p job.Progress) { updates <- p }))
 	require.NoError(t, err)
 	t.Cleanup(func() { _ = mgr.Close(t.Context()) })
 
@@ -131,10 +129,9 @@ func TestEngineRunnerViaJobManager(t *testing.T) {
 	require.NoError(t, err)
 }
 
-// TestNewEngineRunnerWiresToolsAndExtensions pins that both constructor
-// arguments reach the child request: the custom tool list replaces the role
-// spec tools, and the extension getter is consulted once per run.
-func TestNewEngineRunnerWiresToolsAndExtensions(t *testing.T) {
+// TestNewEngineRunnerWiresTools pins that the custom tool list reaches the
+// child request and replaces the role spec tools.
+func TestNewEngineRunnerWiresTools(t *testing.T) {
 	var mu sync.Mutex
 	var bodies []string
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -152,7 +149,6 @@ func TestNewEngineRunnerWiresToolsAndExtensions(t *testing.T) {
 	}))
 	defer srv.Close()
 
-	var gotExt atomic.Int32
 	runner := agent.NewEngineRunner(
 		[]tooldef.Tool{tooldef.NewTool(
 			tooldef.WithDefinition(core.ToolDefinition{
@@ -164,10 +160,6 @@ func TestNewEngineRunnerWiresToolsAndExtensions(t *testing.T) {
 				return tooldef.Result{Content: "probe"}, nil
 			}),
 		)},
-		func() extension.Extensions {
-			gotExt.Add(1)
-			return nil
-		},
 	)
 	mgr, err := job.New(t.TempDir(), runner, job.WithRoleModels(map[job.Role]core.ModelConfig{
 		job.RoleExplore: {Name: "fake", BaseURL: srv.URL, APIKey: "x"},
@@ -179,8 +171,6 @@ func TestNewEngineRunnerWiresToolsAndExtensions(t *testing.T) {
 	require.NoError(t, err)
 	_, err = mgr.Wait(t.Context(), info.ID)
 	require.NoError(t, err)
-
-	assert.EqualValues(t, 1, gotExt.Load(), "getter must be consulted once per run")
 
 	mu.Lock()
 	raw := strings.Join(bodies, "\n")

@@ -1,19 +1,14 @@
 package agent
 
 import (
-	"context"
 	"errors"
-	"iter"
 	"strings"
 
-	"github.com/pulseaiclub/phi/ext/go/pxb"
 	"github.com/pulseaiclub/phi/internal/agent/prompt"
 	"github.com/pulseaiclub/phi/internal/core"
-	"github.com/pulseaiclub/phi/internal/extension"
 	"github.com/pulseaiclub/phi/internal/job"
 	"github.com/pulseaiclub/phi/internal/llm"
 	llmclient "github.com/pulseaiclub/phi/internal/llm/client"
-	"github.com/pulseaiclub/phi/internal/llm/extmodel"
 	"github.com/pulseaiclub/phi/internal/mcp"
 	modelcfg "github.com/pulseaiclub/phi/internal/project/model"
 	"github.com/pulseaiclub/phi/internal/tools"
@@ -25,11 +20,6 @@ import (
 // MCP pool and the sub-agent job manager. Each field is one capability — nil
 // switches it off, and the system prompt only advertises what is present. The
 // zero value is a bare session: no MCP servers, no sub-agents.
-//
-// The extension runner is deliberately not a field. It is owned per engine, not
-// per process: parents run its RegisterTool tools, sub-agents do not. Each
-// assembly method therefore takes the runner as an argument and nothing has to
-// be filled in after construction.
 type Runtime struct {
 	MCP  *mcp.Pool
 	Jobs *job.Manager
@@ -38,37 +28,27 @@ type Runtime struct {
 	AgentPaths []string
 }
 
-// extOrDisabled returns a non-nil runner. Concrete runners are nil-safe, so
-// only a nil interface needs the swap.
-func extOrDisabled(ext extension.Extensions) extension.Extensions {
-	if ext == nil {
-		return extension.DisabledExtensions()
-	}
-	return ext
-}
-
 // CoreTools returns the session's base tool list: the default built-in set (or
-// builtin when non-nil, as narrowed by `phi run --tools`) plus agent_* tools
-// when Jobs is set. Extension tools are not part of it; see engineTools.
-// AgentPaths feeds the agent_spawn role catalog.
-//
-// The extension host receives this list as BaseTools, so it must match what the
-// engine starts from — otherwise extensions would see their own tools as base.
+// builtin when non-nil, as narrowed by `phi run --tools`), the externally
+// registered plugin tools, plus agent_* tools when Jobs is set. AgentPaths
+// feeds the agent_spawn role catalog.
 func (rt Runtime) CoreTools(sess *Session, builtin []tooldef.Tool, skillPaths ...string) []tooldef.Tool {
 	base := builtin
 	if base == nil {
 		base = tools.DefaultTools(rt.MCP, skillPaths...)
 	}
+	extras := tools.ExtraTools()
 	if rt.Jobs == nil {
-		return base
+		return append(base, extras...)
 	}
 	agentTools := agenttool.AgentTools(
 		agenttool.WithManager(rt.Jobs),
 		agenttool.WithParentID(sess.ID),
 		agenttool.WithCatalog(roleCatalog(rt.AgentPaths)),
 	)
-	out := make([]tooldef.Tool, 0, len(base)+len(agentTools))
+	out := make([]tooldef.Tool, 0, len(base)+len(extras)+len(agentTools))
 	out = append(out, base...)
+	out = append(out, extras...)
 	return append(out, agentTools...)
 }
 
@@ -100,53 +80,29 @@ func agentsCatalogLine(paths []string) string {
 	return strings.Join(parts, ", ")
 }
 
-// engineTools is CoreTools plus the tools extensions registered with
-// RegisterTool. Only parent engines get it: sub-agents never inherit extension
-// tools.
-func (rt Runtime) engineTools(
-	sess *Session,
-	ext extension.Extensions,
-	builtin []tooldef.Tool,
-	skillPaths ...string,
-) []tooldef.Tool {
-	coreTools := rt.CoreTools(sess, builtin, skillPaths...)
-	extTools := ext.ExtensionTools()
-	if len(extTools) == 0 {
-		return coreTools
-	}
-	out := make([]tooldef.Tool, 0, len(coreTools)+len(extTools))
-	out = append(out, coreTools...)
-	return append(out, extTools...)
-}
-
-// NewEngine assembles a parent engine: CoreTools (or builtin), this runner's
-// RegisterTool tools, the extension-served model when one matches, and a system
+// NewEngine assembles a parent engine with CoreTools (or builtin) and a system
 // prompt describing this runtime's capabilities.
 func (rt Runtime) NewEngine(
 	model core.ModelConfig,
 	sess *Session,
-	ext extension.Extensions,
 	builtin []tooldef.Tool,
 ) (*Engine, error) {
-	ext = extOrDisabled(ext)
-	return rt.assemble(model, sess, ext, rt.engineTools(sess, ext, builtin, model.SkillPaths...))
+	return rt.assemble(model, sess, rt.CoreTools(sess, builtin, model.SkillPaths...))
 }
 
-// NewEngineWithTools assembles an engine that runs exactly list, with no
-// extension tools added. Sub-agent roles use it with their spec tools.
+// NewEngineWithTools assembles an engine that runs exactly list.
+// Sub-agent roles use it with their spec tools.
 func (rt Runtime) NewEngineWithTools(
 	model core.ModelConfig,
 	sess *Session,
-	ext extension.Extensions,
 	list []tooldef.Tool,
 ) (*Engine, error) {
-	return rt.assemble(model, sess, extOrDisabled(ext), list)
+	return rt.assemble(model, sess, list)
 }
 
 func (rt Runtime) assemble(
 	model core.ModelConfig,
 	sess *Session,
-	ext extension.Extensions,
 	list []tooldef.Tool,
 ) (*Engine, error) {
 	if sess == nil {
@@ -167,16 +123,12 @@ func (rt Runtime) assemble(
 	system := prompt.Build(sess.Cwd(), model.SkillPaths, rt.Jobs != nil, agents, maxConcurrent, mcpServers)
 	defs := tooldef.Definitions(list)
 
-	var client llm.ChatClient
-	if route, ok := ext.LookupModel(model.Name); ok && route.ExtConn() {
-		stream := func(ctx context.Context, req pxb.ModelInvoke) (iter.Seq2[pxb.ModelStreamEvent, error], error) {
-			return ext.ModelStream(ctx, route, req)
-		}
-		client = extmodel.New(route.Reg.Name, stream, model, defs, system)
-	} else {
-		client = llmclient.NewClient(model, modelcfg.HooksForConfig(model), defs, system)
+	// A plugin-served model replaces the standard provider client entirely:
+	// its Lua stream function produces the events the loop consumes.
+	var client llm.ChatClient = llmclient.NewClient(model, modelcfg.HooksForConfig(model), defs, system)
+	if factory, ok := modelcfg.ClientForConfig(model); ok {
+		client = factory(defs, system)
 	}
-
-	executor := NewExecutor(tooldef.NewRegistry(list), sess.Cwd(), ext)
+	executor := NewExecutor(tooldef.NewRegistry(list), sess.Cwd())
 	return NewEngine(model, sess, client, executor)
 }

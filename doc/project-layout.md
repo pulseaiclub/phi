@@ -3,7 +3,6 @@
 | Path                     | Purpose                                        |
 | ------------------------ | ---------------------------------------------- |
 | `cmd/`                   | Entry points (`main.go` via `phi`: `phi run`, `phi update`, `phi sessions`, …) |
-| `ext/`                   | Public extension API, PXB protocol (`ext/go/pxb`), and author SDKs (`ext/go`, `ext/rust`, `ext/ts`) — nested Go module `github.com/pulseaiclub/phi/ext/go` |
 | `internal/util/update/`  | Self-update check + GitHub Releases install    |
 | `internal/agent/`        | Agent engine and executor                      |
 | `internal/job/agents/` | Built-in sub-agent role specs (markdown)       |
@@ -36,11 +35,16 @@
 | `internal/llm/`          | Client interfaces (`ChatClient`, `Compactor`), provider adapters (openai, anthropic, gemini), HTTP helpers |
 | `internal/llm/anthropic/` | Anthropic (Claude) Messages API client |
 | `internal/llm/client/` | LLM facade selecting OpenAI-compatible, Anthropic, or Gemini by model config |
-| `internal/llm/extmodel/` | Extension-served model connection adapted to `llm.ChatClient` |
 | `internal/llm/gemini/` | Google Gemini LLM API client |
 | `internal/llm/openai/` | OpenAI-compatible `/chat/completions` client |
 | `internal/llm/openai/responses/` | OpenAI Responses API (`/v1/responses`) client |
 | `internal/skills/`       | Loads and parses `SKILL.md` files from skill directories |
+| `internal/plugin/discover/` | Plugin directory discovery and package metadata |
+| `internal/plugin/kinds/` | Plugin declaration parsing and runtime-backed kind adapters |
+| `internal/plugin/loader/` | Plugin coordinator: manager, setup, registry, and snapshots |
+| `internal/plugin/lua/` | Lua bindings used by plugins |
+| `internal/plugin/runtime/` | Serialized plugin Lua runtime lifecycle and callbacks |
+| `internal/plugin/schema/` | Plugin input schema construction, compilation, and decoding |
 | `internal/project/`      | Workspace layout and config                    |
 | `internal/project/model/` | Built-in model presets + request interceptors |
 | `internal/project/model/cmd/modelgen/` | CLI generator syncing built-in preset specs from `models.dev` into `specs_gen.go` |
@@ -65,10 +69,10 @@
 | `internal/tui/transcript/` | Session→widget projection (Mapper, Pane) |
 | `internal/tui/composer/` | Chat input, `/` `?` `@` `!` pickers, palette, frame status readout |
 | `internal/tui/configui/` | Full-screen keyboard form editor behind `phi config` over `~/.phi/config.yaml` |
-| `internal/tui/footer/`   | Bottom row: extension status + update hint |
-| `internal/tui/overlays/` | Extension confirmation / error panels |
+| `internal/tui/footer/`   | Bottom row: update hint |
+| `internal/tui/overlays/` | Loop-error / model-picker panels |
 | `internal/tui/submit/`   | Submit, cancel, slash dispatch, bash runner |
-| `internal/tui/commands/` | Slash/palette registry, session/extension commands |
+| `internal/tui/commands/` | Slash/palette registry and session commands |
 | `internal/tui/pathutil/` | Cwd + git branch path labels |
 | `internal/tui/controller/` | Engine lifecycle, Bus/Msg, activity |
 | `internal/version/`      | Build-time `Version` (splash / `phi update`) |
@@ -82,11 +86,6 @@
 | `internal/util/gitx/` | Runs `git` for TUI overlays that need repo state |
 | `internal/util/image/` | Loads image files from disk as raw bytes plus a content-sniffed MIME type |
 | `internal/util/platform/` | Small operating-system adaptations shared across packages |
-| `internal/extension/`    | PXB extension host: runner + layers (`core`/`loader`/`install`) and test extension scaffolding |
-| `internal/extension/core/` | Extension kernel handling PXB transport, subprocess lifecycle, and aggregation |
-| `internal/extension/install/` | On-disk extension store (`~/.phi/extensions`): install, refresh, and removal |
-| `internal/extension/loader/` | Extension config discovery (`phi.yaml` manifests) without spawning processes |
-| `internal/extension/ui/` | Composable host UI for extension effects: `Funcs` / `Interceptor` / `Chain` / `Multi`, severity and confirm policies (notify, confirm, status) |
 | `internal/mcp/`          | MCP config + stdio client + pool (mcp:// URL route) |
 | `internal/urls/`         | Internal URL parsing that preserves authority and path spelling |
 | `internal/debuglog/`     | Opt-in diagnostics log file (`PHI_DEBUG=1`) keeping the TUI clean |
@@ -95,8 +94,8 @@
 
 | Path | Purpose |
 | ---- | ------- |
-| [`extensions.md`](extensions.md) | Extensions: discover, API, events, migration from hooks |
 | [`mcp.md`](mcp.md) | MCP: zero schema pollution, mcp:// URLs, config, CLI |
+| [`plugins.md`](plugins.md) | Lua plugins: packages, tools, model providers, plugin-served chat streams |
 | [`models.md`](models.md) | Supported models, presets, explicit `api`, thinking config |
 | [`tui.md`](tui.md) | TUI: package layout, aggregation, interaction flows |
 | [`session-context-building.md`](session-context-building.md) | Sessions: tree model, compaction, context building |

@@ -11,7 +11,6 @@ import (
 
 	"github.com/pulseaiclub/xui"
 
-	ext "github.com/pulseaiclub/phi/ext/go"
 	"github.com/pulseaiclub/phi/internal/components"
 	"github.com/pulseaiclub/phi/internal/components/app"
 	"github.com/pulseaiclub/phi/internal/components/chat"
@@ -68,17 +67,14 @@ type Editor struct {
 
 	// The TUI redraws at 60fps; the flowing status highlight moves every fourth
 	// frame, matching the ~80ms cadence status.Spinner used to declare.
-	spin        *status.Spinner
-	spinTick    int
-	activity    *controller.ActivityHandler
-	extStatus   string
-	extProgress map[string]ext.ProgressRequest
-	updateHint  string
+	spin       *status.Spinner
+	spinTick   int
+	activity   *controller.ActivityHandler
+	updateHint string
 
 	ctrl *controller.EngineController
 
 	commands  *commands.CommandRegistry
-	extCmds   *commands.ExtCommands
 	submitter *submit.Submitter
 }
 
@@ -177,7 +173,6 @@ func NewEditor(
 	themeName, _ := components.ThemeNameOf(theme)
 	builtins := commands.NewBuiltinRegistry(
 		registry,
-		cmdCtx,
 		e.bus,
 		e.ctrl,
 		e.composer,
@@ -192,13 +187,11 @@ func NewEditor(
 		e.submitter,
 	)
 	e.commands = builtins.Registry
-	e.extCmds = builtins.Ext
 
 	// The palette draws inside the transcript area, so the draft below stays
 	// clickable; keep it from taking the keyboard. Modal dialogs own it too.
 	e.App.ModalInput = func() bool { return e.composer.PaletteOpen() || e.overlays.Active() }
 
-	e.extCmds.Sync()
 	return e
 }
 
@@ -212,8 +205,6 @@ func (e *Editor) Update(m controller.Msg) {
 	switch msg := m.(type) {
 	case controller.SubmitMsg:
 		e.submitter.Submit(msg.Text)
-	case controller.ExtPromptMsg:
-		e.ctrl.StartExtensionPrompt(msg)
 	case controller.CancelStreamMsg:
 		e.submitter.Cancel()
 	case controller.MentionResultsMsg:
@@ -262,35 +253,9 @@ func (e *Editor) Update(m controller.Msg) {
 		case "think_level":
 			e.composer.SetModelLabel(e.ctrl.ModelName(), msg.Value)
 		}
-	case controller.ExtSessionEffectsMsg:
-		if msg.StatusSet {
-			e.extStatus = msg.Status
-		}
-		if msg.Toast != "" {
-			e.toast.Show(msg.Toast, toast.ToastSuccess, 3*time.Second)
-		}
-	case controller.ExtProgressMsg:
-		if e.extProgress == nil {
-			e.extProgress = make(map[string]ext.ProgressRequest)
-		}
-		key := msg.Progress.Key
-		if msg.Progress.Done {
-			delete(e.extProgress, key)
-		} else {
-			e.extProgress[key] = msg.Progress
-		}
 	case controller.BranchLabelMsg:
 		e.composer.SetBranchLabel(msg.Text)
 		e.vx.QueueRefresh()
-	case controller.ExtCommandResultMsg:
-		e.extCmds.Apply(msg)
-	case controller.ExtTopologyChangedMsg:
-		// Extensions changed underneath us (a reload): the agent still holds the old
-		// tool schemas and the palette the commands of the process that died.
-		if err := e.ctrl.SyncExtensionTools(); err != nil {
-			e.toast.Show(err.Error(), toast.ToastError, 4*time.Second)
-		}
-		e.extCmds.Sync()
 	case controller.JobProgressMsg:
 		// Applied in drainBus so we can skip Sync when the tree is unchanged.
 	}
@@ -378,11 +343,6 @@ func (e *Editor) syncStatusSlot() {
 // the transcript (HostUI).
 func (e *Editor) ResetActivity() {
 	e.activity.Apply(controller.ActivityIdle)
-}
-
-// SetExtensionStatus shows an extension-set footer status (HostUI).
-func (e *Editor) SetExtensionStatus(status string) {
-	e.extStatus = status
 }
 
 // StreamActive reports whether input that would collide with the agent or a
@@ -488,7 +448,7 @@ func (e *Editor) showChanges(restore bool) {
 // OpenCode shows a file in the viewer (HostUI). A ":line" suffix puts the
 // cursor there. An "@" prefix is expanded to "./" so the shell can complete
 // the path. Mermaid sources draw in the diagram pane instead: the user names
-// a file, not a viewer, so the extension picks the mode.
+// a file, not a viewer, so the filename suffix picks the mode.
 func (e *Editor) OpenCode(args []string) {
 	path := strings.TrimSpace(strings.Join(args, " "))
 	if strings.HasPrefix(path, "@") {
@@ -755,14 +715,7 @@ func (e *Editor) Draw(ctx components.DrawContext) components.Surface {
 	} else {
 		chatSurf = e.composer.DrawChat(ctx, maxSize.Width, chatH)
 	}
-	statusText := e.extStatus
-	if len(e.extProgress) > 0 {
-		statusText = formatExtProgress(e.extProgress)
-	}
-	footerSurf := e.footer.Draw(ctx, maxSize.Width, footer.State{
-		ExtensionStatus: statusText,
-		UpdateHint:      e.updateHint,
-	})
+	footerSurf := e.footer.Draw(ctx, maxSize.Width, footer.State{UpdateHint: e.updateHint})
 
 	root.Children = []components.SubSurface{
 		{Origin: components.Point{X: 0, Y: 0}, Surface: listSurf},

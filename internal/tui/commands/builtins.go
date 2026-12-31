@@ -33,7 +33,6 @@ type HostUI interface {
 	OpenDiff(args []string)
 	OpenCode(args []string)
 	ResetActivity()
-	SetExtensionStatus(status string)
 	StreamActive() bool
 }
 
@@ -45,7 +44,6 @@ type Builtin struct {
 	Skills   *SkillsCommands
 	Shots    *ShotsCommands
 	Init     *InitCommands
-	Ext      *ExtCommands
 }
 
 // NewBuiltinRegistry registers every builtin domain on r and wires their
@@ -55,7 +53,6 @@ type Builtin struct {
 // themeName is the built-in palette the UI started with ("" marks none).
 func NewBuiltinRegistry(
 	r *CommandRegistry,
-	commandCtx Context,
 	bus *controller.Bus,
 	ctrl *controller.EngineController,
 	composer BuiltinComposer,
@@ -67,18 +64,9 @@ func NewBuiltinRegistry(
 	projectShotsPath string,
 	themeName string,
 	ui HostUI,
-	submitter extSubmitter,
+	submitter promptSubmitter,
 ) *Builtin {
-	ext := &ExtCommands{
-		Registry:   r,
-		Ctrl:       ctrl,
-		Composer:   composer,
-		Bus:        bus,
-		CommandCtx: commandCtx,
-		Submitter:  submitter,
-		ui:         ui,
-	}
-	sessions := NewSessionCommands(ctrl, tr, bus, ext, composer, ui)
+	sessions := NewSessionCommands(ctrl, tr, bus, composer, ui)
 	branches := NewBranchCommands(bus, cwd, composer, ui)
 	settings := &SettingsCommands{
 		Ctrl:         ctrl,
@@ -106,7 +94,6 @@ func NewBuiltinRegistry(
 	init.Register(r)
 	branches.Register(r)
 	settings.Register(r)
-	ext.Register(r)
 	skills.Register(r)
 	shots.Register(r)
 	diff.Register(r)
@@ -119,6 +106,5 @@ func NewBuiltinRegistry(
 		Skills:   skills,
 		Shots:    shots,
 		Init:     init,
-		Ext:      ext,
 	}
 }

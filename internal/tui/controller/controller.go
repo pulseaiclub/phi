@@ -10,55 +10,15 @@ import (
 	"sync/atomic"
 	"time"
 
-	"github.com/pulseaiclub/phi/internal/extension"
-	"github.com/pulseaiclub/phi/internal/extension/loader"
-
-	ext "github.com/pulseaiclub/phi/ext/go"
 	"github.com/pulseaiclub/phi/internal/agent"
-	"github.com/pulseaiclub/phi/internal/components/toast"
 	coretypes "github.com/pulseaiclub/phi/internal/core"
 	"github.com/pulseaiclub/phi/internal/debuglog"
-	"github.com/pulseaiclub/phi/internal/extension/core"
-	"github.com/pulseaiclub/phi/internal/extension/ui"
 	"github.com/pulseaiclub/phi/internal/job"
-
 	"github.com/pulseaiclub/phi/internal/mcp"
 	"github.com/pulseaiclub/phi/internal/project"
 	"github.com/pulseaiclub/phi/internal/project/model"
 	"github.com/pulseaiclub/phi/internal/session"
-	"github.com/pulseaiclub/phi/internal/tools/tooldef"
 )
-
-// ExtRunner is the controller's handle on the extension host: the management
-// surface the TUI drives, the models and slash commands it consults, and the
-// engine-facing dispatch surface handed to agent.EngineConfig. The
-// production implementation is *core.Runner.
-type ExtRunner interface {
-	extension.Extensions
-
-	// Lifecycle management.
-	Loaded() []loader.Extension
-	ListExtensions() map[string]core.FiberState
-	UnloadExtension(name string) error
-	ReloadExtension(name string) error
-	Close()
-
-	// Engine wiring.
-	SetBaseTools(base []tooldef.Tool)
-	SetMeta(sessionID, cwd string)
-
-	// Models and slash commands.
-	ExtensionModels() []core.ModelRoute
-	CommandEntries() []ext.CommandEntry
-	RunCommand(name, args string) (core.CommandOutcome, error)
-
-	// Session lifecycle events.
-	EmitSessionStart(ev ext.SessionStartEvent) ext.SessionEffects
-	EmitSessionShutdown(ev ext.SessionShutdownEvent) ext.SessionEffects
-	EmitSessionBeforeSwitch(ev ext.SessionBeforeSwitchEvent) ext.SessionEffects
-}
-
-const defaultAskTimeoutSec = 120
 
 // EngineController owns agent.Engine lifecycle and stream cancellation.
 // It talks to the UI only by publishing Msg values onto the Bus.
@@ -84,9 +44,7 @@ type EngineController struct {
 	jobs       *job.Manager
 	unsubJobs  func()
 
-	askTimeoutSec int
 	agentsEnabled atomic.Bool
-	extRunner     atomic.Pointer[core.Runner]
 	mcpPool       *mcp.Pool
 
 	// lastJobProgress remembers each slot's rendered signature so unchanged
@@ -110,7 +68,6 @@ func NewController(bus *Bus, proj *project.Project) (controller *EngineControlle
 	c := &EngineController{
 		bus:             bus,
 		proj:            proj,
-		askTimeoutSec:   defaultAskTimeoutSec,
 		modelCfg:        modelCfg,
 		roleModels:      roleModels,
 		lastJobProgress: make(map[progressSlot]progressSig),
@@ -130,10 +87,7 @@ func NewController(bus *Bus, proj *project.Project) (controller *EngineControlle
 
 	jobs, err := agent.NewJobManager(
 		proj.JobsDir(),
-		roleModelConfigs(modelCfg, roleModels, nil, config),
-		func() extension.Extensions {
-			return c.Extensions()
-		},
+		roleModelConfigs(modelCfg, roleModels, config),
 		job.WithMaxConcurrent(config.Agents.MaxConcurrent),
 		job.WithOnTerminal(func(p job.Progress) {
 			c.publish(JobProgressMsg{Progress: p})
@@ -162,18 +116,11 @@ func NewController(bus *Bus, proj *project.Project) (controller *EngineControlle
 		}()
 	}
 
-	r := loadStartupExtensions(proj, sess, jobs, config.Agents.Enabled, mcpPool, bus, defaultAskTimeoutSec)
-	defer func() {
-		if err != nil {
-			r.Close()
-		}
-	}()
-	eng, err := buildEngine(modelCfg, r, sess, jobs, config.Agents.Enabled, mcpPool)
+	rt := agent.Runtime{MCP: mcpPool, Jobs: agentsJobs(jobs, config.Agents.Enabled), AgentPaths: config.AgentPaths}
+	eng, err := rt.NewEngine(modelCfg, sess, nil)
 	if err != nil {
 		return nil, err
 	}
-	c.extRunner.Store(r)
-	jobs.SetRoleModels(roleModelConfigs(modelCfg, roleModels, r, config))
 	c.engine = eng
 	c.sess = sess
 	sub := c.jobs.Subscribe()
@@ -190,7 +137,6 @@ func NewController(bus *Bus, proj *project.Project) (controller *EngineControlle
 			}
 		}
 	}()
-	c.emitSessionStart("startup", "")
 	return c, nil
 }
 
@@ -236,13 +182,12 @@ func (c *EngineController) shouldPublishJobProgress(p job.Progress) bool {
 }
 
 func (c *EngineController) SetAgentsEnabled(v bool) error {
-	sess, modelCfg, r := c.sess, c.modelSnapshot(), c.Extensions()
+	sess, modelCfg := c.sess, c.modelSnapshot()
 	rt := agent.Runtime{MCP: c.mcpPool, Jobs: agentsJobs(c.jobs, v), AgentPaths: modelCfg.AgentPaths}
-	eng, err := rt.NewEngine(modelCfg, sess, r, nil)
+	eng, err := rt.NewEngine(modelCfg, sess, nil)
 	if err != nil {
 		return err
 	}
-	r.SetBaseTools(rt.CoreTools(sess, nil, modelCfg.SkillPaths...))
 	c.agentsEnabled.Store(v)
 	c.installEngine(eng, sess, modelCfg)
 	return nil
@@ -251,17 +196,9 @@ func (c *EngineController) SetAgentsEnabled(v bool) error {
 // AgentsEnabled reports whether sub-agent (agent_*) tools are registered.
 func (c *EngineController) AgentsEnabled() bool { return c.agentsEnabled.Load() }
 
-func lookupExtensionModel(extRunner extension.Extensions, name string) (core.ModelRoute, bool) {
-	if extRunner == nil {
-		return core.ModelRoute{}, false
-	}
-	return extRunner.LookupModel(name)
-}
-
 func roleModelConfigs(
 	parent coretypes.ModelConfig,
 	roleModels map[job.Role]string,
-	extRunner extension.Extensions,
 	config *project.Config,
 ) map[job.Role]coretypes.ModelConfig {
 	models := map[job.Role]coretypes.ModelConfig{
@@ -270,16 +207,8 @@ func roleModelConfigs(
 		job.RoleWorker:  parent,
 	}
 	for role, name := range roleModels {
-		if route, ok := lookupExtensionModel(extRunner, name); ok {
-			m, err := extensionModelConfig(route, config)
-			if err == nil {
-				models[role] = m
-				continue
-			}
-			debuglog.Handle(fmt.Errorf("agents: extension role model %q: %w; using parent", name, err))
-		} else if m, ok := config.FindModel(name); ok {
+		if m, ok := config.FindModel(name); ok {
 			models[role] = m
-			continue
 		} else {
 			debuglog.Handle(fmt.Errorf("agents: unknown role model %q for %s; using parent", name, role))
 		}
@@ -309,9 +238,7 @@ func (c *EngineController) SetRoleModel(role, name string) error {
 	name = strings.TrimSpace(name)
 	if name != "" {
 		if _, ok := c.proj.Config().FindModel(name); !ok {
-			if _, ok := c.Extensions().LookupModel(name); !ok {
-				return fmt.Errorf("unknown model %q", name)
-			}
+			return fmt.Errorf("unknown model %q", name)
 		}
 	}
 	c.modelMu.Lock()
@@ -321,14 +248,8 @@ func (c *EngineController) SetRoleModel(role, name string) error {
 	} else {
 		c.roleModels[r] = name
 	}
-	c.jobs.SetRoleModels(roleModelConfigs(c.modelCfg, c.roleModels, c.Extensions(), c.proj.Config()))
+	c.jobs.SetRoleModels(roleModelConfigs(c.modelCfg, c.roleModels, c.proj.Config()))
 	return nil
-}
-
-func (c *EngineController) refreshJobRoleModels() {
-	c.modelMu.RLock()
-	defer c.modelMu.RUnlock()
-	c.jobs.SetRoleModels(roleModelConfigs(c.modelCfg, c.roleModels, c.Extensions(), c.proj.Config()))
 }
 
 func (c *EngineController) engineJobs() *job.Manager {
@@ -338,144 +259,6 @@ func (c *EngineController) engineJobs() *job.Manager {
 	return c.jobs
 }
 
-// Extensions returns the runner handle. The value is never a nil interface —
-// the disabled state is a nil *core.Runner behind ExtRunner, whose
-// methods are nil-receiver no-ops. Use HasExtensions for the presence check.
-func (c *EngineController) Extensions() ExtRunner {
-	return c.extRunner.Load()
-}
-
-// HasExtensions reports whether a runner is actually loaded.
-func (c *EngineController) HasExtensions() bool {
-	return c.extRunner.Load() != nil
-}
-
-func (c *EngineController) ReloadExtensions() (loaded int, warns []loader.Warning, err error) {
-	sess := c.sess
-	r, warns, err := c.loadExtensions(sess)
-	if err != nil {
-		return 0, warns, err
-	}
-	modelCfg := c.modelSnapshot()
-	eng, err := c.newEngine(modelCfg, r, sess)
-	if err != nil {
-		r.Close()
-		return 0, warns, err
-	}
-	c.swapExtensionRunner(r)
-	c.installEngine(eng, sess, modelCfg)
-	if r == nil {
-		return 0, warns, nil
-	}
-	return len(r.Loaded()), warns, nil
-}
-
-func (c *EngineController) swapExtensionRunner(r *core.Runner) {
-	if prev := c.extRunner.Swap(r); prev != nil {
-		prev.Close()
-	}
-	// Previous runner's UI state died with its subprocesses.
-	c.publish(ExtSessionEffectsMsg{Status: "", StatusSet: true})
-}
-
-func (c *EngineController) ListExtensions() ([]loader.Extension, []loader.Warning, error) {
-	return loader.Discover(c.proj.Global().ExtensionsDir(), c.proj.ExtensionsDir())
-}
-
-// ReloadExtension hot-reloads a single extension by name.
-func (c *EngineController) ReloadExtension(name string) error {
-	r := c.extRunner.Load()
-	if r == nil {
-		return errors.New("no extension runner loaded")
-	}
-	err := r.ReloadExtension(name)
-	c.refreshJobRoleModels()
-	return err
-}
-
-// UnloadExtension unloads a single extension by name.
-func (c *EngineController) UnloadExtension(name string) error {
-	r := c.extRunner.Load()
-	if r == nil {
-		return errors.New("no extension runner loaded")
-	}
-	err := r.UnloadExtension(name)
-	c.refreshJobRoleModels()
-	return err
-}
-
-// ListExtensionStates returns all extension states.
-func (c *EngineController) ListExtensionStates() map[string]core.FiberState {
-	r := c.extRunner.Load()
-	if r == nil {
-		return nil
-	}
-	return r.ListExtensions()
-}
-
-func loadStartupExtensions(
-	proj *project.Project,
-	sess *agent.Session,
-	jobs *job.Manager,
-	agentsEnabled bool,
-	mcpPool *mcp.Pool,
-	bus *Bus,
-	askTimeoutSec int,
-) *core.Runner {
-	rt := agent.Runtime{MCP: mcpPool, Jobs: agentsJobs(jobs, agentsEnabled), AgentPaths: proj.Config().AgentPaths}
-	host := ext.HostOpts{
-		UI: ui.Funcs{
-			NotifyFn: func(message, kind string) { publishExtNotify(bus, message, kind) },
-			SetStatusFn: func(_, text string) {
-				bus.Publish(ExtSessionEffectsMsg{Status: text, StatusSet: true})
-			},
-			ConfirmFn: func(req ext.ConfirmRequest) ext.ConfirmReply {
-				return askExtConfirm(bus, req, askTimeoutDuration(askTimeoutSec))
-			},
-			SelectFn: func(req ext.SelectRequest) ext.SelectReply {
-				return askExtSelect(bus, req, askTimeoutDuration(askTimeoutSec))
-			},
-			InputFn: func(req ext.InputRequest) ext.InputReply {
-				return askExtInput(bus, req, askTimeoutDuration(askTimeoutSec))
-			},
-			ProgressFn: func(req ext.ProgressRequest) { bus.Publish(ExtProgressMsg{Progress: req}) },
-		},
-		Cwd: sess.Cwd(), SessionID: sess.ID(), HasUI: true,
-		RefreshTools: func() { bus.Publish(ExtTopologyChangedMsg{}) },
-	}
-	r, warns, err := extension.LoadWithHost(
-		context.Background(),
-		proj.Global().ExtensionsDir(),
-		proj.ExtensionsDir(),
-		core.HostConfig{
-			Host: host, BaseTools: rt.CoreTools(sess, nil, proj.Config().SkillPaths...),
-			OnChange: func() { bus.Publish(ExtTopologyChangedMsg{}) },
-			OnPrompt: func(r *core.Runner, sessionID, text string) {
-				bus.Publish(ExtPromptMsg{runner: r, sessionID: sessionID, text: text})
-			},
-		},
-	)
-	for _, w := range warns {
-		debuglog.Handle(fmt.Errorf("extension: %s", w.String()))
-	}
-	if err != nil {
-		debuglog.Handle(fmt.Errorf("extension: load failed: %w", err))
-	}
-	return r
-}
-
-func buildEngine(
-	cfg coretypes.ModelConfig,
-	extRunner extension.Extensions,
-	sess *agent.Session,
-	jobs *job.Manager,
-	agentsEnabled bool,
-	mcpPool *mcp.Pool,
-) (*agent.Engine, error) {
-	rt := agent.Runtime{MCP: mcpPool, Jobs: agentsJobs(jobs, agentsEnabled), AgentPaths: cfg.AgentPaths}
-	return rt.NewEngine(cfg, sess, extRunner, nil)
-}
-
 // agentsJobs hides the job manager when sub-agents are off, so the engine
 // registers no agent_* tools and the system prompt does not advertise them.
 func agentsJobs(jobs *job.Manager, enabled bool) *job.Manager {
@@ -483,175 +266,6 @@ func agentsJobs(jobs *job.Manager, enabled bool) *job.Manager {
 		return nil
 	}
 	return jobs
-}
-
-// Startup and resume are fail-open; an explicit reload reports discovery errors.
-func (c *EngineController) loadSessionExtensions(sess *agent.Session) *core.Runner {
-	r, _, err := c.loadExtensions(sess)
-	if err != nil {
-		debuglog.Handle(fmt.Errorf("extension: load failed: %w", err))
-	}
-	return r
-}
-
-func (c *EngineController) loadExtensions(sess *agent.Session) (*core.Runner, []loader.Warning, error) {
-	host := ext.HostOpts{
-		UI: ui.Funcs{
-			NotifyFn: c.handleExtNotify, SetStatusFn: c.handleExtStatus, ConfirmFn: c.askExtConfirm,
-			SelectFn: c.askExtSelect, InputFn: c.askExtInput, ProgressFn: c.handleExtProgress,
-		},
-		Cwd: sess.Cwd(), SessionID: sess.ID(), HasUI: true,
-		RefreshTools: c.requestTopologyRefresh,
-	}
-	r, warns, err := extension.LoadWithHost(
-		context.Background(),
-		c.proj.Global().ExtensionsDir(),
-		c.proj.ExtensionsDir(),
-		core.HostConfig{
-			Host: host,
-			// Extensions get the base tools, never their own (see Runtime.CoreTools).
-			BaseTools: c.coreTools(sess, c.proj.Config().SkillPaths...),
-			OnChange:  c.requestTopologyRefresh,
-			OnPrompt: func(r *core.Runner, sessionID, text string) {
-				c.publish(ExtPromptMsg{runner: r, sessionID: sessionID, text: text})
-			},
-		},
-	)
-	for _, w := range warns {
-		debuglog.Handle(fmt.Errorf("extension: %s", w.String()))
-	}
-	return r, warns, err
-}
-
-// StartExtensionPrompt runs on the UI thread, after any pending runner or session switch.
-func (c *EngineController) StartExtensionPrompt(m ExtPromptMsg) {
-	if m.runner != nil && m.runner == c.Extensions() && c.sess != nil && m.sessionID == c.SessionID() {
-		c.StartPrompt(m.text, nil, nil)
-	}
-}
-
-func (c *EngineController) handleExtNotify(message, kind string) {
-	publishExtNotify(c.bus, message, kind)
-}
-
-func (c *EngineController) handleExtStatus(_, text string) {
-	c.publish(ExtSessionEffectsMsg{Status: text, StatusSet: true})
-}
-
-func (c *EngineController) requestTopologyRefresh() {
-	c.publish(ExtTopologyChangedMsg{})
-}
-
-// SyncExtensionTools replaces the engine for future turns on the UI goroutine.
-func (c *EngineController) SyncExtensionTools() error {
-	if c.sess == nil {
-		return nil
-	}
-	modelCfg := c.modelSnapshot()
-	eng, err := c.newEngine(modelCfg, c.Extensions(), c.sess)
-	if err != nil {
-		return err
-	}
-	c.installEngine(eng, c.sess, modelCfg)
-	return nil
-}
-
-func (c *EngineController) askTimeout() time.Duration {
-	return askTimeoutDuration(c.askTimeoutSec)
-}
-
-func askTimeoutDuration(seconds int) time.Duration {
-	if seconds > 0 {
-		return time.Duration(seconds) * time.Second
-	}
-	return time.Duration(defaultAskTimeoutSec) * time.Second
-}
-
-func waitReply[T any](ctx context.Context, ch <-chan T, timeout time.Duration, onAbort func()) (T, error) {
-	var zero T
-	timer := time.NewTimer(timeout)
-	defer timer.Stop()
-	select {
-	case r := <-ch:
-		return r, nil
-	case <-ctx.Done():
-		onAbort()
-		return zero, ctx.Err()
-	case <-timer.C:
-		onAbort()
-		return zero, nil
-	}
-}
-
-func (c *EngineController) askExtConfirm(req ext.ConfirmRequest) ext.ConfirmReply {
-	return askExtConfirm(c.bus, req, c.askTimeout())
-}
-
-func (c *EngineController) askExtSelect(req ext.SelectRequest) ext.SelectReply {
-	return askExtSelect(c.bus, req, c.askTimeout())
-}
-
-func (c *EngineController) askExtInput(req ext.InputRequest) ext.InputReply {
-	return askExtInput(c.bus, req, c.askTimeout())
-}
-
-func (c *EngineController) handleExtProgress(req ext.ProgressRequest) {
-	c.publish(ExtProgressMsg{Progress: req})
-}
-
-func askExtConfirm(bus *Bus, req ext.ConfirmRequest, timeout time.Duration) ext.ConfirmReply {
-	reply := make(chan ExtConfirmReply, 1)
-	bus.Publish(OverlayMsg{
-		Kind:         OverlayExtConfirm,
-		Title:        req.Title,
-		Message:      req.Message,
-		Yes:          req.Yes,
-		No:           req.No,
-		Danger:       req.Danger,
-		ConfirmReply: reply,
-	})
-	r, _ := waitReply(context.Background(), reply, timeout, func() {
-		bus.Publish(OverlayMsg{Kind: OverlayExtDialogDismiss})
-	})
-	return ext.ConfirmReply{OK: r.OK}
-}
-
-func askExtSelect(bus *Bus, req ext.SelectRequest, timeout time.Duration) ext.SelectReply {
-	reply := make(chan ext.SelectReply, 1)
-	bus.Publish(OverlayMsg{
-		Kind: OverlayExtSelect, Title: req.Title, Message: req.Message,
-		Options: req.Options, Default: req.Default, SelectReply: reply,
-	})
-	result, _ := waitReply(context.Background(), reply, timeout, func() {
-		bus.Publish(OverlayMsg{Kind: OverlayExtDialogDismiss})
-	})
-	return result
-}
-
-func askExtInput(bus *Bus, req ext.InputRequest, timeout time.Duration) ext.InputReply {
-	reply := make(chan ext.InputReply, 1)
-	bus.Publish(OverlayMsg{
-		Kind: OverlayExtInput, Title: req.Title, Message: req.Message,
-		Placeholder: req.Placeholder, Value: req.Default, Password: req.Password, InputReply: reply,
-	})
-	result, _ := waitReply(context.Background(), reply, timeout, func() {
-		bus.Publish(OverlayMsg{Kind: OverlayExtDialogDismiss})
-	})
-	return result
-}
-
-// publishExtNotify shows an extension toast; unknown levels render as success.
-func publishExtNotify(bus *Bus, message, kind string) {
-	var toastKind toast.ToastKind
-	switch ui.ParseKind(kind) {
-	case ui.Warning:
-		toastKind = toast.ToastWarning
-	case ui.Error:
-		toastKind = toast.ToastError
-	default:
-		toastKind = toast.ToastSuccess
-	}
-	bus.Publish(ToastMsg{Message: message, Kind: toastKind, Duration: 3 * time.Second})
 }
 
 // SaveDefaultModel changes the global default without rewriting any session.
@@ -677,32 +291,17 @@ func (c *EngineController) setModel(name string) (cancelled bool, err error) {
 	if err := c.proj.LoadConfig(); err != nil {
 		return false, err
 	}
-	sess := c.sess
-	r, _, loadErr := c.loadExtensions(sess)
-	if loadErr != nil {
-		debuglog.Handle(fmt.Errorf("extension: reload on SetModel: %w", loadErr))
-		r = c.extRunner.Load()
-	}
-	cfg, err := resolveModelConfig(c.proj.Config(), r, name)
-	var eng *agent.Engine
-	if err == nil {
-		eng, err = c.newEngine(cfg, r, sess)
-	}
+	cfg := resolveModelConfig(c.proj.Config(), name)
+	eng, err := c.newEngine(cfg, c.sess)
 	if err == nil {
 		c.Cancel()
 		cancelled = true
-		err = sess.SetModel(name)
+		err = c.sess.SetModel(name)
 	}
 	if err != nil {
-		if loadErr == nil {
-			r.Close()
-		}
 		return cancelled, err
 	}
-	if loadErr == nil {
-		c.swapExtensionRunner(r)
-	}
-	c.installEngine(eng, sess, cfg)
+	c.installEngine(eng, c.sess, cfg)
 	return cancelled, nil
 }
 
@@ -713,7 +312,7 @@ func (c *EngineController) SetThinkLevel(mode coretypes.ThinkMode) error {
 	if err := model.ValidateThinking(cfg); err != nil {
 		return err
 	}
-	eng, err := c.newEngine(cfg, c.Extensions(), c.sess)
+	eng, err := c.newEngine(cfg, c.sess)
 	if err != nil {
 		return err
 	}
@@ -790,8 +389,7 @@ func (c *EngineController) Resume(id string) (cwdWarning string, err error) {
 	if id == "" {
 		return "", errors.New("empty session id")
 	}
-	prevID, err := c.preflightSessionSwitch("resume", id)
-	if err != nil {
+	if err := c.preflightSessionSwitch(); err != nil {
 		return "", err
 	}
 	cfg, err := c.resolveModel()
@@ -810,33 +408,25 @@ func (c *EngineController) Resume(id string) (cwdWarning string, err error) {
 	if err != nil {
 		return "", err
 	}
-	extRunner := c.loadSessionExtensions(sess)
 	if name := sess.ModelName(); name != "" {
-		cfg, err = resolveModelConfig(c.proj.Config(), extRunner, name)
-		if err != nil {
-			extRunner.Close()
-			return "", fmt.Errorf("restore session model %q: %w", name, err)
-		}
+		cfg = resolveModelConfig(c.proj.Config(), name)
 	}
-	eng, err := c.newEngine(cfg, extRunner, sess)
+	eng, err := c.newEngine(cfg, sess)
 	if err != nil {
-		extRunner.Close()
 		return "", err
 	}
-	c.commitSessionSwitch("resume", id)
-	c.swapExtensionRunner(extRunner)
+	c.commitSessionSwitch()
 	if sessCwd := sess.Cwd(); sessCwd != "" && c.proj.Root() != "" && sessCwd != c.proj.Root() {
 		cwdWarning = fmt.Sprintf("cwd %s ≠ %s", filepath.Base(sessCwd), filepath.Base(c.proj.Root()))
 	}
-	c.activateSession(eng, sess, cfg, "resume", prevID)
+	c.activateSession(eng, sess, cfg)
 	return cwdWarning, nil
 }
 
 // NewSession starts a brand-new persisted session. Caller must ensure no agent
 // stream / local bash is in flight.
 func (c *EngineController) NewSession() error {
-	prevID, err := c.preflightSessionSwitch("new", "")
-	if err != nil {
+	if err := c.preflightSessionSwitch(); err != nil {
 		return err
 	}
 	cfg, err := c.resolveModel()
@@ -853,24 +443,21 @@ func (c *EngineController) NewSession() error {
 	if err != nil {
 		return err
 	}
-	engine, err := c.newEngine(cfg, c.Extensions(), sess)
+	engine, err := c.newEngine(cfg, sess)
 	if err != nil {
 		return err
 	}
-	c.commitSessionSwitch("new", "")
-	c.switchRunnerSession(sess, cfg.SkillPaths...)
-	c.activateSession(engine, sess, cfg, "new", prevID)
+	c.commitSessionSwitch()
+	c.activateSession(engine, sess, cfg)
 	return nil
 }
 
 // ForkSession copies the active session's current branch into a new persisted
-// session and switches the controller to it. The before-switch hook runs first
-// so a denied fork writes nothing, and the fork file exists and is bound to an
-// engine before the live session is touched: any failure leaves the source
-// session active and its history intact.
+// session and switches the controller to it. The fork file exists and is bound
+// to an engine before the live session is touched: any failure leaves the
+// source session active and its history intact.
 func (c *EngineController) ForkSession() (string, error) {
-	prevID, err := c.preflightSessionSwitch("fork", "")
-	if err != nil {
+	if err := c.preflightSessionSwitch(); err != nil {
 		return "", err
 	}
 	forked, err := c.sess.Fork()
@@ -882,26 +469,18 @@ func (c *EngineController) ForkSession() (string, error) {
 		c.discardFork(forked.ID())
 		return "", err
 	}
-	eng, err := c.newEngine(cfg, c.Extensions(), forked)
+	eng, err := c.newEngine(cfg, forked)
 	if err != nil {
 		c.discardFork(forked.ID())
 		return "", err
 	}
-	c.commitSessionSwitch("fork", forked.ID())
-	c.switchRunnerSession(forked, cfg.SkillPaths...)
-	c.activateSession(eng, forked, cfg, "fork", prevID)
+	c.commitSessionSwitch()
+	c.activateSession(eng, forked, cfg)
 	return forked.ID(), nil
 }
 
-// activateSession publishes the new session only after installing its engine, session, and model together.
-func (c *EngineController) activateSession(
-	eng *agent.Engine,
-	sess *agent.Session,
-	cfg coretypes.ModelConfig,
-	reason, prevID string,
-) {
+func (c *EngineController) activateSession(eng *agent.Engine, sess *agent.Session, cfg coretypes.ModelConfig) {
 	c.installEngine(eng, sess, cfg)
-	c.emitSessionStart(reason, prevID)
 }
 
 // installEngine swaps the live engine and the session it is bound to as one unit.
@@ -911,7 +490,7 @@ func (c *EngineController) installEngine(eng *agent.Engine, sess *agent.Session,
 	c.engine = eng
 	c.sess = sess
 	c.modelCfg = cfg
-	c.jobs.SetRoleModels(roleModelConfigs(cfg, c.roleModels, c.Extensions(), c.proj.Config()))
+	c.jobs.SetRoleModels(roleModelConfigs(cfg, c.roleModels, c.proj.Config()))
 }
 
 // discardFork drops a fork the controller never switched to, so a failed switch
@@ -922,31 +501,16 @@ func (c *EngineController) discardFork(id string) {
 	}
 }
 
-// preflightSessionSwitch asks extensions whether a switch may happen. Nothing
-// is mutated yet: a denial leaves the current session untouched.
-func (c *EngineController) preflightSessionSwitch(reason, targetID string) (prevID string, err error) {
+func (c *EngineController) preflightSessionSwitch() error {
 	if c.SessionDir() == "" {
-		return "", errors.New("session directory not configured")
+		return errors.New("session directory not configured")
 	}
-	prevID = c.SessionID()
-	out := c.sessionBeforeSwitch(reason, targetID)
-	c.publishSessionEffects(out)
-	if out.Denied {
-		msg := out.Reason
-		if msg == "" {
-			msg = "session switch denied by extension"
-		}
-		return "", errors.New(msg)
-	}
-	return prevID, nil
+	return nil
 }
 
-// commitSessionSwitch retires the outgoing session: the in-flight stream is
-// cancelled and extensions see session_shutdown before the new engine is
-// installed.
-func (c *EngineController) commitSessionSwitch(reason, targetID string) {
+// commitSessionSwitch retires the outgoing session before the new engine is installed.
+func (c *EngineController) commitSessionSwitch() {
 	c.Cancel()
-	c.sessionShutdown(reason, targetID)
 }
 
 func (c *EngineController) resolveModel() (coretypes.ModelConfig, error) {
@@ -959,33 +523,17 @@ func (c *EngineController) resolveModel() (coretypes.ModelConfig, error) {
 	return c.proj.Config().Model(), nil
 }
 
-func (c *EngineController) switchRunnerSession(sess *agent.Session, skillPaths ...string) {
-	r := c.Extensions()
-	r.SetBaseTools(c.coreTools(sess, skillPaths...))
-	r.SetMeta(sess.ID(), sess.Cwd())
-}
-
-// newEngine binds a session to a fresh engine on the controller-wide gate,
-// jobs, extensions, MCP pool and hooks. Every session switch funnels through
-// here, so a forked session runs on exactly the wiring of a resumed one.
-func (c *EngineController) newEngine(
-	cfg coretypes.ModelConfig,
-	extRunner extension.Extensions,
-	sess *agent.Session,
-) (*agent.Engine, error) {
-	return c.runtime().NewEngine(cfg, sess, extRunner, nil)
+// newEngine binds a session to a fresh engine on the controller-wide jobs and
+// MCP pool. Every session switch funnels through here.
+func (c *EngineController) newEngine(cfg coretypes.ModelConfig, sess *agent.Session) (*agent.Engine, error) {
+	rt := c.runtime()
+	return rt.NewEngine(cfg, sess, nil)
 }
 
 // runtime is the capability set every session of this controller shares: its
 // MCP pool and, while sub-agents are on, the job manager.
 func (c *EngineController) runtime() agent.Runtime {
 	return agent.Runtime{MCP: c.mcpPool, Jobs: c.engineJobs(), AgentPaths: c.proj.Config().AgentPaths}
-}
-
-// coreTools is the base tool list for sess. Extensions receive it as BaseTools;
-// their own RegisterTool tools are added when the engine is assembled.
-func (c *EngineController) coreTools(sess *agent.Session, skillPaths ...string) []tooldef.Tool {
-	return c.runtime().CoreTools(sess, nil, skillPaths...)
 }
 
 func (c *EngineController) ReplaySnapshot() session.Snapshot {
@@ -1093,7 +641,7 @@ func (c *EngineController) RetryLastPrompt() bool {
 
 // RetryLastPromptWithModel switches the session model and resumes the failed
 // turn on the new engine. Re-selecting the active model retries directly on
-// the current engine without reloading config or extensions. A failed switch
+// the current engine without reloading config. A failed switch
 // that already cancelled the failed loop re-arms retryReady unless another
 // cancel intervened in the meantime.
 func (c *EngineController) RetryLastPromptWithModel(name string) (bool, error) {
@@ -1151,7 +699,6 @@ func (c *EngineController) CurrentLoop(gen int) bool {
 }
 
 func (c *EngineController) Close() {
-	c.sessionShutdown("quit", "")
 	c.Cancel()
 	c.unsubJobs()
 	_ = c.jobs.Close(context.Background())
@@ -1159,50 +706,6 @@ func (c *EngineController) Close() {
 		_ = c.mcpPool.Close()
 		c.mcpPool = nil
 	}
-	if prev := c.extRunner.Swap(nil); prev != nil {
-		prev.Close()
-	}
-}
-
-func (c *EngineController) sessionBeforeSwitch(reason, targetID string) ext.SessionEffects {
-	if !c.HasExtensions() {
-		return ext.SessionEffects{}
-	}
-	return c.Extensions().EmitSessionBeforeSwitch(ext.SessionBeforeSwitchEvent{
-		Reason:          reason,
-		TargetSessionID: targetID,
-	})
-}
-
-func (c *EngineController) sessionShutdown(reason, targetID string) {
-	if !c.HasExtensions() {
-		return
-	}
-	c.publishSessionEffects(c.Extensions().EmitSessionShutdown(ext.SessionShutdownEvent{
-		Reason:          reason,
-		TargetSessionID: targetID,
-	}))
-}
-
-func (c *EngineController) emitSessionStart(reason, previousID string) {
-	if !c.HasExtensions() {
-		return
-	}
-	c.publishSessionEffects(c.Extensions().EmitSessionStart(ext.SessionStartEvent{
-		Reason:            reason,
-		PreviousSessionID: previousID,
-	}))
-}
-
-func (c *EngineController) publishSessionEffects(out ext.SessionEffects) {
-	if out.Toast == "" && !out.StatusSet {
-		return
-	}
-	c.publish(ExtSessionEffectsMsg{
-		Toast:     out.Toast,
-		Status:    out.Status,
-		StatusSet: out.StatusSet,
-	})
 }
 
 // loopStartGrace is how long runLoop waits after LoopStartedMsg before starting

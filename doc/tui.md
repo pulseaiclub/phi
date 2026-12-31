@@ -9,8 +9,8 @@ cmd/main.go
   └─ editor.NewEditor(app, bus, ctrl, …)
        ├─ TranscriptPane   snap, list, mapper, subagents, welcome, text selection
        ├─ ComposerPane     chat, @/slash/?/! pickers, palette (input only)
-       ├─ FooterChrome     bottom row for extension status and update hints
-       ├─ Overlays         ext-confirm, error
+       ├─ FooterChrome     bottom row for update hints
+       ├─ Overlays         loop error, model picker
        ├─ DiffPane         full-screen git diff review (`/diff`)
        ├─ CodePane         full-screen source viewer (`/code`)
        ├─ DiagramPane      full-screen Mermaid art (`/code` on *.mmd)
@@ -25,7 +25,7 @@ cmd/main.go
 | `TranscriptPane` | `MessageList`, `Mapper`, `SubagentStore`, `welcome`, `textSel` | `theme`, `spinner` ref from editor |
 | `ComposerPane` | `ChatInput`, pickers, `palette` | callbacks `onSubmit`, `onCancel`, `onRedraw` |
 | `FooterChrome` | drawing theme | immutable `State` passed to `Draw` |
-| `Overlays` | `confirmAskState`, `errorAskState` | `activity` ref, reply callbacks |
+| `Overlays` | `errorAskState`, model picker | `activity` ref, reply callbacks |
 | `DiffPane` | review overlay (rows, notes, search) | `cwd`, submit/copy/toast callbacks |
 | `CodePane` | source overlay (lines, caret, selection) | `cwd`, add-to-chat/toast callbacks |
 | `Submitter` | `BashRunner` | `Controller`, `Bus`, `CommandRegistry`, pane refs |
@@ -42,10 +42,10 @@ internal/tui/
 ├── controller/             # Engine lifecycle, Bus/Msg, activity
 ├── transcript/             # Mapper, SubagentStore, TranscriptPane
 ├── composer/               # ComposerPane, Deps, Input iface, Status readout
-├── footer/                 # FooterChrome: bottom row (extension status, update hint)
-├── overlays/               # ext-confirm + error panels
+├── footer/                 # FooterChrome: bottom row (update hint)
+├── overlays/               # loop-error + model-picker panels
 ├── submit/                 # Submitter, BashRunner
-├── commands/               # registry, builtins, SessionCommands, BranchCommands, ExtCommands
+├── commands/               # registry, builtins, SessionCommands, BranchCommands
 └── pathutil/               # short path + git branch labels
 ```
 
@@ -55,11 +55,11 @@ internal/tui/
 | `controller` | `Controller` runs `agent.Engine`; publishes `Msg` to the bus only |
 | `transcript` | Projects `session.Event` → message list; sub-agent rows; copy selection |
 | `composer` | Keyboard routing for chat, `/` slash, `?` shortcuts, `@` mention, `!` shell completion, Ctrl+K palette |
-| `footer` | Bottom row renderer: extension status and update hint |
-| `overlays` | Modal ext-confirm / error panels; replaces composer when active |
+| `footer` | Bottom row renderer: update hint |
+| `overlays` | Modal loop-error / model-picker panels; replaces composer when active |
 | `components/pane` | Full-screen source viewer (`/code`), Mermaid pane and Git diff review (`/diff`) |
 | `submit` | User submit path: agent prompt, slash commands, `!bash`, cancel |
-| `commands` | Slash/palette registry; session load/new; extension command bridge |
+| `commands` | Slash/palette registry; session load/new |
 | `pathutil` | Cwd shortening and git branch labels for composer chrome |
 
 Dumb rendering widgets stay in `internal/components/` (chat, input, palette, mention, transcript blocks, …).
@@ -76,7 +76,7 @@ vx, theme, cwd
 redraw := controller.NewRedrawRelay()
 bus    := controller.NewBus(redraw.Fire)
 ctrl   := controller.NewController(bus, proj)
-modelNames include ctrl.Extensions().ExtensionModels()
+modelNames from configured models
 ui     := editor.NewEditor(app, bus, ctrl, vx, theme, cwd, model, skillPaths, contextWindow, modelNames)
 redraw.Bind(ui.RequestRedraw)
 ui.StartUpdateCheck(...)
@@ -88,8 +88,8 @@ Inside `NewEditor`, assembly is one straight line — each piece is built after
 everything it reads, so nothing is wired after construction:
 transcript → `submit.Busy` → registry → command Context (bus only) →
 `ComposerPane` → `Overlays` → `Submitter` → `commands.NewBuiltinRegistry`, which
-wires the domain handlers (`SessionCommands`, `BranchCommands`, `ExtCommands`,
-settings/skills/diff) completely at construction.
+wires the domain handlers (`SessionCommands`, `BranchCommands`, settings/skills/diff)
+completely at construction.
 
 Two choices keep that line free of cycles:
 
@@ -140,7 +140,7 @@ toast) run inline — no pane state needs a lock.
 
 ## Bus: publish and drain
 
-**Publish** (any goroutine): widgets, `Controller`, background tasks (`StartBranchWatch`, `StartUpdateCheck`), extension commands.
+**Publish** (any goroutine): widgets, `Controller`, background tasks (`StartBranchWatch`, `StartUpdateCheck`).
 
 **Drain** (UI goroutine only, at start of `Draw`):
 
@@ -173,12 +173,10 @@ How data crosses the UI/domain boundary — one rule per direction:
 | ---------------- | ------- |
 | `SessionEventMsg`, `JobProgressMsg` | `TranscriptPane` (in `drainBus`) |
 | `SubmitMsg`, `CancelStreamMsg` | `Submitter` |
-| `OverlayMsg` (ext-confirm / error ask+dismiss) | `Overlays` |
+| `OverlayMsg` (error ask+dismiss) | `Overlays` |
 | `FooterMsg` (activity / clear-if / update hint) | `Editor` / `ActivityHandler` |
-| `ExtSessionEffectsMsg` | `Editor` (+ toast when set) |
 | `MentionResultsMsg`, `BranchLabelMsg` | `ComposerPane` |
 | `ToastMsg` | `Editor` toast overlay |
-| `ExtCommandResultMsg` | `ExtCommands` |
 
 ---
 
@@ -191,7 +189,7 @@ User Enter in composer
   → ComposerPane publishes SubmitMsg{text}
   → drainBus → Submitter.Submit
        ├─ "!cmd" prefix  → BashRunner (local shell, SessionEventMsg for output)
-       ├─ "/slash"       → CommandRegistry / SessionCommands / ExtCommands
+       ├─ "/slash"       → CommandRegistry / SessionCommands / builtins
        └─ plain text     → Controller.Submit → agent.Engine.Loop (background)
                               └─ SessionEventMsg, FooterMsg, OverlayMsg, …
 ```
@@ -244,32 +242,31 @@ Esc / composer cancel
   → FooterMsg{Kind: FooterClearIfActivity} when activity was cancelled
 ```
 
-### 4. Extension confirmation
+### 4. Loop error
 
 ```text
-Extension requests confirmation
-  → Controller publishes OverlayMsg (ext-confirm ask)
+A prompt loop fails
+  → Controller publishes OverlayMsg (error ask)
   → Overlays.Apply → replaces composer bottom panel
-  → user keys → Overlays → Controller reply channel
-  → OverlayMsg dismiss Kind on timeout/cancel
+  → user keys → Overlays → ShellHooks.ResolveErrorReply
+  → retry, switch model, copy, or dismiss
 ```
 
 While an overlay is active the editor routes keys, paste, and mouse focus to it,
 and a full-screen pane gives up the frame, so the composer never has to ask
 whether it is blocked.
 
-### 5. Slash / palette / extensions
+### 5. Slash / palette
 
 ```text
 /something or Ctrl+K
   → ComposerPane local UI OR SubmitMsg with slash text
   → Submitter.dispatchSlash → CommandRegistry
   → SessionCommands (/new) or builtins
-  → ExtCommands (async) → ExtCommandResultMsg → palette push / toast
 ```
 
 `commands.NewBuiltinRegistry` owns slash/palette registration. Domain handlers
-(`SessionCommands`, `SettingsCommands`, `ExtCommands`, …) call `Ctrl` / `Bus` /
+(`SessionCommands`, `SettingsCommands`, …) call `Ctrl` / `Bus` /
 `commands.HostUI` (the editor aggregate) / their composer slice directly — no
 Editor closures.
 
@@ -283,10 +280,10 @@ JSONL file (new id, source recorded as `parentSession`, entry ids copied
 verbatim) and reopens it through `session.OpenSession`, so the fork is read back
 by the same loader as any session. `EngineController.ForkSession` writes that
 file before anything else changes, so a failure keeps the source active; then
-the engine is rebound and only then does the session lifecycle fire with
-`reason: "fork"`. The UI refresh mirrors `/resume` (`afterSessionSwitch`):
-extension commands re-register, the transcript is rebuilt from replay (sub-agent
-rows dropped), the model label and activity state reset. The source session is
+the new session and engine are installed together. The UI refresh mirrors
+`/resume` (`afterSessionSwitch`): the transcript is rebuilt from replay
+(sub-agent rows dropped), the model label
+and activity state reset. The source session is
 untouched and stays in the picker.
 
 The `/sessions` overlay follows this wiring: `SessionCommands.Show` lists the
@@ -304,7 +301,6 @@ store call backs `phi sessions remove`.
 | ------ | --- | ------ |
 | `StartBranchWatch` | `BranchLabelMsg` | composer bottom-right label |
 | `StartUpdateCheck` | `FooterMsg` (update available) | editor-owned footer state |
-| Extension session lifecycle | `ExtSessionEffectsMsg` | editor-owned footer state + toast |
 
 ---
 
@@ -314,7 +310,7 @@ store call backs `phi sessions remove`.
 | ----- | -------------- |
 | `internal/components/*` | Draw/handle only; no bus, no engine |
 | `internal/tui/*` | State, routing, session projection, submit |
-| `internal/tui/controller` | Agent engine, jobs, extensions/MCP |
+| `internal/tui/controller` | Agent engine, jobs, MCP |
 | `cmd` | Config, xui, bus/controller construction, `NewEditor` |
 
 Reference implementation patterns: `internal/tui/editor/editor.go` (assembly; `NewEditor` wires bus/controller/app), `internal/tui/transcript/mapper.go` (transcript projection), `internal/tui/submit/submitter.go` (submit/cancel/bash).

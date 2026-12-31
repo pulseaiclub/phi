@@ -152,7 +152,6 @@ func TestThemePaletteStartsFromConfigAndSaves(t *testing.T) {
 	require.True(t, ok)
 	b := NewBuiltinRegistry(
 		NewCommandRegistry(),
-		NewContext(bus),
 		bus,
 		ctrl,
 		&stubBuiltinComposer{},

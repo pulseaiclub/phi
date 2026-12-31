@@ -7,8 +7,13 @@ import (
 	"os"
 	"time"
 
+	domain "github.com/pulseaiclub/phi/internal/core"
+	"github.com/pulseaiclub/phi/internal/plugin/discover"
+	"github.com/pulseaiclub/phi/internal/plugin/loader"
 	"github.com/pulseaiclub/phi/internal/project"
+	"github.com/pulseaiclub/phi/internal/project/model"
 	"github.com/pulseaiclub/phi/internal/toolmanager"
+	"github.com/pulseaiclub/phi/internal/tools"
 )
 
 const bootstrapDownloadTimeout = 5 * time.Minute
@@ -29,9 +34,11 @@ func loadRunBootstrap(ctx context.Context, sessionDirOverride string) (*runBoots
 	if err := proj.LoadConfig(); err != nil {
 		return nil, err
 	}
+	loadPlugins(proj.Config())
 	if err := EnsureSearchTools(ctx, proj); err != nil {
 		fmt.Fprintln(os.Stderr, "warning: could not install search tools:", err)
 	}
+
 	cwd, _ := os.Getwd()
 	sessionDir := sessionDirOverride
 	if sessionDir == "" {
@@ -43,6 +50,50 @@ func loadRunBootstrap(ctx context.Context, sessionDirOverride string) (*runBoots
 		Cwd:        cwd,
 		SessionDir: sessionDir,
 	}, nil
+}
+
+// loadPlugins loads every configured plugin root and registers what they
+// declare: endpoint model providers (streaming through the normal client
+// path), plugin-served chat models (their Lua stream function produces the
+// events), and tools (appended to every parent engine). Plugin failures warn
+// and continue: a broken plugin must not take down the session. Runtimes live
+// for the process lifetime.
+func loadPlugins(cfg *project.Config) {
+	for _, root := range cfg.Plugins {
+		packages, err := discover.Discover(root)
+		if err != nil {
+			fmt.Fprintln(os.Stderr, "warning:", err)
+			continue
+		}
+		if len(packages) == 0 {
+			continue
+		}
+		snapshot, err := loader.NewPluginManager(root).Load(context.Background(), packages)
+		if err != nil {
+			fmt.Fprintln(os.Stderr, "warning: plugins:", err)
+			continue
+		}
+		for _, diagnostic := range snapshot.Diagnostics {
+			fmt.Fprintf(os.Stderr, "warning: plugin %s %s: %v\n", diagnostic.PluginID, diagnostic.Phase, diagnostic.Err)
+		}
+		for _, provider := range snapshot.Models() {
+			if err := model.RegisterModels(provider.Configs()); err != nil {
+				fmt.Fprintf(os.Stderr, "warning: plugin model provider %s: %v\n", provider.ID, err)
+			}
+		}
+		for _, chat := range snapshot.ChatModels() {
+			if err := model.RegisterModels([]domain.ModelConfig{chat.Config}); err != nil {
+				fmt.Fprintf(os.Stderr, "warning: plugin chat model %s: %v\n", chat.Config.Name, err)
+				continue
+			}
+			if err := model.RegisterChatClient(chat.Config.Name, chat.Client); err != nil {
+				fmt.Fprintf(os.Stderr, "warning: plugin chat model %s: %v\n", chat.Config.Name, err)
+			}
+		}
+		if err := tools.RegisterExtraTools(snapshot.Tools()); err != nil {
+			fmt.Fprintf(os.Stderr, "warning: plugin tools: %v\n", err)
+		}
+	}
 }
 
 // EnsureSearchTools installs fd and ripgrep into the phi bin dir

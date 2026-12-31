@@ -136,8 +136,9 @@ type Compaction struct {
 	FirstKeptEntryID string            `json:"firstKeptEntryId"`
 	TokensBefore     int               `json:"tokensBefore"`
 	Details          CompactionDetails `json:"details,omitempty"`
-	PreserveData     map[string]any    `json:"preserveData,omitempty"`
-	FromExtension    *bool             `json:"fromExtension,omitempty"`
+	FromExtension    *bool             `json:"fromExtension,omitempty"` // legacy sessions only
+	// PreserveData is read from old sessions but no longer produced.
+	PreserveData map[string]any `json:"preserveData,omitempty"`
 }
 
 // CompactionEntry is a compaction node in the session tree.

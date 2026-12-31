@@ -3,6 +3,8 @@ package project
 import (
 	"fmt"
 	"os"
+	"path/filepath"
+	"slices"
 	"strings"
 
 	"gopkg.in/yaml.v3"
@@ -34,6 +36,11 @@ type Config struct {
 	// in priority order: project .phi/agents locations, then ~/.phi/agents.
 	AgentPaths []string
 	Agents     AgentsConfig
+	// Plugins lists plugin roots to load at startup: each root holds plugin
+	// packages plus an optional sdk/ library. Resolved by the loader; the key
+	// absent means project .phi/plugins (cwd up to the git root) plus
+	// ~/.phi/plugins, and a non-empty key replaces that discovery entirely.
+	Plugins []string
 }
 
 // AgentsConfig controls whether the main agent may spawn sub-agents
@@ -103,10 +110,22 @@ func (c *Config) Theme() components.Theme {
 }
 
 // AllModels returns every configured model with the skill roots and budget applied — the
-// complete set of switchable models.
+// complete set of switchable models. Plugin-registered models are appended;
+// a config entry with the same name wins (e.g. to add an api_key to a
+// plugin-declared provider model).
 func (c *Config) AllModels() []core.ModelConfig {
-	all := make([]core.ModelConfig, len(c.Models))
-	copy(all, c.Models)
+	extra := model.ExtraModels()
+	all := make([]core.ModelConfig, 0, len(c.Models)+len(extra))
+	all = append(all, c.Models...)
+	configured := make(map[string]bool, len(c.Models))
+	for _, m := range c.Models {
+		configured[strings.ToLower(m.Name)] = true
+	}
+	for _, m := range extra {
+		if !configured[strings.ToLower(m.Name)] {
+			all = append(all, m)
+		}
+	}
 	for i := range all {
 		all[i].SkillPaths = c.SkillPaths
 		all[i].AgentPaths = c.AgentPaths
@@ -170,7 +189,41 @@ func loadConfig(global GlobalLayout, cwd string) (*Config, error) {
 	}
 	cfg.SkillPaths = resolveSkillPaths(cfg.SkillPath, global, cwd)
 	cfg.AgentPaths = resolveAgentPaths(global, cwd)
+	cfg.Plugins = resolvePluginRoots(global, cfg.Plugins, cwd)
 	return cfg, nil
+}
+
+// pluginDirName is the per-root directory holding plugin packages — project
+// .phi/plugins plus the user-level ~/.phi/plugins.
+const pluginDirName = "plugins"
+
+// resolvePluginRoots returns the ordered plugin roots. An explicit config
+// plugins key replaces discovery entirely: "~" expanded, blanks dropped.
+// Otherwise project .phi/plugins from cwd up to the enclosing git root come
+// first, then ~/.phi/plugins — earlier roots win, so a project overrides the
+// user-level plugin of the same name. Missing roots are harmless: a
+// directory that does not exist simply loads no packages.
+func resolvePluginRoots(global GlobalLayout, configured []string, cwd string) []string {
+	if len(configured) > 0 {
+		out := make([]string, 0, len(configured))
+		for _, root := range configured {
+			if root = strings.TrimSpace(root); root != "" {
+				out = append(out, expandHome(root))
+			}
+		}
+		return out
+	}
+	var roots []string
+	for _, dir := range append(
+		ancestorRelDirs(cwd, filepath.Join(".phi", pluginDirName)),
+		global.PluginsDir(),
+	) {
+		dir = filepath.Clean(strings.TrimSpace(dir))
+		if dir != "" && !slices.Contains(roots, dir) {
+			roots = append(roots, dir)
+		}
+	}
+	return roots
 }
 
 // parseConfigFileWithEnv reads models and skill_path from the YAML config file.
@@ -206,9 +259,11 @@ func parseConfigFileWithEnv(path string, withEnv bool) (*Config, error) {
 		}
 		cfg.Models = append(cfg.Models, mc)
 	}
+	cfg.Plugins = raw.Plugins
 	if raw.SkillPath != nil {
 		cfg.SkillPath = *raw.SkillPath
 	}
+
 	if raw.Agents != nil {
 		if raw.Agents.Enabled != nil {
 			cfg.Agents.Enabled = *raw.Agents.Enabled

@@ -50,9 +50,7 @@ func (o *Overlays) errorChoices() []errorChoice {
 }
 
 func (o *Overlays) beginErrorAsk(msg controller.OverlayMsg) {
-	// The error dialog replaces every other modal: pending extension asks get
-	// an empty reply, and a stale error (or its model picker) resolves as dismissed.
-	o.cancelExtDialogs()
+	// A stale error (or its model picker) resolves as dismissed.
 	o.resolveError(controller.ErrorReply{})
 	o.claimShell()
 	opts := singleModelOptions
@@ -101,9 +99,6 @@ func (o *Overlays) dismissError() {
 	o.modelPick = nil
 	if !was {
 		return
-	}
-	if o.activity != nil && o.activity.Current == controller.ActivityAwaitingApproval {
-		o.activity.Apply(controller.ActivityIdle)
 	}
 	if o.composer != nil {
 		o.composer.FocusChat()

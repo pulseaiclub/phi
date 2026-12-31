@@ -336,6 +336,17 @@ func TestSessionPersistCompaction(t *testing.T) {
 	assert.Equal(t, want, got)
 }
 
+func TestCompactionDecodesLegacyPreserveData(t *testing.T) {
+	const legacy = `{"type":"EntryCompaction","id":"c1","parentID":null,"timestamp":"2025-01-02T03:04:05Z",` +
+		`"compaction":{"summary":"old","firstKeptEntryId":"m1","fromExtension":true,"preserveData":{"key":"value"}}}`
+
+	var entry CompactionEntry
+	require.NoError(t, json.Unmarshal([]byte(legacy), &entry))
+	assert.Equal(t, map[string]any{"key": "value"}, entry.Compaction.PreserveData)
+	require.NotNil(t, entry.Compaction.FromExtension)
+	assert.True(t, *entry.Compaction.FromExtension)
+}
+
 // A resumed session rebuilds its marker from the persisted entry, so the
 // pre-cut token count has to survive the round trip too.
 func TestReplaySnapshotCompactionTokensBefore(t *testing.T) {

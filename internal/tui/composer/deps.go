@@ -63,7 +63,7 @@ type OverlayComposer interface {
 	HidePalette()
 }
 
-// PaletteComposer receives hook and builtin palette updates.
+// PaletteComposer receives builtin palette updates.
 type PaletteComposer interface {
 	SetPaletteCommands([]palette.PaletteCommand)
 	PushPalette(title string, cmds []palette.PaletteCommand)
