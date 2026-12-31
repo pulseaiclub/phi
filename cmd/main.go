@@ -53,7 +53,8 @@ phi config         edit the meta config in a terminal UI
 phi update         install the latest release (see 'phi update --help')
 phi run -p "..."   run one agent loop headlessly (see 'phi run --help')
 phi sessions       list persisted sessions for this directory
-phi mcp …          manage MCP servers (see 'phi mcp --help')`,
+phi mcp …          manage MCP servers (see 'phi mcp --help')
+phi plugin init    scaffold a Lua plugin in the current directory`,
 	}
 	r.Run = func(args []string, _ cli.Flags) error {
 		if len(args) > 0 {
@@ -65,6 +66,7 @@ phi mcp …          manage MCP servers (see 'phi mcp --help')`,
 		&runCommand,
 		&sessionsCommand,
 		&mcpCommand,
+		&pluginCommand,
 		&configCommand,
 		&updateCommand,
 	)
