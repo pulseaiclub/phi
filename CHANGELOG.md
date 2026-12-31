@@ -20,7 +20,7 @@ This project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.htm
 
 ### Changed
 
-- Long streamed replies from Lua chat plugins, including Codex, use less CPU and memory.
+- Streamed replies from Lua chat plugins use less CPU and memory, with lower per-event overhead.
 - Lua plugins now run with lug's complete standard library, including filesystem,
   networking, package management, coroutine, cryptography, and debugging APIs. Plugins
   are not sandboxed and must be trusted code.
