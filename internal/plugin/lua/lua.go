@@ -7,15 +7,20 @@ import (
 	"math"
 
 	"github.com/pulseaiclub/lug"
+	lugruntime "github.com/pulseaiclub/lug/runtime"
 )
 
-// BindTemp binds fn under a private global name and returns the function value,
-// clearing the global so plugin code can only reach it through the plugin table.
+// BindTemp returns a native Lua callback without exposing a temporary global.
+// Clear name to retain the private-global cleanup contract for existing callers.
 func BindTemp(env *lug.Env, name string, fn func(args ...lug.Value) (lug.Value, error)) lug.Value {
-	lug.Bind(env, name, fn)
-	value := env.Get(name)
 	env.Set(name, lug.Nil)
-	return value
+	return lugruntime.NewClosure(func(_ *lug.Env, args []lug.Value) []lug.Value {
+		value, err := fn(args...)
+		if err != nil {
+			lugruntime.ErrorString(err.Error())
+		}
+		return []lug.Value{value}
+	}, name)
 }
 
 // DenseArray reads a dense 1..n Lua array. Len only counts the dense part, so

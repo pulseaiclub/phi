@@ -27,7 +27,17 @@ func buildChatRequest(system string, messages []core.Message, defs []core.ToolDe
 }
 
 func chatMessageTable(message core.Message) *lug.Table {
-	table := lug.NewTableCap(0, 6)
+	fields := 2
+	if message.ToolCallID != "" {
+		fields++
+	}
+	if len(message.ToolCalls) > 0 {
+		fields++
+	}
+	if len(message.Images) > 0 {
+		fields++
+	}
+	table := lug.NewTableCap(0, fields)
 	table.Set(lug.String("role"), lug.String(string(message.Role)))
 	table.Set(lug.String("content"), lug.String(message.Content))
 	if message.ToolCallID != "" {
@@ -80,11 +90,7 @@ func schemaValue(params *core.FunctionParameters) any {
 	}
 	value := map[string]any{"type": params.Type, "properties": params.Properties}
 	if len(params.Required) > 0 {
-		required := make([]any, len(params.Required))
-		for i, name := range params.Required {
-			required[i] = name
-		}
-		value["required"] = required
+		value["required"] = params.Required
 	}
 	return value
 }
