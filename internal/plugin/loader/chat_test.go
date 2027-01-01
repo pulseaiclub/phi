@@ -3,6 +3,7 @@ package loader
 import (
 	"context"
 	"iter"
+	"strconv"
 	"strings"
 	"testing"
 
@@ -246,6 +247,8 @@ return M
 
 func TestPluginChatEmitValidationFailsTheStream(t *testing.T) {
 	cases := map[string]string{
+		"zero-arguments":     `emit()`,
+		"multiple-arguments": `emit({ content = "a" }, { content = "b" })`,
 		"not-a-table":        `emit("no")`,
 		"empty":              `emit({})`,
 		"unknown-field":      `emit({ text = "no" })`,
@@ -274,6 +277,28 @@ end`)
 			require.Error(t, err)
 		})
 	}
+}
+
+func TestPluginChatEmitErrorsAreCatchable(t *testing.T) {
+	model := loadChatModel(t, `
+M.setup = function(plugin)
+  plugin.chat({
+    id = "caught-errors", context_window = 10, max_tokens = 5,
+    stream = function(request, emit)
+      local ok, err = pcall(emit)
+      assert(not ok and type(err) == "string")
+      ok, err = pcall(emit, { content = 1 })
+      assert(not ok and type(err) == "string")
+      assert(select("#", emit({ content = "recovered" })) == 1)
+    end,
+  })
+end`)
+	events, err := collectStream(t, model)
+	require.NoError(t, err)
+	require.Len(t, events, 2)
+	assert.Equal(t, "recovered", events[0].Delta.Content)
+	require.NotNil(t, events[1].Final)
+	assert.Equal(t, "recovered", events[1].Final.Content)
 }
 
 func TestPluginChatLuaErrorFailsTheStream(t *testing.T) {
@@ -357,21 +382,27 @@ end`)
 	}
 	require.NotNil(t, first)
 	assert.Equal(t, core.StreamEventTypeDelta, first.Type)
+	assert.Equal(t, "1", first.Delta.Content)
 
-	// The runtime stays usable for the next call: no emit is left blocked.
-	model2 := loadChatModel(t, `
-M.setup = function(plugin)
-  plugin.chat({
-    id = "after-stopper", context_window = 10, max_tokens = 5,
-    stream = function(request, emit) emit({ content = "still alive" }) end,
-  })
-end`)
-	events, err := collectStream(t, model2)
+	// Reuse the same model and runtime: no emit may be left blocked.
+	events, err := collectStream(t, model)
 	require.NoError(t, err)
-	require.Len(t, events, 2)
-	assert.Equal(t, "still alive", events[0].Delta.Content)
-	require.NotNil(t, events[1].Final)
-	assert.Equal(t, "still alive", events[1].Final.Content)
+	require.Len(t, events, 101)
+	var want strings.Builder
+	for i, event := range events[:100] {
+		text := strconv.Itoa(i + 1)
+		assert.Equal(t, core.StreamEventTypeDelta, event.Type)
+		assert.Equal(t, text, event.Delta.Content)
+		want.WriteString(text)
+	}
+	done := events[100]
+	assert.Equal(t, core.StreamEventTypeDone, done.Type)
+	require.NotNil(t, done.Final)
+	assert.Equal(t, core.RoleAssistant, done.Final.Role)
+	assert.Equal(t, want.String(), done.Final.Content)
+	assert.Equal(t, 1, done.Final.Usage.PromptTokens)
+	assert.Equal(t, 1, done.Final.Usage.CompletionTokens)
+	assert.Equal(t, 2, done.Final.Usage.TotalTokens)
 }
 
 func loadChatModel(t *testing.T, setup string) kinds.ChatModel {

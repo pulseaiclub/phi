@@ -8,6 +8,7 @@ import (
 	"io"
 	"slices"
 	"sort"
+	"strconv"
 
 	"github.com/pulseaiclub/lug"
 
@@ -366,7 +367,7 @@ func validateJSON(value any, s *Schema, path string) error {
 			return fmt.Errorf("%s must be array", path)
 		}
 		for i, child := range array {
-			if err := validateJSON(child, s.item, fmt.Sprintf("%s[%d]", path, i+1)); err != nil {
+			if err := validateJSON(child, s.item, path+"["+strconv.Itoa(i+1)+"]"); err != nil {
 				return err
 			}
 		}

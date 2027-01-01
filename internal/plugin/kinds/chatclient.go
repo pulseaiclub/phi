@@ -2,16 +2,15 @@ package kinds
 
 import (
 	"context"
-	"errors"
 	"fmt"
 	"iter"
 	"strings"
 
 	"github.com/pulseaiclub/lug"
+	lugruntime "github.com/pulseaiclub/lug/runtime"
 
 	"github.com/pulseaiclub/phi/internal/core"
 	"github.com/pulseaiclub/phi/internal/llm"
-	"github.com/pulseaiclub/phi/internal/plugin/lua"
 	pluginruntime "github.com/pulseaiclub/phi/internal/plugin/runtime"
 )
 
@@ -25,7 +24,7 @@ type chatClient struct {
 }
 
 // Stream implements llm.ChatClient. The Lua function runs on a producer
-// goroutine pushing events through an unbounded-consumer channel; the
+// goroutine pushing events through a bounded channel; the
 // iterator always drains until the channel closes so a stopped consumer can
 // never block an emit and wedge the runtime's serialized callback lock.
 func (c *chatClient) Stream(ctx context.Context, messages []core.Message) iter.Seq2[core.StreamEvent, error] {
@@ -42,7 +41,7 @@ func (c *chatClient) Compact(ctx context.Context, req llm.CompactRequest) (llm.C
 			return llm.CompactResult{}, err
 		}
 	}
-	return llm.CompactResult{Text: strings.TrimSpace(acc.content)}, nil
+	return llm.CompactResult{Text: strings.TrimSpace(acc.content.String())}, nil
 }
 
 func (c *chatClient) run(
@@ -56,7 +55,8 @@ func (c *chatClient) run(
 			yield(core.StreamEvent{}, err)
 			return
 		}
-		events := make(chan core.StreamEvent)
+		// Absorb short bursts without a producer/consumer handoff per delta.
+		events := make(chan core.StreamEvent, 16)
 		done := make(chan error, 1)
 		go func() {
 			defer close(events)
@@ -91,21 +91,21 @@ func (c *chatClient) invoke(
 ) error {
 	runtime := c.model.runtime
 	_, err := pluginruntime.Locked(runtime, ctx, func(env *lug.Env) ([]lug.Value, error) {
-		// Bound inside the same lock that serializes the call, so concurrent
-		// streams cannot swap the emit callback under each other.
-		emit := lua.BindTemp(env, "__plugin_chat_emit", func(args ...lug.Value) (lug.Value, error) {
+		// A native Lua callback avoids reflective argument/result conversion
+		// for every delta while retaining exact argument-count validation.
+		emit := lug.ValueOf(lug.Fn(func(_ *lug.Env, args []lug.Value) []lug.Value {
 			if len(args) != 1 {
-				return lug.Nil, errors.New("emit expects one table")
+				lugruntime.ErrorString("emit expects one table")
 			}
 			event, err := acc.event(args[0])
 			if err != nil {
-				return lug.Nil, err
+				lugruntime.ErrorString(err.Error())
 			}
 			if event.Type != "" {
 				events <- event
 			}
-			return lug.Nil, nil
-		})
+			return []lug.Value{lug.Nil}
+		}))
 		_, err := lug.CallErr(env, c.model.stream, request, emit)
 		return nil, err
 	})

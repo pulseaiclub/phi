@@ -4,6 +4,8 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"math"
+	"strings"
 
 	"github.com/pulseaiclub/lug"
 
@@ -14,8 +16,8 @@ import (
 // streamAccumulator validates emitted events and keeps the authoritative copy
 // of the reply the final done event reports.
 type streamAccumulator struct {
-	content   string
-	reasoning string
+	content   strings.Builder
+	reasoning strings.Builder
 	usage     core.Usage
 	toolCalls []core.ToolCall
 }
@@ -25,49 +27,48 @@ func (a *streamAccumulator) event(value lug.Value) (core.StreamEvent, error) {
 	if table == nil {
 		return core.StreamEvent{}, errors.New("emit expects a table")
 	}
-	var (
-		event  core.StreamEvent
-		fields int
-	)
-	for key, item, ok := table.Next(lug.Nil); ok; key, item, ok = table.Next(key) {
-		name, isString := lug.AsString(key)
-		if !isString {
-			return core.StreamEvent{}, errors.New("emit field names must be strings")
-		}
-		switch name {
-		case "content":
-			text, ok := lug.AsString(item)
-			if !ok || text == "" {
-				return core.StreamEvent{}, errors.New("emit content must be a non-empty string")
-			}
-			a.content += text
-			event.Delta.Content = text
-		case "reasoning":
-			text, ok := lug.AsString(item)
-			if !ok || text == "" {
-				return core.StreamEvent{}, errors.New("emit reasoning must be a non-empty string")
-			}
-			a.reasoning += text
-			event.Delta.ReasoningContent = text
-		case "usage":
-			usage, err := parseUsage(item)
-			if err != nil {
-				return core.StreamEvent{}, err
-			}
-			a.usage = usage
-		case "tool_calls":
-			calls, err := parseChatToolCalls(item)
-			if err != nil {
-				return core.StreamEvent{}, err
-			}
-			a.toolCalls = append(a.toolCalls, calls...)
-		default:
-			return core.StreamEvent{}, fmt.Errorf("emit has unknown field %q", name)
-		}
-		fields++
-	}
-	if fields != 1 {
+	key, item, ok := table.Next(lug.Nil)
+	if !ok {
 		return core.StreamEvent{}, errors.New("emit expects exactly one field per call")
+	}
+	// Validate the envelope before touching the reply: Lua can catch emit errors.
+	if _, _, more := table.Next(key); more {
+		return core.StreamEvent{}, errors.New("emit expects exactly one field per call")
+	}
+	name, isString := lug.AsString(key)
+	if !isString {
+		return core.StreamEvent{}, errors.New("emit field names must be strings")
+	}
+	var event core.StreamEvent
+	switch name {
+	case "content":
+		text, ok := lug.AsString(item)
+		if !ok || text == "" {
+			return core.StreamEvent{}, errors.New("emit content must be a non-empty string")
+		}
+		a.content.WriteString(text)
+		event.Delta.Content = text
+	case "reasoning":
+		text, ok := lug.AsString(item)
+		if !ok || text == "" {
+			return core.StreamEvent{}, errors.New("emit reasoning must be a non-empty string")
+		}
+		a.reasoning.WriteString(text)
+		event.Delta.ReasoningContent = text
+	case "usage":
+		usage, err := parseUsage(item)
+		if err != nil {
+			return core.StreamEvent{}, err
+		}
+		a.usage = usage
+	case "tool_calls":
+		calls, err := parseChatToolCalls(item)
+		if err != nil {
+			return core.StreamEvent{}, err
+		}
+		a.toolCalls = append(a.toolCalls, calls...)
+	default:
+		return core.StreamEvent{}, fmt.Errorf("emit has unknown field %q", name)
 	}
 	if event.Delta.Content != "" || event.Delta.ReasoningContent != "" {
 		event.Type = core.StreamEventTypeDelta
@@ -81,8 +82,8 @@ func (a *streamAccumulator) event(value lug.Value) (core.StreamEvent, error) {
 func (a *streamAccumulator) finalEvent() core.StreamEvent {
 	final := &core.Message{
 		Role:             core.RoleAssistant,
-		Content:          a.content,
-		ReasoningContent: a.reasoning,
+		Content:          a.content.String(),
+		ReasoningContent: a.reasoning.String(),
 		ToolCalls:        a.toolCalls,
 		Usage:            a.usage,
 	}
@@ -94,38 +95,40 @@ func parseUsage(value lug.Value) (core.Usage, error) {
 	if table == nil {
 		return core.Usage{}, errors.New("emit usage must be a table")
 	}
-	fields := map[string]int64{}
+	var usage core.Usage
+	var prompt, completion, total bool
 	for key, item, ok := table.Next(lug.Nil); ok; key, item, ok = table.Next(key) {
 		name, isString := lug.AsString(key)
 		if !isString {
 			return core.Usage{}, errors.New("emit usage field names must be strings")
 		}
 		number, ok := lug.AsInt(item)
-		if item.Type() != "number" || !ok || number < 0 {
+		// The exclusive bound avoids float64 rounding MaxInt up during conversion.
+		const intLimit = math.MaxInt + 1
+		if item.Type() != "number" || !ok || number < 0 || item.Num() >= intLimit {
 			return core.Usage{}, fmt.Errorf("emit usage %s must be a non-negative integer", name)
 		}
-		fields[name] = number
+		switch name {
+		case "prompt_tokens":
+			usage.PromptTokens, prompt = int(number), true
+		case "completion_tokens":
+			usage.CompletionTokens, completion = int(number), true
+		case "total_tokens":
+			usage.TotalTokens, total = int(number), true
+		default:
+			return core.Usage{}, errors.New("emit usage accepts only prompt_tokens, completion_tokens, total_tokens")
+		}
 	}
-	prompt, ok := fields["prompt_tokens"]
-	if !ok {
+	if !prompt {
 		return core.Usage{}, errors.New("emit usage requires prompt_tokens")
 	}
-	completion, ok := fields["completion_tokens"]
-	if !ok {
+	if !completion {
 		return core.Usage{}, errors.New("emit usage requires completion_tokens")
 	}
-	total, ok := fields["total_tokens"]
-	if !ok {
+	if !total {
 		return core.Usage{}, errors.New("emit usage requires total_tokens")
 	}
-	if len(fields) != 3 {
-		return core.Usage{}, errors.New("emit usage accepts only prompt_tokens, completion_tokens, total_tokens")
-	}
-	return core.Usage{
-		PromptTokens:     int(prompt),
-		CompletionTokens: int(completion),
-		TotalTokens:      int(total),
-	}, nil
+	return usage, nil
 }
 
 func parseChatToolCalls(value lug.Value) ([]core.ToolCall, error) {
