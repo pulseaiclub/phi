@@ -126,6 +126,31 @@ func TestSchemaDecodeUnknownNestedFieldsAndFreshTables(t *testing.T) {
 	require.Equal(t, float64(3), secondHoles.Get(lug.Int(3)).Num())
 }
 
+func TestSchemaParametersEnumJSONType(t *testing.T) {
+	s := &Schema{kind: "object", fields: map[string]*Schema{
+		"text":   {kind: "enum", enum: []any{"fast", "slow"}},
+		"level":  {kind: "enum", enum: []any{float64(1), float64(2.5)}},
+		"flag":   {kind: "enum", enum: []any{true, false}},
+		"mixed":  {kind: "enum", optional: true, enum: []any{"auto", float64(1)}},
+		"labels": {kind: "array", item: &Schema{kind: "enum", enum: []any{"a", "b"}}},
+	}}
+	params, err := s.Parameters()
+	require.NoError(t, err)
+	require.Equal(t, []string{"flag", "labels", "level", "text"}, params.Required)
+	require.Equal(t, map[string]any{"type": "string", "enum": []any{"fast", "slow"}}, params.Properties["text"])
+	require.Equal(
+		t,
+		map[string]any{"type": "number", "enum": []any{float64(1), float64(2.5)}},
+		params.Properties["level"],
+	)
+	require.Equal(t, map[string]any{"type": "boolean", "enum": []any{true, false}}, params.Properties["flag"])
+	require.Equal(t, map[string]any{"enum": []any{"auto", float64(1)}}, params.Properties["mixed"])
+	require.Equal(t, map[string]any{
+		"type":  "array",
+		"items": map[string]any{"type": "string", "enum": []any{"a", "b"}},
+	}, params.Properties["labels"])
+}
+
 func BenchmarkSchemaDecode(b *testing.B) {
 	integer := &Schema{kind: "integer"}
 	integers := &Schema{kind: "array", item: integer}

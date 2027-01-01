@@ -109,7 +109,9 @@ input = {
 - `enum` takes a non-empty array of strings, numbers, or booleans.
 - JSON objects become Lua tables; arrays use 1-based indexing. Types are not implicitly converted.
 - `optional` permits a missing field, not JSON `null`.
-- Undeclared input fields are accepted and passed through to Lua.
+- Undeclared input fields pass through to Lua unchanged, except JSON `null`
+  becomes `nil` — indistinguishable from a missing field — and nulls in
+  undeclared arrays leave holes in the 1-based indexing.
 - Handle defaults and business validation in `run`. `input` is not raw JSON Schema.
 
 ## HTTP model providers: `phi.model`
