@@ -54,7 +54,7 @@ phi update         install the latest release (see 'phi update --help')
 phi run -p "..."   run one agent loop headlessly (see 'phi run --help')
 phi sessions       list persisted sessions for this directory
 phi mcp …          manage MCP servers (see 'phi mcp --help')
-phi plugin init    scaffold a Lua plugin in the current directory`,
+phi plugin …       manage Lua plugins (see 'phi plugin --help')`,
 	}
 	r.Run = func(args []string, _ cli.Flags) error {
 		if len(args) > 0 {
