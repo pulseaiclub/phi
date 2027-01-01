@@ -24,6 +24,13 @@ To share a plugin across projects, put its directory under `~/.phi/plugins` inst
 If you configured custom `plugins` paths, put the plugin directory under one of those roots.
 `phi plugin init` does not change your configuration.
 
+## List plugins
+
+Run `phi plugin list` to see plugin directory names and paths for the current project.
+It scans the default project and user roots, or the roots configured under `plugins` in
+`~/.phi/config.yaml`. The list is based on `src/<id>/init.lua` entries: it does not run
+Lua or check whether a plugin can load, and it does not require a configured model.
+
 ## SDK
 
 Every package's `package.path` includes `<manager root>/sdk/src` (appended

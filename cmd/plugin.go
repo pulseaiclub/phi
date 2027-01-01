@@ -3,12 +3,19 @@ package main
 import (
 	"errors"
 	"fmt"
+	"io"
 	"os"
 	"path/filepath"
 	"regexp"
+	"strconv"
 	"strings"
+	"text/tabwriter"
+	"unicode"
 
 	cli "github.com/pulseaiclub/pli"
+
+	"github.com/pulseaiclub/phi/internal/plugin/discover"
+	"github.com/pulseaiclub/phi/internal/project"
 )
 
 var pluginCommand = cli.Command{
@@ -23,14 +30,60 @@ var pluginInitCommand = cli.Command{
 		"An existing entry is never overwritten.",
 }
 
+var pluginListCommand = cli.Command{
+	Name: "list",
+	Desc: "list discovered Lua plugins and their paths",
+	Long: "Scans the configured plugin directories without running Lua code.",
+}
+
 func init() {
+	pluginListCommand.Run = func(args []string, _ cli.Flags) error {
+		if err := rejectArgs(&pluginListCommand, args); err != nil {
+			return err
+		}
+		return listPlugins(os.Stdout)
+	}
 	pluginInitCommand.Run = func(args []string, _ cli.Flags) error {
 		if err := rejectArgs(&pluginInitCommand, args); err != nil {
 			return err
 		}
 		return initPlugin()
 	}
-	pluginCommand.Add(&pluginInitCommand)
+	pluginCommand.Add(&pluginInitCommand, &pluginListCommand)
+}
+
+func listPlugins(w io.Writer) error {
+	roots, err := project.DiscoverPluginRoots()
+	if err != nil {
+		return err
+	}
+	out := tabwriter.NewWriter(w, 0, 0, 2, ' ', 0)
+	found := false
+	for _, root := range roots {
+		packages, err := discover.Discover(root)
+		if err != nil {
+			return err
+		}
+		for _, pkg := range packages {
+			if !found {
+				fmt.Fprintln(out, "NAME\tPATH")
+				found = true
+			}
+			fmt.Fprintf(out, "%s\t%s\n", pluginListCell(pkg.Name), pluginListCell(filepath.Join(root, pkg.Root)))
+		}
+	}
+	if !found {
+		_, err := fmt.Fprintln(w, "(no plugins found)")
+		return err
+	}
+	return out.Flush()
+}
+
+func pluginListCell(s string) string {
+	if strings.ContainsFunc(s, unicode.IsControl) {
+		return strconv.Quote(s)
+	}
+	return s
 }
 
 // Keep the ID usable as a prefix for tool names across model providers.

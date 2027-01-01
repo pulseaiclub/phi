@@ -197,6 +197,19 @@ func loadConfig(global GlobalLayout, cwd string) (*Config, error) {
 // .phi/plugins plus the user-level ~/.phi/plugins.
 const pluginDirName = "plugins"
 
+// DiscoverPluginRoots resolves plugin paths without initializing Phi or requiring a model.
+func DiscoverPluginRoots() ([]string, error) {
+	p, err := resolveProject("")
+	if err != nil {
+		return nil, err
+	}
+	doc, err := ReadConfigDoc(p.global.ConfigFile())
+	if err != nil {
+		return nil, err
+	}
+	return resolvePluginRoots(p.global, doc.Plugins, p.root), nil
+}
+
 // resolvePluginRoots returns the ordered plugin roots. An explicit config
 // plugins key replaces discovery entirely: "~" expanded, blanks dropped.
 // Otherwise project .phi/plugins from cwd up to the enclosing git root come

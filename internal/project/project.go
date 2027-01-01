@@ -135,6 +135,17 @@ func ensureGlobalDirs(global GlobalLayout) error {
 // Discover resolves the phi workspace starting from startDir ("" = cwd) and
 // ensures the global directory layout exists.
 func Discover(startDir string) (*Project, error) {
+	p, err := resolveProject(startDir)
+	if err != nil {
+		return nil, err
+	}
+	if err := ensureGlobalDirs(p.global); err != nil {
+		return nil, err
+	}
+	return p, nil
+}
+
+func resolveProject(startDir string) (*Project, error) {
 	if startDir == "" {
 		var err error
 		startDir, err = os.Getwd()
@@ -151,8 +162,5 @@ func Discover(startDir string) (*Project, error) {
 		return nil, err
 	}
 	global := GlobalLayout{root: filepath.Join(home, ".phi")}
-	if err := ensureGlobalDirs(global); err != nil {
-		return nil, err
-	}
 	return &Project{root: absRoot, global: global}, nil
 }

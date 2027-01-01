@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -12,6 +13,44 @@ import (
 	"github.com/pulseaiclub/phi/internal/plugin/discover"
 	"github.com/pulseaiclub/phi/internal/plugin/loader"
 )
+
+func TestPluginList(t *testing.T) {
+	home, workspace := t.TempDir(), t.TempDir()
+	t.Setenv("HOME", home)
+	t.Setenv("USERPROFILE", home)
+	t.Chdir(workspace)
+	require.NoError(t, os.Mkdir(".git", 0o755))
+
+	var out strings.Builder
+	require.NoError(t, listPlugins(&out))
+	assert.Equal(t, "(no plugins found)\n", out.String())
+	assert.NoDirExists(t, filepath.Join(home, ".phi"))
+
+	cwd, err := os.Getwd()
+	require.NoError(t, err)
+	projectRoot := filepath.Join(cwd, ".phi", "plugins")
+	userRoot := filepath.Join(home, ".phi", "plugins")
+	makePlugin := func(root, name string) string {
+		t.Helper()
+		dir := filepath.Join(root, name)
+		entry := filepath.Join(dir, "src", name, "init.lua")
+		require.NoError(t, os.MkdirAll(filepath.Dir(entry), 0o755))
+		require.NoError(t, os.WriteFile(entry, []byte(`error("must not run")`), 0o644))
+		return dir
+	}
+	projectPlugin := makePlugin(projectRoot, "local")
+	userPlugin := makePlugin(userRoot, "shared")
+	require.NoError(t, os.MkdirAll(filepath.Join(projectRoot, "sdk", "src"), 0o755))
+	out.Reset()
+	require.NoError(t, listPlugins(&out))
+	assert.Equal(t, "NAME    PATH\nlocal   "+projectPlugin+"\nshared  "+userPlugin+"\n", out.String())
+
+	customPlugin := makePlugin(filepath.Join(home, "custom"), "other")
+	require.NoError(t, os.WriteFile(filepath.Join(home, ".phi", "config.yaml"), []byte("plugins: [~/custom]\n"), 0o644))
+	out.Reset()
+	require.NoError(t, listPlugins(&out))
+	assert.Equal(t, "NAME   PATH\nother  "+customPlugin+"\n", out.String())
+}
 
 func TestPluginInitCreatesLoadablePackage(t *testing.T) {
 	pluginsRoot := t.TempDir()
