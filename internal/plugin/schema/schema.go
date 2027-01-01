@@ -292,7 +292,10 @@ func (s *Schema) Parameters() (*core.FunctionParameters, error) {
 }
 
 func schemaDefinition(s *Schema) map[string]any {
-	definition := map[string]any{"type": s.kind}
+	definition := map[string]any{}
+	if kind := s.jsonType(); kind != "" {
+		definition["type"] = kind
+	}
 	if s.description != "" {
 		definition["description"] = s.description
 	}
@@ -317,6 +320,32 @@ func schemaDefinition(s *Schema) map[string]any {
 		}
 	}
 	return definition
+}
+
+// jsonType is the JSON Schema type for the schema. An enum carries the type of
+// its values so providers accept the schema; a mixed-type enum omits type,
+// since the enum list alone already constrains the values.
+func (s *Schema) jsonType() string {
+	if s.kind != "enum" {
+		return s.kind
+	}
+	var kind string
+	for _, value := range s.enum {
+		var t string
+		switch value.(type) {
+		case string:
+			t = "string"
+		case bool:
+			t = "boolean"
+		case float64:
+			t = "number"
+		}
+		if t == "" || (kind != "" && kind != t) {
+			return ""
+		}
+		kind = t
+	}
+	return kind
 }
 
 func (s *Schema) Decode(raw json.RawMessage) (lug.Value, error) {

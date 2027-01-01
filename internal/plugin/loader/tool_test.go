@@ -47,7 +47,7 @@ return M
 		"description": "the value",
 	}, tool.Definition.Params.Properties["value"])
 	assert.Equal(t, map[string]any{
-		"type":        "enum",
+		"type":        "string",
 		"description": "mode",
 		"enum":        []any{"fast", "slow"},
 	}, tool.Definition.Params.Properties["mode"])
