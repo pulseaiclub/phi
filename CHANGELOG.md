@@ -40,6 +40,7 @@ This project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.htm
 
 ### Fixed
 
+- Lua plugins install dependencies in their own `.lug` directory, independent of the launch directory and other plugins.
 - Lua plugin tools publish valid JSON Schema for enum arguments.
 - Concurrent calls to a Lua plugin tool no longer race when it returns a shared result table.
 - The status indicator no longer goes blank while waiting for the model's reply
