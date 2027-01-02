@@ -3,7 +3,6 @@ package install
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
@@ -15,14 +14,10 @@ import (
 	"github.com/pulseaiclub/phi/internal/plugin/discover"
 )
 
-const recordFile = ".phi-install.json"
-
-// Record describes an installed copy. Path is derived from its current location.
+// Record describes an installed copy.
 type Record struct {
-	ID     string `json:"id"`
-	Source string `json:"source"`
-	Commit string `json:"commit,omitempty"`
-	Path   string `json:"-"`
+	ID   string
+	Path string
 }
 
 func Install(ctx context.Context, root, source string) (Record, error) {
@@ -30,16 +25,16 @@ func Install(ctx context.Context, root, source string) (Record, error) {
 	if err != nil {
 		return Record{}, err
 	}
-	record := Record{Source: source}
+	record := Record{}
 	remote := strings.Contains(source, "://") || strings.HasPrefix(source, "github:")
 	if !remote {
-		if record.Source, err = filepath.Abs(source); err != nil {
+		if source, err = filepath.Abs(source); err != nil {
 			return Record{}, err
 		}
-		if record.Source, err = filepath.EvalSymlinks(record.Source); err != nil {
-			return Record{}, fmt.Errorf("resolve plugin source %q: %w", source, err)
+		if source, err = filepath.EvalSymlinks(source); err != nil {
+			return Record{}, fmt.Errorf("resolve plugin source: %w", err)
 		}
-		if err := checkSource(record.Source, root); err != nil {
+		if err := checkSource(source, root); err != nil {
 			return Record{}, err
 		}
 	}
@@ -58,11 +53,10 @@ func Install(ctx context.Context, root, source string) (Record, error) {
 	}
 	defer os.RemoveAll(stage)
 
-	input := record.Source
+	input := source
 	if remote {
 		input = filepath.Join(stage, "checkout")
-		record.Commit, err = checkout(ctx, source, input)
-		if err != nil {
+		if _, err := checkout(ctx, source, input); err != nil {
 			return Record{}, err
 		}
 	}
@@ -72,26 +66,19 @@ func Install(ctx context.Context, root, source string) (Record, error) {
 		return Record{}, err
 	}
 	record.Path = filepath.Join(root, record.ID)
-	data, err := json.Marshal(record)
-	if err != nil {
-		return Record{}, err
-	}
-	if err := os.WriteFile(filepath.Join(staged, recordFile), data, 0o600); err != nil {
-		return Record{}, fmt.Errorf("write install record: %w", err)
-	}
 
 	if err := withPluginLock(root, record.ID, func() error {
 		if err := ctx.Err(); err != nil {
 			return err
 		}
-		return publish(root, staged, record)
+		return publish(staged, record)
 	}); err != nil {
 		return Record{}, fmt.Errorf("install plugin %q: %w", record.ID, err)
 	}
 	return record, nil
 }
 
-func publish(root, staged string, record Record) (err error) {
+func publish(staged string, record Record) (err error) {
 	entries, err := os.ReadDir(staged)
 	if err != nil {
 		return err
@@ -119,20 +106,7 @@ func publish(root, staged string, record Record) (err error) {
 		}
 	}
 
-	// A hard-linked receipt marks the installed copy, not manually copied metadata.
-	receipt := receiptPath(root, record.ID)
-	if info, err := os.Lstat(receipt); err == nil && info.Mode().IsRegular() {
-		if err := os.Remove(receipt); err != nil {
-			return fmt.Errorf("remove stale install receipt: %w", err)
-		}
-	}
-	if err := os.Link(filepath.Join(record.Path, recordFile), receipt); err != nil {
-		return fmt.Errorf("create install receipt %q: %w", receipt, err)
-	}
-	if err := os.Rename(filepath.Join(staged, "src"), filepath.Join(record.Path, "src")); err != nil {
-		return errors.Join(err, os.Remove(receipt))
-	}
-	return nil
+	return os.Rename(filepath.Join(staged, "src"), filepath.Join(record.Path, "src"))
 }
 
 func checkSource(source, root string) error {
@@ -188,7 +162,7 @@ func stagePlugin(ctx context.Context, input, staged string) (string, error) {
 		if err := ctx.Err(); err != nil {
 			return err
 		}
-		if strings.EqualFold(entry.Name(), ".git") || strings.EqualFold(path, recordFile) {
+		if strings.EqualFold(entry.Name(), ".git") || strings.EqualFold(path, ".phi-install.json") {
 			if entry.IsDir() {
 				return fs.SkipDir
 			}
@@ -254,59 +228,6 @@ func validateID(id string) error {
 	return discover.Validate([]discover.Package{{Name: id, Root: id}})
 }
 
-func receiptPath(root, id string) string {
-	return filepath.Join(root, ".phi-managed-"+id)
-}
-
-func Read(root, id string) (Record, error) {
-	if err := validateID(id); err != nil {
-		return Record{}, err
-	}
-	root, err := filepath.EvalSymlinks(root)
-	if err != nil {
-		return Record{}, err
-	}
-	path, err := filepath.Abs(filepath.Join(root, id))
-	if err != nil {
-		return Record{}, err
-	}
-	info, err := os.Lstat(path)
-	if err != nil {
-		return Record{}, err
-	}
-	if !info.IsDir() {
-		return Record{}, fs.ErrNotExist
-	}
-	pkg, err := os.OpenRoot(path)
-	if err != nil {
-		return Record{}, err
-	}
-	defer pkg.Close()
-	info, err = pkg.Lstat(recordFile)
-	if err != nil {
-		return Record{}, err
-	}
-	receipt, err := os.Lstat(receiptPath(root, id))
-	if err != nil {
-		return Record{}, err
-	}
-	if !info.Mode().IsRegular() || !os.SameFile(info, receipt) {
-		return Record{}, fs.ErrNotExist
-	}
-	data, err := pkg.ReadFile(recordFile)
-	if err != nil {
-		return Record{}, err
-	}
-	record := Record{Path: path}
-	if err := json.Unmarshal(data, &record); err != nil {
-		return Record{}, fmt.Errorf("read install record for %q: %w", id, err)
-	}
-	if record.ID != id || record.Source == "" {
-		return Record{}, fmt.Errorf("invalid install record for %q", id)
-	}
-	return record, nil
-}
-
 func Remove(root, id string) error {
 	if err := validateID(id); err != nil {
 		return err
@@ -316,16 +237,18 @@ func Remove(root, id string) error {
 		if err != nil {
 			return err
 		}
-		record, err := Read(root, id)
-		if err != nil {
-			return err
+		if !original.IsDir() {
+			return fmt.Errorf("plugin %q is not a directory in %q", id, root)
+		}
+		if _, err := os.Stat(filepath.Join(root, id, "src", id, "init.lua")); err != nil {
+			return fmt.Errorf("plugin %q has no entry file in %q: %w", id, root, err)
 		}
 		stage, err := os.MkdirTemp(root, ".phi-remove-")
 		if err != nil {
 			return err
 		}
 		detached := filepath.Join(stage, "package")
-		if err := os.Rename(record.Path, detached); err != nil {
+		if err := os.Rename(filepath.Join(root, id), detached); err != nil {
 			_ = os.Remove(stage)
 			return err
 		}
@@ -333,21 +256,11 @@ func Remove(root, id string) error {
 		if err != nil || !os.SameFile(original, current) {
 			return fmt.Errorf("plugin directory changed during removal; files preserved at %q", detached)
 		}
-		if err := os.Remove(receiptPath(root, id)); err != nil && !errors.Is(err, os.ErrNotExist) {
-			return fmt.Errorf("plugin detached; files preserved at %q: %w", detached, err)
-		}
 		if err := os.RemoveAll(stage); err != nil {
 			return fmt.Errorf("plugin detached; clean up %q: %w", stage, err)
 		}
 		return nil
 	})
-	if errors.Is(err, os.ErrNotExist) {
-		return fmt.Errorf(
-			"plugin %q is not managed by Phi in %q; only copies installed by 'phi plugin install' can be removed",
-			id,
-			root,
-		)
-	}
 	if err != nil {
 		return fmt.Errorf("remove plugin %q: %w", id, err)
 	}

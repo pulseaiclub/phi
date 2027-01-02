@@ -17,14 +17,12 @@ func TestInstallCopiesPluginWithoutLoadingLua(t *testing.T) {
 	entry := writeEntry(t, source, "example")
 	writePluginFile(t, filepath.Join(source, "assets", "sample.txt"), "asset")
 	writePluginFile(t, filepath.Join(source, ".git", "config"), "git config")
-	writePluginFile(t, filepath.Join(source, recordFile), "not an install record")
 
 	record, err := Install(t.Context(), root, source)
 	require.NoError(t, err)
 	assert.Equal(t, "example", record.ID)
-	installed, err := Read(root, "example")
-	require.NoError(t, err)
-	assert.Equal(t, record, installed)
+	assert.NoFileExists(t, filepath.Join(record.Path, ".phi-install.json"))
+	assert.NoFileExists(t, filepath.Join(root, ".phi-managed-example"))
 	assert.NoDirExists(t, filepath.Join(record.Path, ".git"))
 	asset, err := os.ReadFile(filepath.Join(record.Path, "assets", "sample.txt"))
 	require.NoError(t, err)
@@ -79,31 +77,29 @@ func TestInstallRejectsDestinationWithinSource(t *testing.T) {
 	assert.NoDirExists(t, "dest")
 }
 
-func TestRemoveRefusesReplacementWithCopiedRecord(t *testing.T) {
-	root, source := t.TempDir(), t.TempDir()
-	writeEntry(t, source, "example")
-	record, err := Install(t.Context(), root, source)
-	require.NoError(t, err)
-	metadata, err := os.ReadFile(filepath.Join(record.Path, recordFile))
-	require.NoError(t, err)
-	require.NoError(t, os.RemoveAll(record.Path))
-	entry := writeEntry(t, record.Path, record.ID)
-	writePluginFile(t, filepath.Join(record.Path, recordFile), string(metadata))
-	require.ErrorContains(t, Remove(root, record.ID), "not managed")
-	assert.FileExists(t, entry)
-
-	require.NoError(t, os.RemoveAll(record.Path))
-	_, err = Install(t.Context(), root, source)
-	require.NoError(t, err)
-	require.NoError(t, Remove(root, record.ID))
-}
-
-func TestRemoveRefusesManualCopiesAndUnsafeIDs(t *testing.T) {
+func TestRemoveManualCopyAndRejectsUnsafeIDs(t *testing.T) {
 	root := t.TempDir()
 	entry := writeEntry(t, filepath.Join(root, "manual"), "manual")
-	require.ErrorContains(t, Remove(root, "manual"), "not managed")
 	require.Error(t, Remove(root, "../manual"))
 	assert.FileExists(t, entry)
+	require.NoError(t, Remove(root, "manual"))
+	assert.NoDirExists(t, filepath.Join(root, "manual"))
+}
+
+func TestRemoveRefusesSymlinkAndNonPluginDirectory(t *testing.T) {
+	root := t.TempDir()
+	target := filepath.Join(t.TempDir(), "target")
+	entry := writeEntry(t, target, "linked")
+	if err := os.Symlink(target, filepath.Join(root, "linked")); err != nil {
+		t.Skipf("create symlink: %v", err)
+	}
+	require.ErrorContains(t, Remove(root, "linked"), "not a directory")
+	assert.FileExists(t, entry)
+
+	other := filepath.Join(root, "other")
+	require.NoError(t, os.Mkdir(other, 0o755))
+	require.ErrorContains(t, Remove(root, "other"), "no entry file")
+	assert.DirExists(t, other)
 }
 
 func writeEntry(t *testing.T, dir, id string) string {

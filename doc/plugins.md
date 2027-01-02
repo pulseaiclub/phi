@@ -21,10 +21,10 @@ repository's default branch at its current commit. Remote installs require `git`
 (or `github:owner/repo`); local installs copy the directory without modifying the original.
 Each source must have one `src/<id>/init.lua` entry.
 
-Phi installs a managed copy under `~/.phi/plugins/<id>` and refuses to overwrite an existing directory.
+Phi installs a copy under `~/.phi/plugins/<id>` and refuses to overwrite an existing directory.
 If custom `plugins` paths exclude that root, include `~/.phi/plugins` in your configuration before installing.
-`remove` takes the plugin ID and removes only the managed user copy, not manually created plugins or
-project copies. Restart Phi after installing or removing a plugin.
+`remove` deletes the named plugin directory under `~/.phi/plugins`, including manually placed copies;
+it does not delete the original source or project copies. Restart Phi after installing or removing a plugin.
 
 Installation does not run Lua or automatically install `.rockspec` dependencies. Plugin code can still
 use lug's `pkg.add` for compatible pure-Lua dependencies. Plugins are not sandboxed: install only sources
@@ -51,8 +51,7 @@ If you configured custom `plugins` paths, put the plugin directory under one of 
 
 Run `phi plugin list` to see plugin directory names and paths for the current project.
 It scans the default project and user roots, or the roots configured under `plugins` in
-`~/.phi/config.yaml`. Managed copies show their installation source and, for Git, the resolved commit.
-The list is based on `src/<id>/init.lua` entries: it does not run Lua or check whether a plugin can load,
+`~/.phi/config.yaml`. The list is based on `src/<id>/init.lua` entries: it does not run Lua or check whether a plugin can load,
 and it does not require a configured model.
 
 ## SDK

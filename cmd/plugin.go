@@ -50,8 +50,8 @@ var pluginInstallCommand = cli.Command{
 var pluginRemoveCommand = cli.Command{
 	Name:    "remove",
 	ArgsUse: "<id>",
-	Desc:    "remove a managed Lua plugin from ~/.phi/plugins",
-	Long:    "Removes only copies installed by 'phi plugin install'. Restart Phi after removing.",
+	Desc:    "remove a Lua plugin directory from ~/.phi/plugins",
+	Long:    "Removes the plugin directory, including manually placed copies, but never its original source. Restart Phi after removing.",
 }
 
 func init() {
@@ -115,22 +115,10 @@ func listPlugins(w io.Writer) error {
 		}
 		for _, pkg := range packages {
 			if !found {
-				fmt.Fprintln(out, "NAME\tPATH\tSTATUS\tSOURCE\tCOMMIT")
+				fmt.Fprintln(out, "NAME\tPATH")
 				found = true
 			}
-			status, source, commit := "manual", "-", "-"
-			record, err := install.Read(root, pkg.Name)
-			switch {
-			case err == nil:
-				status, source = "managed", pluginListCell(record.Source)
-				if record.Commit != "" {
-					commit = pluginListCell(record.Commit)
-				}
-			case !errors.Is(err, os.ErrNotExist):
-				status = "unknown"
-			}
-			fmt.Fprintf(out, "%s\t%s\t%s\t%s\t%s\n",
-				pluginListCell(pkg.Name), pluginListCell(filepath.Join(root, pkg.Root)), status, source, commit)
+			fmt.Fprintf(out, "%s\t%s\n", pluginListCell(pkg.Name), pluginListCell(filepath.Join(root, pkg.Root)))
 		}
 	}
 	if !found {

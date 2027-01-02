@@ -46,9 +46,9 @@ func TestPluginList(t *testing.T) {
 	require.NoError(t, listPlugins(&out))
 	lines := strings.Split(strings.TrimSpace(out.String()), "\n")
 	require.Len(t, lines, 3)
-	assert.Equal(t, []string{"NAME", "PATH", "STATUS", "SOURCE", "COMMIT"}, strings.Fields(lines[0]))
-	assert.Equal(t, []string{"local", projectPlugin, "manual", "-", "-"}, strings.Fields(lines[1]))
-	assert.Equal(t, []string{"shared", userPlugin, "manual", "-", "-"}, strings.Fields(lines[2]))
+	assert.Equal(t, []string{"NAME", "PATH"}, strings.Fields(lines[0]))
+	assert.Equal(t, []string{"local", projectPlugin}, strings.Fields(lines[1]))
+	assert.Equal(t, []string{"shared", userPlugin}, strings.Fields(lines[2]))
 
 	customPlugin := makePlugin(filepath.Join(home, "custom"), "other")
 	require.NoError(t, os.WriteFile(filepath.Join(home, ".phi", "config.yaml"), []byte("plugins: [~/custom]\n"), 0o644))
@@ -56,7 +56,7 @@ func TestPluginList(t *testing.T) {
 	require.NoError(t, listPlugins(&out))
 	lines = strings.Split(strings.TrimSpace(out.String()), "\n")
 	require.Len(t, lines, 2)
-	assert.Equal(t, []string{"other", customPlugin, "manual", "-", "-"}, strings.Fields(lines[1]))
+	assert.Equal(t, []string{"other", customPlugin}, strings.Fields(lines[1]))
 }
 
 func TestPluginInstallAndRemove(t *testing.T) {
@@ -84,17 +84,11 @@ func TestPluginInstallAndRemove(t *testing.T) {
 	require.NoError(t, err)
 	require.Equal(t, []discover.Package{{Name: id, Root: id}}, packages)
 
-	canonicalSource, err := filepath.EvalSymlinks(source)
-	require.NoError(t, err)
 	var out strings.Builder
 	require.NoError(t, listPlugins(&out))
 	lines := strings.Split(strings.TrimSpace(out.String()), "\n")
 	require.Len(t, lines, 2)
-	assert.Equal(
-		t,
-		[]string{id, filepath.Join(userRoot, id), "managed", canonicalSource, "-"},
-		strings.Fields(lines[1]),
-	)
+	assert.Equal(t, []string{id, filepath.Join(userRoot, id)}, strings.Fields(lines[1]))
 	require.ErrorContains(t, root().Dispatch(args), "already exists")
 
 	configPath := filepath.Join(phiHome, "config.yaml")
@@ -112,7 +106,7 @@ func TestPluginInstallAndRemove(t *testing.T) {
 	assert.Equal(t, config, data)
 }
 
-func TestPluginRemoveRefusesManualPlugin(t *testing.T) {
+func TestPluginRemoveManualPlugin(t *testing.T) {
 	home := t.TempDir()
 	t.Setenv("HOME", home)
 	t.Setenv("USERPROFILE", home)
@@ -120,8 +114,8 @@ func TestPluginRemoveRefusesManualPlugin(t *testing.T) {
 	require.NoError(t, os.MkdirAll(filepath.Dir(entry), 0o755))
 	require.NoError(t, os.WriteFile(entry, []byte("return {}\n"), 0o644))
 
-	require.ErrorContains(t, root().Dispatch([]string{"plugin", "remove", "manual"}), "not managed")
-	assert.FileExists(t, entry)
+	require.NoError(t, root().Dispatch([]string{"plugin", "remove", "manual"}))
+	assert.NoFileExists(t, entry)
 }
 
 func TestPluginInstallAndRemoveUsage(t *testing.T) {
