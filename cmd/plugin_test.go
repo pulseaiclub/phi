@@ -7,6 +7,7 @@ import (
 	"strings"
 	"testing"
 
+	cli "github.com/pulseaiclub/pli"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
@@ -43,13 +44,91 @@ func TestPluginList(t *testing.T) {
 	require.NoError(t, os.MkdirAll(filepath.Join(projectRoot, "sdk", "src"), 0o755))
 	out.Reset()
 	require.NoError(t, listPlugins(&out))
-	assert.Equal(t, "NAME    PATH\nlocal   "+projectPlugin+"\nshared  "+userPlugin+"\n", out.String())
+	lines := strings.Split(strings.TrimSpace(out.String()), "\n")
+	require.Len(t, lines, 3)
+	assert.Equal(t, []string{"NAME", "PATH"}, strings.Fields(lines[0]))
+	assert.Equal(t, []string{"local", projectPlugin}, strings.Fields(lines[1]))
+	assert.Equal(t, []string{"shared", userPlugin}, strings.Fields(lines[2]))
 
 	customPlugin := makePlugin(filepath.Join(home, "custom"), "other")
 	require.NoError(t, os.WriteFile(filepath.Join(home, ".phi", "config.yaml"), []byte("plugins: [~/custom]\n"), 0o644))
 	out.Reset()
 	require.NoError(t, listPlugins(&out))
-	assert.Equal(t, "NAME   PATH\nother  "+customPlugin+"\n", out.String())
+	lines = strings.Split(strings.TrimSpace(out.String()), "\n")
+	require.Len(t, lines, 2)
+	assert.Equal(t, []string{"other", customPlugin}, strings.Fields(lines[1]))
+}
+
+func TestPluginInstallAndRemove(t *testing.T) {
+	home, workspace := t.TempDir(), t.TempDir()
+	t.Setenv("HOME", home)
+	t.Setenv("USERPROFILE", home)
+	t.Chdir(workspace)
+	require.NoError(t, os.Mkdir(".git", 0o755))
+	const id = "my-plugin"
+	source := filepath.Join(workspace, "local-source")
+	entry := filepath.Join(source, "src", id, "init.lua")
+	require.NoError(t, os.MkdirAll(filepath.Dir(entry), 0o755))
+	require.NoError(t, os.WriteFile(entry, []byte(`return { id = "my-plugin", api = 1, version = "1.0.0" }`), 0o644))
+
+	args := []string{"plugin", "install", "./local-source"}
+	require.NoError(t, root().Dispatch(args))
+	phiHome := filepath.Join(home, ".phi")
+	userRoot := filepath.Join(phiHome, "plugins")
+	entries, err := os.ReadDir(phiHome)
+	require.NoError(t, err)
+	require.Len(t, entries, 1)
+	assert.Equal(t, "plugins", entries[0].Name())
+	assert.NoDirExists(t, filepath.Join(workspace, ".phi"))
+	packages, err := discover.Discover(userRoot)
+	require.NoError(t, err)
+	require.Equal(t, []discover.Package{{Name: id, Root: id}}, packages)
+
+	var out strings.Builder
+	require.NoError(t, listPlugins(&out))
+	lines := strings.Split(strings.TrimSpace(out.String()), "\n")
+	require.Len(t, lines, 2)
+	assert.Equal(t, []string{id, filepath.Join(userRoot, id)}, strings.Fields(lines[1]))
+	require.ErrorContains(t, root().Dispatch(args), "already exists")
+
+	configPath := filepath.Join(phiHome, "config.yaml")
+	config := []byte("# Do not rewrite this\nplugins: [~/custom]\n")
+	require.NoError(t, os.WriteFile(configPath, config, 0o644))
+	err = root().Dispatch(args)
+	require.ErrorContains(t, err, "exclude")
+	assert.ErrorContains(t, err, "add it to the plugins list")
+	require.NoError(t, root().Dispatch([]string{"plugin", "remove", id}))
+	assert.NoDirExists(t, filepath.Join(userRoot, id))
+	assert.NoDirExists(t, filepath.Join(home, "custom"))
+	assert.FileExists(t, entry)
+	data, err := os.ReadFile(configPath)
+	require.NoError(t, err)
+	assert.Equal(t, config, data)
+}
+
+func TestPluginRemoveManualPlugin(t *testing.T) {
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	t.Setenv("USERPROFILE", home)
+	entry := filepath.Join(home, ".phi", "plugins", "manual", "src", "manual", "init.lua")
+	require.NoError(t, os.MkdirAll(filepath.Dir(entry), 0o755))
+	require.NoError(t, os.WriteFile(entry, []byte("return {}\n"), 0o644))
+
+	require.NoError(t, root().Dispatch([]string{"plugin", "remove", "manual"}))
+	assert.NoFileExists(t, entry)
+}
+
+func TestPluginInstallAndRemoveUsage(t *testing.T) {
+	for _, args := range [][]string{
+		{"plugin", "install"},
+		{"plugin", "install", "one", "two"},
+		{"plugin", "install", "one", "--ref", "main"},
+		{"plugin", "remove"},
+		{"plugin", "remove", "one", "two"},
+	} {
+		var usage *cli.UsageError
+		require.ErrorAs(t, root().Dispatch(args), &usage)
+	}
 }
 
 func TestPluginInitCreatesLoadablePackage(t *testing.T) {

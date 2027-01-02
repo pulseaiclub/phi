@@ -1,6 +1,7 @@
 package project
 
 import (
+	"cmp"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -209,6 +210,67 @@ func DiscoverPluginRoots() ([]string, error) {
 	}
 	return resolvePluginRoots(p.global, doc.Plugins, p.root), nil
 }
+
+// UserPluginRoot returns the default install and remove target without reading config or creating directories.
+func UserPluginRoot() (string, error) {
+	p, err := resolveProject("")
+	if err != nil {
+		return "", err
+	}
+	return p.global.PluginsDir(), nil
+}
+
+// PluginInstallRoot returns the user plugin root if the active config permits loading it.
+func PluginInstallRoot() (string, error) {
+	p, err := resolveProject("")
+	if err != nil {
+		return "", err
+	}
+	configPath := p.global.ConfigFile()
+	doc, err := ReadConfigDoc(configPath)
+	if err != nil {
+		return "", err
+	}
+	root := p.global.PluginsDir()
+	if len(doc.Plugins) == 0 {
+		return root, nil
+	}
+	for _, configured := range resolvePluginRoots(p.global, doc.Plugins, p.root) {
+		if samePluginRoot(root, configured) {
+			return root, nil
+		}
+	}
+	// %s, not %q: %q escapes path separators, so Windows paths are not copy-pasteable.
+	return "", fmt.Errorf(
+		"custom plugins paths in %s exclude %s; add it to the plugins list before installing",
+		configPath,
+		root,
+	)
+}
+
+func samePluginRoot(a, b string) bool {
+	for a != b {
+		left, leftErr := os.Stat(a)
+		right, rightErr := os.Stat(b)
+		if leftErr == nil && rightErr == nil {
+			return os.SameFile(left, right)
+		}
+		if !os.IsNotExist(leftErr) || !os.IsNotExist(rightErr) {
+			return false
+		}
+		// Missing suffixes can match if their existing parents are aliases.
+		// Split without cleaning: a symlink followed by '..' may change the parent.
+		parentA, baseA := filepath.Split(strings.TrimRightFunc(a, isPathSeparator))
+		parentB, baseB := filepath.Split(strings.TrimRightFunc(b, isPathSeparator))
+		if baseA != baseB {
+			return false
+		}
+		a, b = cmp.Or(parentA, "."), cmp.Or(parentB, ".")
+	}
+	return true
+}
+
+func isPathSeparator(r rune) bool { return r == '/' || r == filepath.Separator }
 
 // resolvePluginRoots returns the ordered plugin roots. An explicit config
 // plugins key replaces discovery entirely: "~" expanded, blanks dropped.

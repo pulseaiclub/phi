@@ -7,6 +7,29 @@ source tree with an `init.lua` entry that returns a module table (`id`, `api`, `
 `tooldef.Tool` values; Lua callbacks run inside the host process, serialized per runtime, with contexts
 propagated from the caller.
 
+## Install or remove a plugin
+
+```sh
+phi plugin install https://github.com/acme/my-plugin@v1.2.0
+phi plugin install ./my-plugin
+phi plugin list
+phi plugin remove my-plugin
+```
+
+Use `@<tag>` or `@<full-commit>` to select an exact Git version. Without a version, Phi installs the
+repository's default branch at its current commit. Remote installs require `git` and a public HTTPS URL
+(or `github:owner/repo`); local installs copy the directory without modifying the original.
+Each source must have one `src/<id>/init.lua` entry.
+
+Phi installs a copy under `~/.phi/plugins/<id>` and refuses to overwrite an existing directory.
+If custom `plugins` paths exclude that root, include `~/.phi/plugins` in your configuration before installing.
+`remove` deletes the named plugin directory under `~/.phi/plugins`, including manually placed copies;
+it does not delete the original source or project copies. Restart Phi after installing or removing a plugin.
+
+Installation does not run Lua or automatically install `.rockspec` dependencies. Plugin code can still
+use lug's `pkg.add` for compatible pure-Lua dependencies. Plugins are not sandboxed: install only sources
+and dependencies you trust.
+
 ## Create a plugin
 
 With the default plugin paths, Phi discovers project plugins under `.phi/plugins` on startup:
@@ -28,8 +51,8 @@ If you configured custom `plugins` paths, put the plugin directory under one of 
 
 Run `phi plugin list` to see plugin directory names and paths for the current project.
 It scans the default project and user roots, or the roots configured under `plugins` in
-`~/.phi/config.yaml`. The list is based on `src/<id>/init.lua` entries: it does not run
-Lua or check whether a plugin can load, and it does not require a configured model.
+`~/.phi/config.yaml`. The list is based on `src/<id>/init.lua` entries: it does not run Lua or check whether a plugin can load,
+and it does not require a configured model.
 
 ## SDK
 

@@ -1,10 +1,12 @@
 package main
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"io"
 	"os"
+	"os/signal"
 	"path/filepath"
 	"regexp"
 	"strconv"
@@ -15,6 +17,7 @@ import (
 	cli "github.com/pulseaiclub/pli"
 
 	"github.com/pulseaiclub/phi/internal/plugin/discover"
+	"github.com/pulseaiclub/phi/internal/plugin/install"
 	"github.com/pulseaiclub/phi/internal/project"
 )
 
@@ -36,6 +39,21 @@ var pluginListCommand = cli.Command{
 	Long: "Scans the configured plugin directories without running Lua code.",
 }
 
+var pluginInstallCommand = cli.Command{
+	Name:    "install",
+	ArgsUse: "<source>",
+	Desc:    "install a Lua plugin into ~/.phi/plugins",
+	Long: "Copies a local directory or Git source without running Lua code. " +
+		"Use @<tag> or @<full-commit> to select a Git version. Restart Phi after installing.",
+}
+
+var pluginRemoveCommand = cli.Command{
+	Name:    "remove",
+	ArgsUse: "<id>",
+	Desc:    "remove a Lua plugin directory from ~/.phi/plugins",
+	Long:    "Removes the plugin directory, including manually placed copies, but never its original source. Restart Phi after removing.",
+}
+
 func init() {
 	pluginListCommand.Run = func(args []string, _ cli.Flags) error {
 		if err := rejectArgs(&pluginListCommand, args); err != nil {
@@ -49,7 +67,38 @@ func init() {
 		}
 		return initPlugin()
 	}
-	pluginCommand.Add(&pluginInitCommand, &pluginListCommand)
+	pluginInstallCommand.Run = func(args []string, _ cli.Flags) error {
+		if len(args) != 1 {
+			return pluginInstallCommand.Usagef("expected one plugin source")
+		}
+		root, err := project.PluginInstallRoot()
+		if err != nil {
+			return err
+		}
+		ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt)
+		defer stop()
+		record, err := install.Install(ctx, root, args[0])
+		if err != nil {
+			return err
+		}
+		fmt.Printf("Installed plugin %q at %q. Restart Phi to load it.\n", record.ID, record.Path)
+		return nil
+	}
+	pluginRemoveCommand.Run = func(args []string, _ cli.Flags) error {
+		if len(args) != 1 {
+			return pluginRemoveCommand.Usagef("expected one plugin ID")
+		}
+		root, err := project.UserPluginRoot()
+		if err != nil {
+			return err
+		}
+		if err := install.Remove(root, args[0]); err != nil {
+			return err
+		}
+		fmt.Printf("Removed plugin %q. Restart Phi to unload it.\n", args[0])
+		return nil
+	}
+	pluginCommand.Add(&pluginInitCommand, &pluginListCommand, &pluginInstallCommand, &pluginRemoveCommand)
 }
 
 func listPlugins(w io.Writer) error {

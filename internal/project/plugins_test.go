@@ -91,3 +91,73 @@ func TestResolvePluginRoots(t *testing.T) {
 		resolvePluginRoots(global, []string{"~/custom-plugins", " ", "", "/abs/root"}, nested),
 	)
 }
+
+func TestPluginInstallRoot(t *testing.T) {
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	t.Setenv("USERPROFILE", home)
+	phiHome := filepath.Join(home, ".phi")
+	want := filepath.Join(phiHome, "plugins")
+	root, err := PluginInstallRoot()
+	require.NoError(t, err)
+	assert.Equal(t, want, root)
+	assert.NoDirExists(t, phiHome)
+
+	require.NoError(t, os.Mkdir(phiHome, 0o755))
+	config := filepath.Join(phiHome, "config.yaml")
+	t.Chdir(home)
+	for _, paths := range []string{"[]", "[ ~/.phi/./plugins/ ]", "[~/custom, ~/.phi/plugins]", "[.phi/plugins]"} {
+		require.NoError(t, os.WriteFile(config, []byte("plugins: "+paths+"\n"), 0o644))
+		root, err := PluginInstallRoot()
+		require.NoError(t, err)
+		assert.Equal(t, want, root)
+		assert.NoDirExists(t, want)
+	}
+
+	require.NoError(t, os.WriteFile(config, []byte("plugins: [' ', ~/custom]\n"), 0o644))
+	_, err = PluginInstallRoot()
+	require.ErrorContains(t, err, "exclude")
+	assert.ErrorContains(t, err, config)
+	assert.ErrorContains(t, err, want)
+}
+
+func TestPluginInstallRootAcceptsSymlinkAlias(t *testing.T) {
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	t.Setenv("USERPROFILE", home)
+	phiHome := filepath.Join(home, ".phi")
+	require.NoError(t, os.Mkdir(phiHome, 0o755))
+	if err := os.Symlink(phiHome, filepath.Join(home, "alias")); err != nil {
+		t.Skipf("cannot create symlink: %v", err)
+	}
+	require.NoError(
+		t,
+		os.WriteFile(filepath.Join(phiHome, "config.yaml"), []byte("plugins: [~/alias/plugins]\n"), 0o644),
+	)
+	root, err := PluginInstallRoot()
+	require.NoError(t, err)
+	assert.Equal(t, filepath.Join(phiHome, "plugins"), root)
+	assert.NoDirExists(t, root)
+}
+
+func TestPluginInstallRootRejectsDifferentSymlinkParent(t *testing.T) {
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	t.Setenv("USERPROFILE", home)
+	phiHome := filepath.Join(home, ".phi")
+	require.NoError(t, os.Mkdir(phiHome, 0o755))
+	other := filepath.Join(home, "other", "subdir")
+	require.NoError(t, os.MkdirAll(other, 0o755))
+	if err := os.Symlink(other, filepath.Join(phiHome, "alias")); err != nil {
+		t.Skipf("cannot create symlink: %v", err)
+	}
+	t.Chdir(phiHome)
+	if info, err := os.Stat("alias/.."); err != nil || !info.IsDir() {
+		t.Skip("filesystem does not resolve symlink parents")
+	} else if expected, err := os.Stat(filepath.Dir(other)); err != nil || !os.SameFile(info, expected) {
+		t.Skip("filesystem cleans symlink paths before resolution")
+	}
+	require.NoError(t, os.WriteFile("config.yaml", []byte("plugins: [alias/../plugins]\n"), 0o644))
+	_, err := PluginInstallRoot()
+	require.ErrorContains(t, err, "exclude")
+}
