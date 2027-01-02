@@ -95,12 +95,6 @@ func (r *PluginRuntime) Close() error {
 	return r.closeErr
 }
 
-func Call(r *PluginRuntime, ctx context.Context, fn lug.Value, args ...lug.Value) ([]lug.Value, error) {
-	return Locked(r, ctx, func(_ *lug.Env) ([]lug.Value, error) {
-		return lug.CallErr(r.Env, fn, args...)
-	})
-}
-
 func Locked(
 	r *PluginRuntime,
 	ctx context.Context,

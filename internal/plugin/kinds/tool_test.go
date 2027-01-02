@@ -3,9 +3,11 @@ package kinds
 import (
 	"encoding/json"
 	"strings"
+	"sync"
 	"testing"
 
 	"github.com/pulseaiclub/lug"
+	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
 	pluginruntime "github.com/pulseaiclub/phi/internal/plugin/runtime"
@@ -39,6 +41,32 @@ return {
 	result, err := tool.Run(t.Context(), json.RawMessage(`{"value":"ok","extra":{"label":"kept"}}`))
 	require.NoError(t, err)
 	require.Equal(t, "ok:kept:1", result.Content)
+}
+
+func TestPluginToolDetachesSharedTableResult(t *testing.T) {
+	env := lug.New()
+	runtime := &pluginruntime.PluginRuntime{Env: env}
+	t.Cleanup(func() { require.NoError(t, runtime.Close()) })
+	values, err := lug.DoString(env, `
+local result = {}
+return function(content)
+  result.content = content
+  return result
+end`)
+	require.NoError(t, err)
+
+	var wg sync.WaitGroup
+	for _, content := range []string{"first", "second"} {
+		wg.Go(func() {
+			for range 32 {
+				result, err := invokeTool(t.Context(), runtime, values[0], lug.String(content))
+				if !assert.NoError(t, err) || !assert.Equal(t, content, result.Content) {
+					return
+				}
+			}
+		})
+	}
+	wg.Wait()
 }
 
 func BenchmarkPluginTool(b *testing.B) {
