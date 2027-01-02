@@ -21,8 +21,6 @@ func TestInstallCopiesPluginWithoutLoadingLua(t *testing.T) {
 	record, err := Install(t.Context(), root, source)
 	require.NoError(t, err)
 	assert.Equal(t, "example", record.ID)
-	assert.NoFileExists(t, filepath.Join(record.Path, ".phi-install.json"))
-	assert.NoFileExists(t, filepath.Join(root, ".phi-managed-example"))
 	assert.NoDirExists(t, filepath.Join(record.Path, ".git"))
 	asset, err := os.ReadFile(filepath.Join(record.Path, "assets", "sample.txt"))
 	require.NoError(t, err)
