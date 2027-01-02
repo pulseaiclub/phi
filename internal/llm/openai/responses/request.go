@@ -64,6 +64,16 @@ type contentPart struct {
 // BuildRequest converts normalized messages into a Responses create body.
 // System text uses role "developer" when thinking is enabled (OpenAI Responses behavior).
 func BuildRequest(cfg core.ModelConfig, system string, messages []core.Message, tools []core.ToolDefinition) *Request {
+	return BuildPreparedRequest(cfg, system, messages, llm.PrepareTools(tools))
+}
+
+// BuildPreparedRequest builds a request using pre-serialized tool schemas.
+func BuildPreparedRequest(
+	cfg core.ModelConfig,
+	system string,
+	messages []core.Message,
+	tools []llm.PreparedTool,
+) *Request {
 	input := make([]InputItem, 0, len(messages)+1)
 	if s := strings.TrimSpace(system); s != "" {
 		role := "system"
@@ -102,7 +112,7 @@ func BuildRequest(cfg core.ModelConfig, system string, messages []core.Message, 
 			Type:        "function",
 			Name:        t.Name,
 			Description: t.Description,
-			Parameters:  llm.MarshalToolParams(t.Params, ""),
+			Parameters:  t.Params(""),
 			Strict:      false,
 		}
 	}

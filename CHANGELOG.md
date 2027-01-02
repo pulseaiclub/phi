@@ -23,6 +23,7 @@ This project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.htm
 ### Changed
 
 - Lua plugins use less CPU and memory for host callbacks, array-heavy tool inputs, long conversation histories, and streamed replies.
+- Model requests reuse prepared tool schemas without sharing mutable request data between turns.
 - Lua chat plugins can recover from rejected output events without those events altering the final reply.
 - Lua plugins now run with lug's complete standard library, including filesystem,
   networking, package management, coroutine, cryptography, and debugging APIs. Plugins

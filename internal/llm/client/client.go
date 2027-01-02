@@ -20,17 +20,17 @@ type Client struct {
 	httpClient *http.Client
 	cfg        core.ModelConfig
 	hooks      Hooks
-	tools      []core.ToolDefinition
+	tools      []llm.PreparedTool
 	system     string
 }
 
-// NewClient builds a streaming chat client.
+// NewClient builds a streaming chat client and snapshots its tool definitions.
 func NewClient(cfg core.ModelConfig, hooks Hooks, tools []core.ToolDefinition, systemPrompt string) *Client {
 	return &Client{
 		httpClient: util.DefaultHTTPClient(),
 		cfg:        cfg,
 		hooks:      hooks,
-		tools:      tools,
+		tools:      llm.PrepareTools(tools),
 		system:     systemPrompt,
 	}
 }
@@ -44,25 +44,25 @@ func (c *Client) Stream(ctx context.Context, messages []core.Message) iter.Seq2[
 		if r, ok := c.hooks.Anthropic.(ThinkingResolver); ok {
 			cfg.Think = r.EffectiveThinking(cfg)
 		}
-		req := anthropic.BuildRequest(cfg, c.system, messages, c.tools)
+		req := anthropic.BuildPreparedRequest(cfg, c.system, messages, c.tools)
 		if err := applyHook(ctx, c.hooks.Anthropic, &req, c.cfg); err != nil {
 			return errorSeq(err)
 		}
 		return anthropic.Stream(ctx, c.httpClient, c.cfg, &req)
 	case core.Gemini:
-		req := gemini.BuildRequest(c.system, messages, c.tools)
+		req := gemini.BuildPreparedRequest(c.system, messages, c.tools)
 		if err := c.applyGeminiThinking(ctx, &req); err != nil {
 			return errorSeq(err)
 		}
 		return gemini.Stream(ctx, c.httpClient, c.cfg, &req)
 	case core.OpenAIResponses:
-		req := responses.BuildRequest(c.cfg, c.system, messages, c.tools)
+		req := responses.BuildPreparedRequest(c.cfg, c.system, messages, c.tools)
 		if err := applyHook(ctx, c.hooks.OpenAIResponses, req, c.cfg); err != nil {
 			return errorSeq(err)
 		}
 		return responses.Stream(ctx, c.httpClient, c.cfg, req)
 	default: // core.OpenAI or empty — both route to OpenAI-compatible chat completions
-		req := openai.BuildRequest(c.cfg, c.system, messages, c.tools)
+		req := openai.BuildPreparedRequest(c.cfg, c.system, messages, c.tools)
 		if err := applyHook(ctx, c.hooks.OpenAI, req, c.cfg); err != nil {
 			return errorSeq(err)
 		}

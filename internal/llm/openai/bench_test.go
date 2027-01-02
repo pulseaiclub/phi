@@ -9,6 +9,7 @@ import (
 	"testing"
 
 	"github.com/pulseaiclub/phi/internal/core"
+	"github.com/pulseaiclub/phi/internal/llm"
 	"github.com/pulseaiclub/phi/internal/util"
 )
 
@@ -42,7 +43,8 @@ func benchConversation(turns, toolResultBytes int) []core.Message {
 	return msgs
 }
 
-func benchTools(n int) []core.ToolDefinition {
+func benchTools() []core.ToolDefinition {
+	const n = 20
 	tools := make([]core.ToolDefinition, 0, n)
 	for i := range n {
 		tools = append(tools, core.ToolDefinition{
@@ -63,14 +65,52 @@ func benchTools(n int) []core.ToolDefinition {
 }
 
 func BenchmarkBuildRequest(b *testing.B) {
+	tools := benchTools()
+	benchmarkBuildRequest(b, func(cfg core.ModelConfig, system string, msgs []core.Message) *Request {
+		return BuildRequest(cfg, system, msgs, tools)
+	})
+}
+
+func BenchmarkBuildPreparedRequest(b *testing.B) {
+	tools := llm.PrepareTools(benchTools())
+	benchmarkBuildRequest(b, func(cfg core.ModelConfig, system string, msgs []core.Message) *Request {
+		return BuildPreparedRequest(cfg, system, msgs, tools)
+	})
+}
+
+func BenchmarkToolSchemaRequest(b *testing.B) {
+	defs := benchTools()
+	prepared := llm.PrepareTools(defs)
+	cfg := core.ModelConfig{Name: "gpt-4o"}
+	messages := []core.Message{{Role: core.RoleUser, Content: "Read the file."}}
+	for _, tc := range []struct {
+		name  string
+		build func() *Request
+	}{
+		{"one_shot", func() *Request { return BuildRequest(cfg, "", messages, defs) }},
+		{"prepared", func() *Request { return BuildPreparedRequest(cfg, "", messages, prepared) }},
+	} {
+		b.Run(tc.name, func(b *testing.B) {
+			b.ReportAllocs()
+			for b.Loop() {
+				body, err := json.Marshal(tc.build())
+				if err != nil {
+					b.Fatal(err)
+				}
+				benchSink = len(body)
+			}
+		})
+	}
+}
+
+func benchmarkBuildRequest(b *testing.B, build func(core.ModelConfig, string, []core.Message) *Request) {
 	cfg := core.ModelConfig{Name: "gpt-4o", APIKey: "k", BaseURL: "https://api.openai.com/v1"}
 	system := strings.Repeat("You are a coding agent working in a Go repo.\n", 100)
-	tools := benchTools(20)
 	msgs := benchConversation(20, 16*1024)
 
 	b.ReportAllocs()
 	for b.Loop() {
-		req := BuildRequest(cfg, system, msgs, tools)
+		req := build(cfg, system, msgs)
 		body, err := json.Marshal(req)
 		if err != nil {
 			b.Fatal(err)
@@ -101,7 +141,7 @@ func benchStream(n int) []byte {
 func BenchmarkStreamLocal(b *testing.B) {
 	cfg := core.ModelConfig{Name: "gpt-4o", APIKey: "k"}
 	system := strings.Repeat("You are a coding agent working in a Go repo.\n", 100)
-	tools := benchTools(20)
+	tools := benchTools()
 	msgs := benchConversation(20, 16*1024)
 	body := benchStream(4000)
 

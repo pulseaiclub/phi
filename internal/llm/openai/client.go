@@ -216,6 +216,16 @@ func toMessage(m core.Message) message {
 // in-client behavior. Vendor-specific fields (e.g. thinking options) belong
 // on model presets via RequestInterceptor, not here.
 func BuildRequest(cfg core.ModelConfig, system string, messages []core.Message, tools []core.ToolDefinition) *Request {
+	return BuildPreparedRequest(cfg, system, messages, llm.PrepareTools(tools))
+}
+
+// BuildPreparedRequest builds a request using pre-serialized tool schemas.
+func BuildPreparedRequest(
+	cfg core.ModelConfig,
+	system string,
+	messages []core.Message,
+	tools []llm.PreparedTool,
+) *Request {
 	msgs := make([]message, 0, len(messages)+1)
 	if strings.TrimSpace(system) != "" {
 		msgs = append(msgs, message{Role: core.RoleSystem, Content: system})
@@ -229,7 +239,7 @@ func BuildRequest(cfg core.ModelConfig, system string, messages []core.Message, 
 		apiTools[i] = apiTool{Type: "function", Function: apiToolSpec{
 			Name:        t.Name,
 			Description: t.Description,
-			Parameters:  llm.MarshalToolParams(t.Params, "null"),
+			Parameters:  t.Params("null"),
 		}}
 	}
 

@@ -16,6 +16,7 @@ import (
 	"github.com/pulseaiclub/phi/internal/llm"
 	"github.com/pulseaiclub/phi/internal/llm/anthropic"
 	"github.com/pulseaiclub/phi/internal/llm/openai"
+	"github.com/pulseaiclub/phi/internal/llm/openai/responses"
 )
 
 func TestClientStreamAnthropicEndToEnd(t *testing.T) {
@@ -143,6 +144,50 @@ func TestClientStreamOpenAIResponsesEndToEnd(t *testing.T) {
 	require.NotNil(t, done)
 	require.Equal(t, "hi", done.Final.Content)
 	require.Equal(t, 4, done.Final.Usage.TotalTokens)
+}
+
+type mutateFirstSchema struct{ calls int }
+
+func (h *mutateFirstSchema) Before(_ context.Context, req *responses.Request, _ core.ModelConfig) error {
+	if h.calls == 0 {
+		copy(req.Tools[0].Parameters, `{"type":"string"`)
+	}
+	h.calls++
+	return nil
+}
+
+func TestClientStreamToolSchemaMutationIsRequestLocal(t *testing.T) {
+	var schemas []json.RawMessage
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		var req responses.Request
+		if err := json.NewDecoder(r.Body).Decode(&req); err != nil || len(req.Tools) != 1 {
+			http.Error(w, "expected one tool", http.StatusBadRequest)
+			return
+		}
+		schemas = append(schemas, req.Tools[0].Parameters)
+		w.Header().Set("Content-Type", "text/event-stream")
+		_, _ = io.WriteString(w, "data: {\"type\":\"response.completed\",\"response\":{}}\n\n")
+	}))
+	defer srv.Close()
+
+	params := &core.FunctionParameters{Type: "object", Properties: core.Object{}}
+	client := NewClient(
+		core.ModelConfig{Name: "gpt-5", BaseURL: srv.URL, API: core.OpenAIResponses},
+		Hooks{OpenAIResponses: &mutateFirstSchema{}},
+		[]core.ToolDefinition{{Name: "read", Params: params}},
+		"",
+	)
+	params.Properties["late"] = core.Object{"type": "string"}
+	messages := []core.Message{{Role: core.RoleUser, Content: "hello"}}
+	for range 2 {
+		events := collectEvents(client.Stream(t.Context(), messages))
+		require.Len(t, events, 1)
+		require.Equal(t, core.StreamEventTypeDone, events[0].Type, events[0].Err)
+	}
+
+	require.Len(t, schemas, 2)
+	require.JSONEq(t, `{"type":"string","properties":{}}`, string(schemas[0]))
+	require.JSONEq(t, `{"type":"object","properties":{}}`, string(schemas[1]))
 }
 
 func TestClientCompactAnthropic(t *testing.T) {

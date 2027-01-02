@@ -8,6 +8,18 @@ import (
 	"github.com/pulseaiclub/phi/internal/core"
 )
 
+func TestPreparedToolParamsFallback(t *testing.T) {
+	tools := PrepareTools([]core.ToolDefinition{
+		{Name: "absent"},
+		{Name: "unencodable", Params: &core.FunctionParameters{Properties: core.Object{"bad": make(chan int)}}},
+	})
+	for _, tool := range tools {
+		for _, fallback := range []string{"{}", `{"type":"object"}`, "null", ""} {
+			assert.Equal(t, fallback, string(tool.Params(fallback)), tool.Name)
+		}
+	}
+}
+
 func TestMarshalToolParams(t *testing.T) {
 	assert.Equal(t, `{}`, string(MarshalToolParams(nil, "{}")))
 	assert.JSONEq(t, `{"type":"object"}`, string(MarshalToolParams(nil, `{"type":"object"}`)))

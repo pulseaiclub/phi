@@ -179,6 +179,11 @@ func BuildRequest(
 	messages []core.Message,
 	tools []core.ToolDefinition,
 ) GeminiRequest {
+	return BuildPreparedRequest(system, messages, llm.PrepareTools(tools))
+}
+
+// BuildPreparedRequest builds a request using pre-serialized tool schemas.
+func BuildPreparedRequest(system string, messages []core.Message, tools []llm.PreparedTool) GeminiRequest {
 	var req GeminiRequest
 
 	if strings.TrimSpace(system) != "" {
@@ -281,13 +286,13 @@ func lastFunctionResponseContent(contents []content) *content {
 	return nil
 }
 
-func toToolMessage(tools []core.ToolDefinition) []functionDeclaration {
+func toToolMessage(tools []llm.PreparedTool) []functionDeclaration {
 	decls := make([]functionDeclaration, 0, len(tools))
 	for _, t := range tools {
 		decls = append(decls, functionDeclaration{
 			Name:        t.Name,
 			Description: t.Description,
-			Parameters:  llm.MarshalToolParams(t.Params, `{"type":"object"}`),
+			Parameters:  t.Params(`{"type":"object"}`),
 		})
 	}
 	return decls
