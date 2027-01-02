@@ -19,7 +19,7 @@ import (
 // so plugin-produced streams ride the same pipeline as provider SSE streams.
 type chatClient struct {
 	model  ChatModel
-	defs   []core.ToolDefinition
+	tools  chatToolsTemplate
 	system string
 }
 
@@ -50,7 +50,7 @@ func (c *chatClient) run(
 	acc *streamAccumulator,
 ) iter.Seq2[core.StreamEvent, error] {
 	return func(yield func(core.StreamEvent, error) bool) {
-		request, err := buildChatRequest(c.system, messages, c.defs)
+		request, err := buildChatRequest(c.system, messages, c.tools)
 		if err != nil {
 			yield(core.StreamEvent{}, err)
 			return

@@ -10,7 +10,10 @@ import (
 
 // buildChatRequest shapes the host-side turn for the Lua stream function:
 // system_prompt, messages, and the tool schemas the model may call.
-func buildChatRequest(system string, messages []core.Message, defs []core.ToolDefinition) (lug.Value, error) {
+func buildChatRequest(system string, messages []core.Message, tools chatToolsTemplate) (lug.Value, error) {
+	if tools.err != nil {
+		return lug.Nil, tools.err
+	}
 	request := lug.NewTableCap(0, 3)
 	request.Set(lug.String("system_prompt"), lug.String(system))
 	items := lug.NewTableCap(len(messages), 0)
@@ -18,11 +21,7 @@ func buildChatRequest(system string, messages []core.Message, defs []core.ToolDe
 		items.Set(lug.Int(int64(i+1)), lug.TableVal(chatMessageTable(message)))
 	}
 	request.Set(lug.String("messages"), lug.TableVal(items))
-	tools, err := chatToolsTable(defs)
-	if err != nil {
-		return lug.Nil, err
-	}
-	request.Set(lug.String("tools"), tools)
+	request.Set(lug.String("tools"), tools.table.materialize())
 	return lug.TableVal(request), nil
 }
 
@@ -67,20 +66,57 @@ func chatMessageTable(message core.Message) *lug.Table {
 	return table
 }
 
-func chatToolsTable(defs []core.ToolDefinition) (lug.Value, error) {
-	tools := lug.NewTableCap(len(defs), 0)
-	for i, def := range defs {
-		table := lug.NewTableCap(0, 3)
-		table.Set(lug.String("name"), lug.String(def.Name))
-		table.Set(lug.String("description"), lug.String(def.Description))
-		parameters, err := luaJSON(schemaValue(def.Params))
-		if err != nil {
-			return lug.Nil, fmt.Errorf("tools[%d] %q: %w", i+1, def.Name, err)
+// chatToolsTemplate owns the schema snapshot for one client. A conversion
+// error is saved for the request, rather than reported during construction.
+type chatToolsTemplate struct {
+	table chatTableTemplate
+	err   error
+}
+
+// Templates keep preconverted keys and scalars, but no mutable Lua tables.
+// Materializing each table in one pass avoids looking up its shape on every turn.
+type chatTableTemplate struct {
+	arrayCap int
+	entries  []chatTableEntry
+}
+
+type chatTableEntry struct {
+	key lug.Value
+	chatValueTemplate
+}
+
+type chatValueTemplate struct {
+	scalar lug.Value
+	table  *chatTableTemplate
+}
+
+func (t chatTableTemplate) materialize() lug.Value {
+	table := lug.NewTableCap(t.arrayCap, len(t.entries)-t.arrayCap)
+	for _, entry := range t.entries {
+		value := entry.scalar
+		if entry.table != nil {
+			value = entry.table.materialize()
 		}
-		table.Set(lug.String("parameters"), parameters)
-		tools.Set(lug.Int(int64(i+1)), lug.TableVal(table))
+		table.Set(entry.key, value)
 	}
-	return lug.TableVal(tools), nil
+	return lug.TableVal(table)
+}
+
+func prepareChatTools(defs []core.ToolDefinition) chatToolsTemplate {
+	tools := chatTableTemplate{arrayCap: len(defs), entries: make([]chatTableEntry, len(defs))}
+	for i, def := range defs {
+		parameters, err := prepareChatValue(schemaValue(def.Params))
+		if err != nil {
+			return chatToolsTemplate{err: fmt.Errorf("tools[%d] %q: %w", i+1, def.Name, err)}
+		}
+		tool := &chatTableTemplate{entries: []chatTableEntry{
+			{lug.String("name"), chatValueTemplate{scalar: lug.String(def.Name)}},
+			{lug.String("description"), chatValueTemplate{scalar: lug.String(def.Description)}},
+			{lug.String("parameters"), parameters},
+		}}
+		tools.entries[i] = chatTableEntry{lug.Int(int64(i + 1)), chatValueTemplate{table: tool}}
+	}
+	return chatToolsTemplate{table: tools}
 }
 
 // schemaValue flattens tool parameters into a decoded-JSON tree.
@@ -95,48 +131,47 @@ func schemaValue(params *core.FunctionParameters) any {
 	return value
 }
 
-// luaJSON converts a decoded-JSON value tree into lug values.
-func luaJSON(value any) (lug.Value, error) {
+func prepareChatValue(value any) (chatValueTemplate, error) {
 	switch value := value.(type) {
 	case nil:
-		return lug.Nil, nil
+		return chatValueTemplate{}, nil
 	case string:
-		return lug.String(value), nil
+		return chatValueTemplate{scalar: lug.String(value)}, nil
 	case bool:
-		return lug.Bool(value), nil
+		return chatValueTemplate{scalar: lug.Bool(value)}, nil
 	case int:
-		return lug.Int(int64(value)), nil
+		return chatValueTemplate{scalar: lug.Int(int64(value))}, nil
 	case int64:
-		return lug.Int(value), nil
+		return chatValueTemplate{scalar: lug.Int(value)}, nil
 	case float64:
-		return lug.Number(value), nil
+		return chatValueTemplate{scalar: lug.Number(value)}, nil
 	case []any:
-		items := lug.NewTableCap(len(value), 0)
+		table := &chatTableTemplate{arrayCap: len(value), entries: make([]chatTableEntry, len(value))}
 		for i, item := range value {
-			converted, err := luaJSON(item)
+			converted, err := prepareChatValue(item)
 			if err != nil {
-				return lug.Nil, err
+				return chatValueTemplate{}, err
 			}
-			items.Set(lug.Int(int64(i+1)), converted)
+			table.entries[i] = chatTableEntry{lug.Int(int64(i + 1)), converted}
 		}
-		return lug.TableVal(items), nil
+		return chatValueTemplate{table: table}, nil
 	case []string:
-		items := lug.NewTableCap(len(value), 0)
+		table := &chatTableTemplate{arrayCap: len(value), entries: make([]chatTableEntry, len(value))}
 		for i, item := range value {
-			items.Set(lug.Int(int64(i+1)), lug.String(item))
+			table.entries[i] = chatTableEntry{lug.Int(int64(i + 1)), chatValueTemplate{scalar: lug.String(item)}}
 		}
-		return lug.TableVal(items), nil
+		return chatValueTemplate{table: table}, nil
 	case map[string]any:
-		table := lug.NewTableCap(0, len(value))
+		table := &chatTableTemplate{entries: make([]chatTableEntry, 0, len(value))}
 		for key, item := range value {
-			converted, err := luaJSON(item)
+			converted, err := prepareChatValue(item)
 			if err != nil {
-				return lug.Nil, err
+				return chatValueTemplate{}, err
 			}
-			table.Set(lug.String(key), converted)
+			table.entries = append(table.entries, chatTableEntry{lug.String(key), converted})
 		}
-		return lug.TableVal(table), nil
+		return chatValueTemplate{table: table}, nil
 	default:
-		return lug.Nil, fmt.Errorf("unsupported value type %T", value)
+		return chatValueTemplate{}, fmt.Errorf("unsupported value type %T", value)
 	}
 }

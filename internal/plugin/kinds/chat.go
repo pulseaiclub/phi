@@ -90,7 +90,7 @@ func ParseChat(table *lug.Table, runtime *pluginruntime.PluginRuntime) (ChatMode
 func (m ChatModel) Client(defs []core.ToolDefinition, system string) llm.ChatClient {
 	return &chatClient{
 		model:  m,
-		defs:   append([]core.ToolDefinition(nil), defs...),
+		tools:  prepareChatTools(defs),
 		system: system,
 	}
 }
