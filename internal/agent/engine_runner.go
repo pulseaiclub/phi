@@ -142,9 +142,11 @@ func (r EngineRunner) newEngine(meta job.Meta, cfg core.ModelConfig, spec ChildS
 	// A child has no MCP pool, no jobs, and uses the role tool list verbatim.
 	defs := tooldef.Definitions(toolList)
 	system := prompt.Build(sess.Cwd(), cfg.SkillPaths, false, "", 0, nil)
-	var client llm.ChatClient = llmclient.NewClient(cfg, modelcfg.HooksForConfig(cfg), defs, system)
+	var client llm.ChatClient
 	if factory, ok := modelcfg.ClientForConfig(cfg); ok {
 		client = factory(defs, system)
+	} else {
+		client = llmclient.NewClient(cfg, modelcfg.HooksForConfig(cfg), defs, system)
 	}
 	return NewEngine(cfg, sess, client, NewExecutor(tooldef.NewRegistry(toolList), sess.Cwd()))
 }
