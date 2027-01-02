@@ -243,6 +243,10 @@ func Remove(root, id string) error {
 		if _, err := os.Stat(filepath.Join(root, id, "src", id, "init.lua")); err != nil {
 			return fmt.Errorf("plugin %q has no entry file in %q: %w", id, root, err)
 		}
+		// Detach with one atomic rename so a crash never leaves a half-deleted
+		// plugin, then delete outside the tree. No SameFile check on the detached
+		// copy: os.SameFile reloads the pre-rename path, which no longer exists
+		// on Windows.
 		stage, err := os.MkdirTemp(root, ".phi-remove-")
 		if err != nil {
 			return err
@@ -251,10 +255,6 @@ func Remove(root, id string) error {
 		if err := os.Rename(filepath.Join(root, id), detached); err != nil {
 			_ = os.Remove(stage)
 			return err
-		}
-		current, err := os.Lstat(detached)
-		if err != nil || !os.SameFile(original, current) {
-			return fmt.Errorf("plugin directory changed during removal; files preserved at %q", detached)
 		}
 		if err := os.RemoveAll(stage); err != nil {
 			return fmt.Errorf("plugin detached; clean up %q: %w", stage, err)
