@@ -10,3 +10,6 @@ phi-debug.log
 # local lint report, not committed
 lint-report.md
 .phi/
+
+# lug tooling state
+.lug/
