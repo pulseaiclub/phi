@@ -240,8 +240,9 @@ func PluginInstallRoot() (string, error) {
 			return root, nil
 		}
 	}
+	// %s, not %q: %q escapes path separators, so Windows paths are not copy-pasteable.
 	return "", fmt.Errorf(
-		"custom plugins paths in %s exclude %q; add it to the plugins list before installing",
+		"custom plugins paths in %s exclude %s; add it to the plugins list before installing",
 		configPath,
 		root,
 	)
