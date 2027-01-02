@@ -46,6 +46,7 @@ func (r *registry[T]) begin() { r.staged = len(r.values) }
 
 // rollback drops everything a failed setup collected; attach then adds nothing.
 func (r *registry[T]) rollback() {
+	clear(r.values[r.staged:])
 	r.values = r.values[:r.staged]
 	r.pending = 0
 }
@@ -79,26 +80,44 @@ func (r *registry[T]) attach(runtime *pluginruntime.PluginRuntime) {
 }
 
 func (r *registry[T]) register(snapshot *Snapshot, bad map[*pluginruntime.PluginRuntime]bool) {
-	seen := make(map[string][]int, len(r.values))
-	for i := range r.values {
-		seen[r.key(r.values[i])] = append(seen[r.key(r.values[i])], i)
-	}
-	for i := range r.values {
-		indices := seen[r.key(r.values[i])]
-		if len(indices) < 2 || indices[0] != i {
+	first := make(map[string]int, len(r.values))
+	var conflicts map[int][]int
+	for i, value := range r.values {
+		name := r.key(value)
+		idx, exists := first[name]
+		if !exists {
+			first[name] = i
 			continue
 		}
-		for _, duplicate := range indices {
-			runtime := r.runtimes[duplicate]
+		if conflicts == nil {
+			conflicts = make(map[int][]int)
+		}
+		conflicts[idx] = append(conflicts[idx], i)
+	}
+	if len(conflicts) == 0 {
+		return
+	}
+	for i := range r.values {
+		duplicates := conflicts[i]
+		if len(duplicates) == 0 {
+			continue
+		}
+		name := r.key(r.values[i])
+		appendDiagnostic := func(index int) {
+			runtime := r.runtimes[index]
 			bad[runtime] = true
 			snapshot.Diagnostics = append(
 				snapshot.Diagnostics,
 				Diagnostic{
 					PluginID: runtime.Metadata.ID,
 					Phase:    "register",
-					Err:      fmt.Errorf("duplicate %s %q", r.label, r.key(r.values[i])),
+					Err:      fmt.Errorf("duplicate %s %q", r.label, name),
 				},
 			)
+		}
+		appendDiagnostic(i)
+		for _, duplicate := range duplicates {
+			appendDiagnostic(duplicate)
 		}
 	}
 }
