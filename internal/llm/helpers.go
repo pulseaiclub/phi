@@ -26,6 +26,38 @@ func MarshalToolParams(params *core.FunctionParameters, empty string) json.RawMe
 	return raw
 }
 
+// PreparedTool holds a tool's metadata and an immutable snapshot of its schema.
+type PreparedTool struct {
+	Name        string
+	Description string
+	params      string
+}
+
+// PrepareTools serializes schemas once for reuse across requests.
+func PrepareTools(tools []core.ToolDefinition) []PreparedTool {
+	if len(tools) == 0 {
+		return nil
+	}
+	prepared := make([]PreparedTool, len(tools))
+	for i, tool := range tools {
+		prepared[i] = PreparedTool{
+			Name:        tool.Name,
+			Description: tool.Description,
+			params:      string(MarshalToolParams(tool.Params, "")),
+		}
+	}
+	return prepared
+}
+
+// Params returns request-owned bytes that hooks can modify in place. An absent
+// or unencodable schema uses the provider's fallback.
+func (t PreparedTool) Params(fallback string) json.RawMessage {
+	if t.params == "" {
+		return json.RawMessage(fallback)
+	}
+	return json.RawMessage(t.params)
+}
+
 // AssistantDone builds the terminal stream event for an assistant turn.
 func AssistantDone(content, reasoning string, tools []core.ToolCall, usage core.Usage) core.StreamEvent {
 	return core.StreamEvent{

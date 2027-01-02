@@ -37,7 +37,11 @@ func Load(ctx context.Context, spec LoadSpec) (*PluginRuntime, *lug.Table, error
 	if ctx == nil {
 		ctx = context.Background()
 	}
-	env := lug.New()
+	root, err := filepath.Abs(spec.Root)
+	if err != nil {
+		return nil, nil, fmt.Errorf("resolve plugin directory %q: %w", spec.Root, err)
+	}
+	env := lug.New(lug.WithPkgRoot(filepath.Join(root, ".lug")))
 	env.SetContext(ctx)
 	runtime := &PluginRuntime{Env: env, Generation: spec.Generation}
 	ok := false
@@ -50,8 +54,8 @@ func Load(ctx context.Context, spec LoadSpec) (*PluginRuntime, *lug.Table, error
 		return nil, nil, err
 	}
 	// Use the same entry as discovery, even if package.path contains a namesake.
-	entry := filepath.Join(spec.Root, "src", spec.PackageName, "init.lua")
-	env.Set("plugin_package_path", lug.String(sdkPackagePath(spec.SDKRoot)+pluginPackagePath(spec.Root)))
+	entry := filepath.Join(root, "src", spec.PackageName, "init.lua")
+	env.Set("plugin_package_path", lug.String(sdkPackagePath(spec.SDKRoot)+pluginPackagePath(root)))
 	env.Set("plugin_entry", lug.String(spec.PackageName))
 	// Explicit package lists can still use a noncanonical entry on package.path.
 	if _, err := os.Stat(entry); !os.IsNotExist(err) {
@@ -93,12 +97,6 @@ func (r *PluginRuntime) Close() error {
 		}
 	})
 	return r.closeErr
-}
-
-func Call(r *PluginRuntime, ctx context.Context, fn lug.Value, args ...lug.Value) ([]lug.Value, error) {
-	return Locked(r, ctx, func(_ *lug.Env) ([]lug.Value, error) {
-		return lug.CallErr(r.Env, fn, args...)
-	})
 }
 
 func Locked(

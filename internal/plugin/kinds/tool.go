@@ -76,28 +76,41 @@ func invokeTool(
 	runtime *pluginruntime.PluginRuntime,
 	fn, input lug.Value,
 ) (result tooldef.Result, err error) {
-	rets, err := pluginruntime.Call(runtime, ctx, fn, input)
+	var resultErr error
+	_, err = pluginruntime.Locked(runtime, ctx, func(env *lug.Env) ([]lug.Value, error) {
+		rets, err := lug.CallErr(env, fn, input)
+		if err != nil {
+			return nil, err
+		}
+		// Another callback can mutate a returned table as soon as the lock is released.
+		result, resultErr = decodeToolResult(runtime.Metadata.ID, rets)
+		return nil, nil
+	})
 	if err != nil {
 		return tooldef.Result{}, fmt.Errorf("plugin %q tool: %w", runtime.Metadata.ID, err)
 	}
+	return result, resultErr
+}
+
+func decodeToolResult(pluginID string, rets []lug.Value) (tooldef.Result, error) {
 	if len(rets) != 1 {
-		return tooldef.Result{}, fmt.Errorf("plugin %q tool must return exactly one value", runtime.Metadata.ID)
+		return tooldef.Result{}, fmt.Errorf("plugin %q tool must return exactly one value", pluginID)
 	}
 	if text, ok := lug.AsString(rets[0]); ok {
 		return tooldef.Result{Content: text}, nil
 	}
 	table := rets[0].Table()
 	if table == nil {
-		return tooldef.Result{}, fmt.Errorf("plugin %q tool result must be a string or table", runtime.Metadata.ID)
+		return tooldef.Result{}, fmt.Errorf("plugin %q tool result must be a string or table", pluginID)
 	}
 	content, ok := lug.AsString(table.Get(lug.String("content")))
 	if !ok {
-		return tooldef.Result{}, fmt.Errorf("plugin %q tool result content must be a string", runtime.Metadata.ID)
+		return tooldef.Result{}, fmt.Errorf("plugin %q tool result content must be a string", pluginID)
 	}
 	for key, _, ok := table.Next(lug.Nil); ok; key, _, ok = table.Next(key) {
 		name, isString := lug.AsString(key)
 		if !isString || name != "content" {
-			return tooldef.Result{}, fmt.Errorf("plugin %q tool result has unknown field %q", runtime.Metadata.ID, name)
+			return tooldef.Result{}, fmt.Errorf("plugin %q tool result has unknown field %q", pluginID, name)
 		}
 	}
 	return tooldef.Result{Content: content}, nil

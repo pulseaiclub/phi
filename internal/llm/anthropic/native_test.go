@@ -14,6 +14,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/pulseaiclub/phi/internal/core"
+	"github.com/pulseaiclub/phi/internal/llm"
 )
 
 var nativeSSE = strings.Join([]string{
@@ -238,7 +239,7 @@ func TestNativeStableRequestRewrite(t *testing.T) {
 	}))
 	defer server.Close()
 	cfg := core.ModelConfig{Name: "alias", BaseURL: server.URL, Think: core.ThinkConfig{Enabled: true}}
-	tools := []core.ToolDefinition{{Name: "read", Params: &core.FunctionParameters{Type: "object"}}}
+	tools := llm.PrepareTools([]core.ToolDefinition{{Name: "read", Params: &core.FunctionParameters{Type: "object"}}})
 	for _, change := range []string{"unchanged", "model", "system", "tools", "schema", "history", "image", "tool input", "consumer mutation"} {
 		t.Run(change, func(t *testing.T) {
 			messages := []core.Message{
@@ -251,7 +252,7 @@ func TestNativeStableRequestRewrite(t *testing.T) {
 			}
 			var previous *core.Message
 			for range 3 {
-				req := BuildRequest(cfg, "system", messages, tools)
+				req := BuildPreparedRequest(cfg, "system", messages, tools)
 				cached := req.native
 				if previous != nil {
 					require.NotNil(t, cached)

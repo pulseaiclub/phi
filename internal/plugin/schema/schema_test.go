@@ -2,6 +2,8 @@ package schema
 
 import (
 	"encoding/json"
+	"math"
+	"strings"
 	"testing"
 
 	"github.com/pulseaiclub/lug"
@@ -42,6 +44,18 @@ func TestSchemaDecodeNestedErrorPaths(t *testing.T) {
 	}
 }
 
+func TestSchemaDecodeDeepRequiredPath(t *testing.T) {
+	const field = "nested_object"
+	s := &Schema{kind: "object", fields: map[string]*Schema{"count": {kind: "integer"}}}
+	for range 12 {
+		s = &Schema{kind: "object", fields: map[string]*Schema{field: s}}
+	}
+	raw := strings.Repeat(`{"`+field+`":`, 12) + `{}` + strings.Repeat(`}`, 12)
+	value, err := s.Decode([]byte(raw))
+	require.EqualError(t, err, "input"+strings.Repeat("."+field, 12)+".count is required")
+	require.True(t, value.IsNil())
+}
+
 func TestSchemaDecodeOptional(t *testing.T) {
 	s := &Schema{kind: "object", fields: map[string]*Schema{
 		"note": {kind: "string", optional: true},
@@ -64,6 +78,33 @@ func TestSchemaDecodeOptional(t *testing.T) {
 	})
 }
 
+func TestSchemaDecodeInvalidJSON(t *testing.T) {
+	s := &Schema{kind: "object"}
+	for _, tc := range []struct {
+		name string
+		raw  string
+		want string
+	}{
+		{"empty", " \n\t", "invalid JSON input: EOF"},
+		{"truncated", `{"x":`, "invalid JSON input: unexpected EOF"},
+		{
+			"overflow", `{"unknown":1e309}`,
+			"invalid JSON input: json: cannot unmarshal number 1e309 into Go value of type float64",
+		},
+		{
+			"overflow_before_duplicate", `{"x":1e309,"x":1}`,
+			"invalid JSON input: json: cannot unmarshal number 1e309 into Go value of type float64",
+		},
+		{"root_null", `null`, "input must be object, got null"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			value, err := s.Decode([]byte(tc.raw))
+			require.EqualError(t, err, tc.want)
+			require.True(t, value.IsNil())
+		})
+	}
+}
+
 func TestSchemaDecodeTrailingDocuments(t *testing.T) {
 	s := &Schema{kind: "object"}
 	for _, tc := range []struct {
@@ -75,6 +116,10 @@ func TestSchemaDecodeTrailingDocuments(t *testing.T) {
 		{"valid_null", `{} null`, "invalid JSON input: multiple documents"},
 		{"malformed", `{} {`, "invalid JSON input: unexpected EOF"},
 		{"invalid_token", `{} !`, "invalid JSON input: invalid character '!' looking for beginning of value"},
+		{
+			"overflow", `{} 1e309`,
+			"invalid JSON input: json: cannot unmarshal number 1e309 into Go value of type float64",
+		},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			value, err := s.Decode([]byte(tc.raw))
@@ -124,6 +169,29 @@ func TestSchemaDecodeUnknownNestedFieldsAndFreshTables(t *testing.T) {
 	require.Equal(t, float64(1), secondHoles.Get(lug.Int(1)).Num())
 	require.True(t, secondHoles.Get(lug.Int(2)).IsNil())
 	require.Equal(t, float64(3), secondHoles.Get(lug.Int(3)).Num())
+}
+
+func TestSchemaDecodeDuplicateKeysAndFloat64(t *testing.T) {
+	s := &Schema{kind: "object", fields: map[string]*Schema{
+		"count": {kind: "integer"},
+		"zero":  {kind: "number"},
+		"level": {kind: "enum", enum: []any{float64(0.25)}},
+	}}
+	value, err := s.Decode([]byte(`{
+		"count":"ignored","count":9007199254740993,"zero":-0,"level":25e-2,
+		"extra":{"old":1},"extra":{"new":2},"removed":true,"removed":null
+	}`))
+	require.NoError(t, err)
+	table := value.Table()
+	require.NotNil(t, table)
+	require.Equal(t, float64(9007199254740992), table.Get(lug.String("count")).Num())
+	require.True(t, math.Signbit(table.Get(lug.String("zero")).Num()))
+	require.Equal(t, 0.25, table.Get(lug.String("level")).Num())
+	extra := table.Get(lug.String("extra")).Table()
+	require.NotNil(t, extra)
+	require.True(t, extra.Get(lug.String("old")).IsNil())
+	require.Equal(t, float64(2), extra.Get(lug.String("new")).Num())
+	require.True(t, table.Get(lug.String("removed")).IsNil())
 }
 
 func TestSchemaParametersEnumJSONType(t *testing.T) {

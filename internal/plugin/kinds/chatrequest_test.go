@@ -66,10 +66,10 @@ func TestChatMessageTable(t *testing.T) {
 func TestBuildChatRequestRequired(t *testing.T) {
 	for _, required := range [][]string{nil, {}, {"z", "a", "m", "b"}} {
 		t.Run(fmt.Sprintf("required_%v", required), func(t *testing.T) {
-			request, err := buildChatRequest("system", nil, []core.ToolDefinition{{
+			request, err := buildChatRequest("system", nil, prepareChatTools([]core.ToolDefinition{{
 				Name: "read", Description: "Read a file",
 				Params: &core.FunctionParameters{Type: "object", Properties: core.Object{}, Required: required},
-			}})
+			}}))
 			require.NoError(t, err)
 			assert.Equal(t, "system", request.Table().Get(lug.String("system_prompt")).Str())
 			tools := request.Table().Get(lug.String("tools")).Table()
@@ -107,10 +107,10 @@ func TestBuildChatRequestFreshTables(t *testing.T) {
 		Required: []string{"path"},
 	}}
 	messages := []core.Message{message, message}
-	defs := []core.ToolDefinition{def, def}
-	first, err := buildChatRequest("system", messages, defs)
+	tools := prepareChatTools([]core.ToolDefinition{def, def})
+	first, err := buildChatRequest("system", messages, tools)
 	require.NoError(t, err)
-	second, err := buildChatRequest("system", messages, defs)
+	second, err := buildChatRequest("system", messages, tools)
 	require.NoError(t, err)
 	assertFreshChatTables(t, first, second)
 	for _, key := range []string{"messages", "tools"} {
@@ -164,9 +164,10 @@ func BenchmarkBuildChatRequest(b *testing.B) {
 		{name: "tool_schemas", messages: messages[:2], defs: defs},
 	} {
 		b.Run(tc.name, func(b *testing.B) {
+			tools := prepareChatTools(tc.defs)
 			b.ReportAllocs()
 			for b.Loop() {
-				_, err := buildChatRequest("You are a coding assistant.", tc.messages, tc.defs)
+				_, err := buildChatRequest("You are a coding assistant.", tc.messages, tools)
 				if err != nil {
 					require.NoError(b, err)
 				}

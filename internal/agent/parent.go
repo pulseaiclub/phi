@@ -55,9 +55,11 @@ func NewParentEngine(
 
 	// A plugin-served model replaces the standard provider client entirely:
 	// its stream function produces the events the loop consumes.
-	var client llm.ChatClient = llmclient.NewClient(model, modelcfg.HooksForConfig(model), defs, system)
+	var client llm.ChatClient
 	if factory, ok := modelcfg.ClientForConfig(model); ok {
 		client = factory(defs, system)
+	} else {
+		client = llmclient.NewClient(model, modelcfg.HooksForConfig(model), defs, system)
 	}
 	return NewEngine(model, sess, client, NewExecutor(tooldef.NewRegistry(base), sess.Cwd()))
 }

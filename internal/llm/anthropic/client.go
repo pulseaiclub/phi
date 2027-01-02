@@ -51,6 +51,16 @@ func BuildRequest(
 	messages []core.Message,
 	tools []core.ToolDefinition,
 ) AnthropicRequest {
+	return BuildPreparedRequest(cfg, system, messages, llm.PrepareTools(tools))
+}
+
+// BuildPreparedRequest builds a request using pre-serialized tool schemas.
+func BuildPreparedRequest(
+	cfg core.ModelConfig,
+	system string,
+	messages []core.Message,
+	tools []llm.PreparedTool,
+) AnthropicRequest {
 	cc := &cacheControl{Type: "ephemeral", TTL: "1h"}
 
 	req := AnthropicRequest{
@@ -90,7 +100,7 @@ func BuildRequest(
 		tool := anthropicTool{
 			Name:        t.Name,
 			Description: t.Description,
-			InputSchema: llm.MarshalToolParams(t.Params, "{}"),
+			InputSchema: t.Params("{}"),
 		}
 		if i == len(tools)-1 {
 			tool.CacheControl = cc

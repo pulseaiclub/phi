@@ -349,32 +349,68 @@ func (s *Schema) jsonType() string {
 }
 
 func (s *Schema) Decode(raw json.RawMessage) (lug.Value, error) {
-	decoder := json.NewDecoder(bytes.NewReader(raw))
 	var input any
-	if err := decoder.Decode(&input); err != nil {
-		return lug.Nil, fmt.Errorf("invalid JSON input: %w", err)
-	}
-	var extra any
-	if err := decoder.Decode(&extra); err != io.EOF {
-		if err == nil {
-			return lug.Nil, errors.New("invalid JSON input: multiple documents")
+	if err := json.Unmarshal(raw, &input); err != nil {
+		// The stream decoder distinguishes incomplete input and extra documents.
+		input, err = decodeJSONStream(raw)
+		if err != nil {
+			return lug.Nil, err
 		}
-		return lug.Nil, fmt.Errorf("invalid JSON input: %w", err)
 	}
-	if err := validateJSON(input, s, "input"); err != nil {
+	var path [8]pathSegment
+	if err := validateJSON(input, s, path[:0]); err != nil {
 		return lug.Nil, err
 	}
 	return jsonValue(input)
 }
 
-func validateJSON(value any, s *Schema, path string) error {
+func decodeJSONStream(raw []byte) (any, error) {
+	decoder := json.NewDecoder(bytes.NewReader(raw))
+	var input any
+	if err := decoder.Decode(&input); err != nil {
+		return nil, fmt.Errorf("invalid JSON input: %w", err)
+	}
+	var extra any
+	if err := decoder.Decode(&extra); err != io.EOF {
+		if err == nil {
+			return nil, errors.New("invalid JSON input: multiple documents")
+		}
+		return nil, fmt.Errorf("invalid JSON input: %w", err)
+	}
+	return input, nil
+}
+
+// Keep path segments unformatted during validation. A nonzero index is a
+// one-based Lua array position; otherwise the segment is an object field.
+type pathSegment struct {
+	field string
+	index int
+}
+
+type inputPath []pathSegment
+
+func (p inputPath) String() string {
+	var buf [64]byte
+	out := append(buf[:0], "input"...)
+	for _, segment := range p {
+		if segment.index != 0 {
+			out = strconv.AppendInt(append(out, '['), int64(segment.index), 10)
+			out = append(out, ']')
+		} else {
+			out = append(append(out, '.'), segment.field...)
+		}
+	}
+	return string(out)
+}
+
+func validateJSON(value any, s *Schema, path inputPath) error {
 	if value == nil {
-		return fmt.Errorf("%s must be %s, got null", path, s.kind)
+		return fmt.Errorf("%s must be %s, got null", path.String(), s.kind)
 	}
 	if s.kind == "object" {
 		object, ok := value.(map[string]any)
 		if !ok {
-			return fmt.Errorf("%s must be object", path)
+			return fmt.Errorf("%s must be object", path.String())
 		}
 		for name, field := range s.fields {
 			child, exists := object[name]
@@ -382,9 +418,9 @@ func validateJSON(value any, s *Schema, path string) error {
 				if field.optional {
 					continue
 				}
-				return fmt.Errorf("%s.%s is required", path, name)
+				return fmt.Errorf("%s.%s is required", path.String(), name)
 			}
-			if err := validateJSON(child, field, path+"."+name); err != nil {
+			if err := validateJSON(child, field, append(path, pathSegment{field: name})); err != nil {
 				return err
 			}
 		}
@@ -393,10 +429,10 @@ func validateJSON(value any, s *Schema, path string) error {
 	if s.kind == "array" {
 		array, ok := value.([]any)
 		if !ok {
-			return fmt.Errorf("%s must be array", path)
+			return fmt.Errorf("%s must be array", path.String())
 		}
 		for i, child := range array {
-			if err := validateJSON(child, s.item, path+"["+strconv.Itoa(i+1)+"]"); err != nil {
+			if err := validateJSON(child, s.item, append(path, pathSegment{index: i + 1})); err != nil {
 				return err
 			}
 		}
@@ -405,26 +441,26 @@ func validateJSON(value any, s *Schema, path string) error {
 	switch s.kind {
 	case "string":
 		if _, ok := value.(string); !ok {
-			return fmt.Errorf("%s must be string", path)
+			return fmt.Errorf("%s must be string", path.String())
 		}
 	case "boolean":
 		if _, ok := value.(bool); !ok {
-			return fmt.Errorf("%s must be boolean", path)
+			return fmt.Errorf("%s must be boolean", path.String())
 		}
 	case "number":
 		if _, ok := value.(float64); !ok {
-			return fmt.Errorf("%s must be number", path)
+			return fmt.Errorf("%s must be number", path.String())
 		}
 	case "integer":
 		number, ok := value.(float64)
 		if !ok || number != float64(int64(number)) {
-			return fmt.Errorf("%s must be integer", path)
+			return fmt.Errorf("%s must be integer", path.String())
 		}
 	case "enum":
 		if slices.Contains(s.enum, value) {
 			return nil
 		}
-		return fmt.Errorf("%s is not an allowed enum value", path)
+		return fmt.Errorf("%s is not an allowed enum value", path.String())
 	}
 	return nil
 }
