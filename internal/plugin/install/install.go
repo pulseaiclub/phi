@@ -162,7 +162,7 @@ func stagePlugin(ctx context.Context, input, staged string) (string, error) {
 		if err := ctx.Err(); err != nil {
 			return err
 		}
-		if strings.EqualFold(entry.Name(), ".git") || strings.EqualFold(path, ".phi-install.json") {
+		if strings.EqualFold(entry.Name(), ".git") {
 			if entry.IsDir() {
 				return fs.SkipDir
 			}
